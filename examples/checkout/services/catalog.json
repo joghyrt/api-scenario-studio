@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "catalog",
+  "name": "Catalog",
+  "listen": {
+    "port": 0
+  },
+  "rules": [
+    {
+      "id": "product-found",
+      "priority": 100,
+      "match": {
+        "method": "GET",
+        "path": "/products/1"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 1,
+          "name": "Synthetic notebook",
+          "priceMinor": 1299,
+          "currency": "EUR",
+          "available": true
+        }
+      }
+    }
+  ]
+}

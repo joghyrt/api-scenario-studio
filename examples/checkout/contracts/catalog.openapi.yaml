@@ -1,0 +1,42 @@
+openapi: 3.1.0
+info:
+  title: Synthetic Catalog API
+  version: 1.0.0
+  description: Original synthetic reference contract for API Scenario Studio.
+paths:
+  /products/1:
+    get:
+      operationId: getProduct
+      summary: Retrieve the reference product
+      responses:
+        '200':
+          description: The synthetic reference product
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - id
+                  - name
+                  - priceMinor
+                  - currency
+                  - available
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  priceMinor:
+                    type: integer
+                    minimum: 0
+                  currency:
+                    type: string
+                  available:
+                    type: boolean
+                additionalProperties: false
+              example:
+                id: 1
+                name: Synthetic notebook
+                priceMinor: 1299
+                currency: EUR
+                available: true

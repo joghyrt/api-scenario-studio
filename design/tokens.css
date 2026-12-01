@@ -1,0 +1,33 @@
+/* Initial design tokens. No bundled font binaries. */
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fa; --surface: #ffffff; --surface-2: #eef1f7; --surface-3: #e5e9f2;
+  --text: #192234; --muted: #526179; --border: #cfd7e3; --control-border: #8b99ae;
+  --accent: #4847c7; --on-accent: #ffffff; --accent-soft: #e9e9ff; --focus: #4543cb;
+  --success: #176745; --success-soft: #dcf4e7;
+  --warning: #925300; --warning-soft: #fff0d4;
+  --danger: #a9233e; --danger-soft: #fbe3e8;
+  --info: #2159a5; --info-soft: #e4efff;
+  --code-bg: #f3f5f9; --code-key: #493ab0; --code-string: #176745;
+  --method-get: #176745; --method-post: #255aa5; --method-put: #925300; --method-delete: #a9233e;
+  --font-ui: 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-code: 'Medeo Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --radius-control: 6px; --radius-panel: 8px; --radius-dialog: 12px;
+  --height-bar: 52px; --height-control: 36px; --height-control-dense: 32px;
+  --sidebar-width: 224px; --inspector-width: 352px;
+  --motion-fast: 120ms; --motion-normal: 180ms;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10141d; --surface: #171d29; --surface-2: #202838; --surface-3: #293447;
+  --text: #edf1f8; --muted: #a8b5c9; --border: #354156; --control-border: #697a95;
+  --accent: #a9a7ff; --on-accent: #17172f; --accent-soft: #2b2b51; --focus: #b6b4ff;
+  --success: #72dfaa; --success-soft: #193a31;
+  --warning: #ffc779; --warning-soft: #42321f;
+  --danger: #ff9aab; --danger-soft: #452733;
+  --info: #93c2ff; --info-soft: #253852;
+  --code-bg: #111722; --code-key: #b8b2ff; --code-string: #84d9ae;
+  --method-get: #72dfaa; --method-post: #93c2ff; --method-put: #ffc779; --method-delete: #ff9aab;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion-normal: 0ms; } }

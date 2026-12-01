@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "payments",
+  "name": "Payments",
+  "listen": {
+    "port": 0
+  },
+  "initialState": {
+    "phase": "ready"
+  },
+  "rules": [
+    {
+      "id": "temporary-failure",
+      "priority": 100,
+      "match": {
+        "method": "POST",
+        "path": "/payments",
+        "state": [
+          {
+            "pointer": "/phase",
+            "op": "eq",
+            "value": "ready"
+          }
+        ]
+      },
+      "response": {
+        "status": 503,
+        "body": {
+          "code": "TEMPORARY_FAILURE"
+        }
+      },
+      "effects": [
+        {
+          "op": "set",
+          "pointer": "/phase",
+          "value": "recovering"
+        }
+      ]
+    },
+    {
+      "id": "payment-recovery",
+      "priority": 100,
+      "match": {
+        "method": "POST",
+        "path": "/payments",
+        "state": [
+          {
+            "pointer": "/phase",
+            "op": "eq",
+            "value": "recovering"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "paymentId": "synthetic-payment-1",
+          "status": "accepted"
+        }
+      },
+      "effects": [
+        {
+          "op": "set",
+          "pointer": "/phase",
+          "value": "complete"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+# 15 — Acceptance and quality matrix
+
+All product targets below remain release gates. Record test evidence and exceptions at implementation time. P0 gates the first public release. P1 can ship subsequently if labeled in product and docs.
+
+## Runtime verification
+
+Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 (supported range: `>=22.21.0 <23.0.0`). Check dependency and tooling compatibility using package metadata and applicable tests. A major version change requires explicit maintainer approval and a documented architecture decision. Node.js 22.23.5 is pinned for development and CI, and npm 10.9.9 is pinned for development. Run the explicit runtime guard before the clean install.
+
+## Foundation evidence
+
+M0.07b reconfirmed clean installation and full verification on Windows x64. This supplies Foundation evidence for Q01. Model unit coverage measures execution of the loaded JavaScript. The test listener exercises IPv4 HTTP transport and teardown, and the temporary JSON round-trip exercises filesystem I/O and cleanup. The maintainer approved the dedicated formatter prerequisite at the beginning of M4. Hosted Foundation verification remains pending. [M0.07b results](implementation-status.md#m007b-publication-and-hosted-acceptance) · [M4 formatter prerequisite](11-delivery.md#m4-formatter-prerequisite)
+
+| Criteria | Current evidence and remaining verification |
+|---|---|
+| Q01 | Windows clean install and reproducible Foundation manifests and lockfile. Repeat for the release checkout and final graph. |
+| Q02–Q05 | Runtime guard, strict model consumer and temporary JSON round-trip. Implement and test offline UI, validated storage, revision conflicts and confinement. |
+| Q06–Q16 | Synthetic definitions and test-only loopback transport. Implement matching, state, transitions, deterministic replay, real checkout, runner lifecycle and UI/CLI parity. |
+| Q17–Q22 | The reference OpenAPI file has a static integrity check. Import, control API, templates, redaction and resource-limit behaviors remain product tests. |
+| Q23–Q24 | Static design references are available for review. Test keyboard interaction, focus, forms, themes, contrast and zoom in the application. |
+| Q25 | The current npm graph, limited license exceptions and development SBOM have been reviewed. The release needs its exact artifact inventory, font and asset review, notices and release SBOM. |
+| Q26–Q27 | Local test resources shut down cleanly on Windows x64. Hosted Foundation jobs and execution of the product on all supported platforms remain pending. |
+| Q28–Q32 | Performance, repeated lifecycle, migration fixtures, schema diagnostics and run comparison remain product work. |
+
+## Product acceptance criteria
+
+The [checkout reference workspace](../examples/checkout/README.md) provides the maintained definitions for future acceptance tests. M0.06 verifies file references, static response and assertion consistency, and relocation to a renamed temporary directory. Q14 still requires real HTTP execution, evaluated assertions and observed state changes. The UI, storage, engine, replay, CLI parity and import gates remain pending. [M0.06 evidence](implementation-status.md#m006-checkout-reference-workspace-verification)
+
+| ID | Priority | Verification | Pass condition |
+|---|---|---|---|
+| Q01 | P0 | Clean checkout and pinned dependency install | The active Node.js satisfies `>=22.21.0 <23.0.0`; documented pinned install and build succeed on Node.js 22; workspace engine requirements agree; dependencies support the range; no unreviewed scripts |
+| Q02 | P0 | Open demo in local UI without network | All core views functional; no request to non-loopback hosts; fallback fonts readable |
+| Q03 | P0 | Validate manifest and save/load | Stable IDs, round-trip semantic equality, unchanged canonical content hash |
+| Q04 | P0 | Load invalid config / unsupported schema | Actionable diagnostic, existing files untouched |
+| Q05 | P0 | Stale concurrent edit | Save rejected with revision conflict; both original and draft preserved |
+| Q06 | P0 | Request matching table | Literal/template method/path, duplicate query, header case, typed predicates yield expected rule |
+| Q07 | P0 | Priority and ties | Higher priority wins; equal priority follows stored order; trace explains ordering |
+| Q08 | P0 | Unmatched request | 404 with correlation ID; trace shows meaningful failed predicates |
+| Q09 | P0 | Sequence exhaustion/cycle/repeat | Scoped counters follow policy, reset restores initial values |
+| Q10 | P0 | State transitions and invalid effect | Atomic commit; failed render/effect leaves state unchanged |
+| Q11 | P0 | Concurrent independent runs | No leaked state, seed, counters or journal entries between contexts |
+| Q12 | P0 | Concurrent requests in same context | Defined linearizable planning/commit; no lost increments; delay outside lock |
+| Q13 | P0 | Seeded sequential replay | Same revision, seed, logical time and order yield equal normalized result |
+| Q14 | P0 | Real HTTP checkout recovery demo | First 503, second 200, assertions and state transitions match fixture |
+| Q15 | P0 | Runner failure / cancellation / timeout | Distinct terminal states; owned listeners and timers cleaned up |
+| Q16 | P0 | CLI/UI equivalent run | Same normalized result and assertions; CLI exit code and JSON report correct |
+| Q17 | P0 | OpenAPI subset import | Correct version/dialect handling, deterministic rule IDs, unsupported constructs reported |
+| Q18 | P0 | Invalid and malicious import | No remote fetch, path escape, recursion overflow or partial commit |
+| Q19 | P0 | Malicious browser origin/host | Control API rejects cross-site mutation, invalid session and rebinding host |
+| Q20 | P0 | Template injection, prototype keys, invalid headers | No arbitrary code execution, safe controlled error |
+| Q21 | P0 | Redacted journal/report | Sensitive headers/keys absent; exported HTML/XML escaped; retention honored |
+| Q22 | P0 | Oversized requests, state, imports and delays | Resource bounds enforced; app remains responsive |
+| Q23 | P0 | Keyboard navigation, forms and focus | Complete main user journey keyboard-only; focus visible; labels and errors announced |
+| Q24 | P0 | Dark/light, responsive and 200% zoom | No clipped critical controls or inaccessible horizontal page overflow; contrast tested |
+| Q25 | P0 | Font/license/release review | Required copyright/NOTICE/OFL retained; exact versions and SBOM recorded |
+| Q26 | P0 | Clean shutdown/restart | Ports released, no pending handles or corrupted config |
+| Q27 | P0 | Supported platforms | CI or documented manual test on Linux/macOS/Windows; failures disclosed |
+| Q28 | P1 | 1,000 rules, 1,000 synthetic requests | Measure p50/p95 latency, heap and trace overhead on stated CPU; baseline before optimization |
+| Q29 | P1 | Repeated 100 start/stop cycles | No unbounded growth or port leak; record heap and handle baseline |
+| Q30 | P1 | Import and export migration fixtures | Supported subset round-trips; report unsupported fields/scripts without execution |
+| Q31 | P1 | Contract schema violation | Correct JSON Pointer diagnostic; warn/strict semantics respected |
+| Q32 | P1 | Run comparison | Normalized changes clearly separated from timing variation |
+
+Suggested initial performance budgets (not measured): 100 rules + 100 sequential requests on 4 vCPU, 16 GB machine with no intentional delays: p95 server processing under 50 ms; initial UI navigation to ready under 3 s after server warm-up; bounded memory under 512 MiB for ordinary demo. Revisit based on profiling; never hide a regression by weakening tests without a recorded reason. Accessibility target WCAG 2.2 AA, verify manually and with automated checks.

@@ -1,0 +1,373 @@
+# Implementation status
+
+- **Current phase** M0.07b Foundation publication and hosted verification
+- **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
+- **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
+- **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
+- **M0.04 status** Reviewed and accepted in the revised scope by the maintainer through the M0.05 task submission. The M0.07b scope decision moved the seven deferred formatting criteria to the beginning of M4.
+- **M0.05 status** Testing infrastructure accepted through the M0.06 task submission with the documented external verification-copy cleanup exception.
+- **M0.06 status** Checkout reference workspace accepted through the M0.07 task submission, based on the submitted verification record.
+- **M0.07 status** M0.07a accepted on submitted evidence. M0.07b local preparation and the formatter scope decision are recorded below. Publication approval, hosted execution and final M0 acceptance remain pending.
+- **Development environment** Baseline verified on Windows x64
+
+## Runtime baseline
+
+Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 and the supported range is `>=22.21.0 <23.0.0`. Verify dependency and tool compatibility using actual package metadata and applicable tests. A major version change requires explicit maintainer approval and a documented architecture decision. The maintainer approved the runtime requirement on 2026-12-01 in [ADR-001](16-decisions.md#adr-001--nodejs-22-runtime). The rest of the proposed stack remains subject to review.
+
+Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and `.nvmrc`. The root `package.json` declares the supported Node.js range and pins npm 10.9.9. `.npmrc` enables `engine-strict=true` and `save-exact=true`. Run `npm run check:runtime` and `npm run check:toolchain` before a verified install. New workspace packages use the same runtime range and one root lockfile.
+
+## Milestones
+
+| Milestone | Deliverable | Status |
+|---|---|---|
+| M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | In progress. Local verification complete and formatter scope approved. Publication, hosted verification and maintainer acceptance pending. |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Planned |
+| M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
+| M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
+| M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
+| M5 Contract import | Limited OpenAPI 3.0/3.1 import, preview, diagnostics and schema fixtures | Planned |
+| M6 Release readiness | Docs, packages, CI, security, licensing and release process | Planned |
+
+See the [delivery plan](11-delivery.md) for milestone exit criteria.
+
+## Foundation tasks
+
+| Task | Description | Status |
+|---|---|---|
+| M0.01 | Repository Bootstrap & Environment Audit | Reviewed and accepted |
+| M0.01a | Environment Verification & Foundation Review | Reviewed and accepted |
+| M0.02 | Project Configuration & Node.js 22 Enforcement | Reviewed and accepted |
+| M0.03 | Strict TypeScript Foundation & First Domain Package | Reviewed and accepted |
+| M0.04 | Code Quality | Revised scope accepted through the M0.05 submission. Seven historical formatting criteria deferred to the beginning of M4. |
+| M0.05 | Testing Infrastructure | Accepted through M0.06 with the documented cleanup exception |
+| M0.06 | Checkout Fixture | Accepted through the M0.07 task submission |
+| M0.07a | Local CI and Foundation Review | Accepted through the M0.07b task submission based on the submitted verification record |
+| M0.07b | Publication, Hosted CI and Final Foundation Acceptance | Local preparation recorded. The reviewed publication set awaits separate approval. |
+
+## M0.01a environment verification
+
+On 2026-12-01, the maintainer manually installed system Node.js 22.23.5. The Codex PowerShell 7.6.9 shell resolved that installation first and reported `win32` and `x64`. A Codex-bundled Node.js executable was later on PATH. The previous M0.01 audit recorded active Node.js 24.14.0, a second Node.js 24.22.3 executable and npm 11.9.0. The Node.js 24 blocker for M0.02 is resolved.
+
+`npm.cmd --version` and `npx.cmd --version` both reported 10.9.9. `npm.cmd version --json` reported Node.js 22.23.5. Both launchers use the system installation's Node.js executable. The installed npm package supplies both commands and declares `engines.node` of `^18.17.0 || >=20.5.0`, which covers the required Node.js range. Git reported 2.56.1.windows.1.
+
+| Smoke test | Evidence | Exit code |
+|---|---|---|
+| ESM | Ran a `.mjs` file with built-in imports, `import.meta.url` and top-level `await` | 0 |
+| Filesystem | Wrote and read a synthetic fixture and verified byte equality | 0 |
+| SHA-256 | Verified the known digest of `abc` using `node:crypto` | 0 |
+| `node:test` | 2 passed, 0 failed. Checked parsed values and rejection of invalid JSON. | 0 |
+| HTTP | Bound to IPv4 `127.0.0.1` on an ephemeral port, verified local GET, HTTP 200 and response body, then confirmed listener shutdown | 0 |
+
+The smoke tests used Node.js built-ins and ran outside the repository. The test scripts, fixture and temporary directory were removed. These results cleared the development environment for M0.02.
+
+## M0.01a foundation review
+
+- Verified all 23 transferred blueprint files and the implementation tracker. SHA-256 confirmed all 24 original blueprint files were unchanged during this review. The repository's Apache-2.0 LICENSE matches Git HEAD after checkout line-ending normalization and remained byte-for-byte unchanged during this review.
+- Verified the engineering instructions and supported Node.js range across the docs. ADR-001 is partially accepted and ADR-002 through ADR-012 remain proposed.
+- Verified 51 relative links and anchors. `git diff --check` exited 0 and a separate whitespace check passed for all 24 untracked files. `git check-ignore` matched all 13 representative exclusions and kept the environment template and five planned npm and version files visible.
+- Reviewed the worktree for machine-specific absolute paths, credentials and private runtime data. At M0.01a, the worktree contained documentation and the static design reference. Project dependencies, application source and npm configuration were absent.
+- The private vulnerability reporting channel remains an open release item. See the [security policy](../SECURITY.md).
+- Project dependency installation, build, lint, type checking, integration and end-to-end checks remain pending until the relevant tooling is in place.
+
+## M0.02 configuration and verification
+
+Verified on 2026-12-01 on Windows x64 with PowerShell 7.6.9, Node.js 22.23.5, npm and npx 10.9.9, and Git 2.56.1.windows.1. `npm version --json` confirmed that npm used Node.js 22.23.5.
+
+- The private ESM root package `api-scenario-studio` is version 0.1.0 and discovers `apps/*` and `packages/*`. npm accepted both patterns with zero packages. `npm ls --all` exited 0 and reported an empty dependency tree.
+- `npm run check:runtime` exited 0 before and after the clean install. `npm run preinstall` also exited 0 when invoked explicitly. A temporary built-in Node.js harness injected 19 synthetic version strings into the same guard and checked process exit codes and diagnostics. All 19 passed, including the 22.21.0 lower boundary, earlier and later majors, prerelease and malformed inputs.
+- npm 10.9.9 generated the root lockfile with `npm install --package-lock-only --ignore-scripts` (exit 0). `npm ci --ignore-scripts` exited 0 without running the lifecycle hook. Both commands reported one audited package (the root) and zero vulnerabilities. The separate `npm audit` exited 0 and reported zero vulnerabilities for the empty project dependency graph.
+- The manifest and lockfile hashes matched byte-for-byte before and after the clean install. The lockfile uses format 3, records the root package only and matches the manifest's name, version, license, workspaces and engines.
+- `npm config get engine-strict` and `npm config get save-exact` both returned `true`. Git attributes specify LF for text, CRLF for `.bat` and `.cmd`, and preserve binary assets. EditorConfig uses UTF-8, LF and two-space indentation, with exceptions for Markdown hard breaks and Windows batch line endings.
+
+| File | SHA-256 before and after `npm ci --ignore-scripts` |
+|---|---|
+| `package.json` | `d6d52d6cde2b888b151a0041b15586097e180b0d67903d9134771fb6606aa20e` |
+| `package-lock.json` | `a5cbd81883e5cb7509a77df7c0169d38866b499a81f01935683f708007087c35` |
+
+Toolchain files require compatible tooling to select versions automatically. Run the explicit runtime guard before installs with lifecycle scripts disabled. The empty graph provides evidence for lockfile reproducibility on Windows. Dependency compatibility and licenses, application checks, and builds remain pending until the relevant packages and tooling exist. ADR-002 through ADR-012 remain proposed, and the open decisions below remain in scope for their respective milestones.
+
+The maintainer accepted M0.02 in the M0.03 task brief. CI workflow creation and verification are scheduled for M0.07.
+
+## M0.03 TypeScript and model verification
+
+Verified on 2026-12-01 on Windows x64 with PowerShell 7.6.9, Node.js 22.23.5, npm 10.9.9 and Git 2.56.1.windows.1. `npm version --json` confirmed Node.js 22.23.5. The Node.js and npm pins and the supported runtime range are unchanged.
+
+| Check | Result |
+|---|---|
+| `npm run check:runtime` and `npm run check:toolchain` | Both exited 0. The runtime guard enforces `>=22.21.0 <23.0.0`. The development guard verifies the repository pins and queries the active npm CLI with the active Node.js executable. |
+| `npm run test:foundation` | 38 passed, 0 failed, 0 skipped. The 27 runtime tests include all 19 version strings, seven non-string inputs and the real CLI. The 11 development toolchain tests cover pin and version mismatches, the runtime range and CLI failure diagnostics. |
+| `npm run typecheck` | Exited 0 before the first build. Checked all three model source files and left `packages/model/dist` absent. |
+| `npm run build` | Exited 0 with no prior model output. Emitted ESM JavaScript, declarations and both map types for `index`, `json` and `schema-version`. |
+| `npm run test:model` | Exited 0. All 14 Node.js tests passed with 0 failures and 0 skips. The strict consumer type test passed with seven documented expected type errors. |
+| Separate package consumer | An ESM consumer outside the model package resolved the public npm name to `dist/index.js`. A strict TypeScript consumer loaded all three generated declarations. Removing the seven expected-error directives reproduced seven TS2322 errors and exit code 2. |
+| Lock regeneration and clean install | `npm install --package-lock-only --ignore-scripts` and `npm ci --ignore-scripts` exited 0. SHA-256 values for both manifests and the root lockfile matched before and after each operation. npm linked `@api-scenario-studio/model@0.1.0` to the local workspace. |
+| Dependency and license review | TypeScript 6.0.3 is the only external dependency and is development-only. The installed Apache-2.0 license, upstream notices and the registry integrity were reviewed and recorded. [Third-party notices](../THIRD_PARTY_NOTICES.md) |
+| `npm audit` | Exited 0. npm reported 0 vulnerabilities for the installed project graph. |
+
+| File | Reproduced SHA-256 |
+|---|---|
+| `package.json` | `9ae85df063907a78e81e4cce8fdd7ea0b55d215daca8e2ebf91007578c4ca2ab` |
+| `package-lock.json` | `9c85bf38e5c8425634df34055ff7e58c8ba041c14eeb27aa89e7871c43ca7dd9` |
+| `packages/model/package.json` | `4c95ee38025d914b7fbc0341150aa7198d9ccfde735ca96aac11293564a0dfba` |
+
+The private model package exports recursive JSON types and the schema version 1 predicate. Its runtime has no Node.js, DOM or external package imports. Runtime JSON validation, workspace storage and the user-facing application remain planned. Linux and macOS execution, general lint and test tooling, integration and browser tests, and CI were outside this verification.
+
+The maintainer accepted M0.03 in the M0.04 task brief.
+
+## M0.04 historical blocked attempt
+
+On 2026-12-01, the official npm registry listed 24 stable ESLint 10 releases. All declared Ajv as a required dependency. ESLint 10.0.0 and 10.0.1 declared `^6.12.4`, and the other 22 releases declared `^6.14.0`. ESLint 10.16.0 resolved Ajv 6.15.0 in an isolated lockfile-only resolution with npm 10.9.9. The initial attempt interpreted the task's direct application dependency restriction as also prohibiting transitive development use. It stopped before implementing lint or formatting and was recorded as Blocked. Reproduce the registry query with `npm view eslint@10 version dependencies.ajv --json --registry=https://registry.npmjs.org`.
+
+The proposed development pins were ESLint 10.16.0, @eslint/js 10.0.1, typescript-eslint 8.74.0, globals 17.15.0 and Prettier 3.10.1. The proposed lockfile contained 99 distinct external distributions, all development-only. npm registry metadata matched the version, license, HTTPS tarball and SHA-512 integrity of each distribution. The 73 declared Node.js engine ranges covered every supported stable Node.js version. No resolved entry declared a platform restriction, an install hook or a native build requirement in the reviewed metadata. Two BlueOak-1.0.0 distributions, minimatch 11.0.10 and @isaacs/nonrecursive-glob-match 1.1.0, received maintainer approval conditional on review. Both npm tarballs included a matching license text. The lockfile-only audit reported zero known vulnerabilities. The proposed graph was resolved for review and was never installed.
+
+The M0.03 baseline passed both toolchain guards, all 38 foundation tests and all 14 model tests. Typecheck passed with no model output, and a clean build and public ESM import succeeded. The consumer type test passed. A temporary copy reproduced seven TS2322 diagnostics at the seven expected assignments after removing the directives. The model still has zero runtime dependencies. A separate clean installation of the existing baseline with `npm ci --ignore-scripts` passed, `npm ls --all` succeeded, and `npm audit` reported zero known vulnerabilities. These checks ran on Windows x64.
+
+| Baseline file | SHA-256 before and after the clean install |
+|---|---|
+| `package.json` | `9ae85df063907a78e81e4cce8fdd7ea0b55d215daca8e2ebf91007578c4ca2ab` |
+| `package-lock.json` | `9c85bf38e5c8425634df34055ff7e58c8ba041c14eeb27aa89e7871c43ca7dd9` |
+| `packages/model/package.json` | `4c95ee38025d914b7fbc0341150aa7198d9ccfde735ca96aac11293564a0dfba` |
+
+At the end of that attempt, ESLint and Prettier configuration, lint and formatting diagnostics, model boundary checks and a clean install of the proposed graph were pending.
+
+## M0.04 code quality verification
+
+### Historical ESLint implementation and acceptance
+
+The revised task authorizes reviewed transitive Ajv for ESLint. `npm explain ajv` verified root development dependency ESLint 10.16.0 → `ajv@^6.14.0` → Ajv 6.15.0 (MIT). The root and model have no direct Ajv dependency and the root has no overrides. The original Ajv blocker is resolved. Future application schema validation retains its own dialect and dependency review.
+
+On 2026-12-01, the official registry again resolved the 99-distribution candidate. The published Prettier 3.10.1 notices identified bundled `minimatch@11.0.6` outside the exact BlueOak-1.0.0 exceptions and two bundled versions matched known advisories. The historical implementation left the formatter, configuration, commands and tests pending a separate decision. [Dependency findings](../THIRD_PARTY_NOTICES.md#deferred-prettier-candidate)
+
+The installed ESLint graph contains 98 resolved and 98 installed external distributions, all development-only. It has five exact direct dependencies (TypeScript 6.0.3, ESLint 10.16.0, @eslint/js 10.0.1, typescript-eslint 8.74.0 and globals 17.15.0) and 93 transitives. The graph matches the reviewed candidate with Prettier removed. All 72 declared Node.js engine ranges covered the supported stable range. The other 26 distributions have no Node.js engine declaration. The two exact BlueOak-1.0.0 exceptions were revalidated from the official archives. The model still has zero external runtime dependencies. [Third-party notices](../THIRD_PARTY_NOTICES.md)
+
+Verified on Windows x64, with PowerShell 7.6.9, Node.js 22.23.5, npm 10.9.9 and TypeScript 6.0.3.
+
+| Check | Result |
+|---|---|
+| Initial and final lint | Initial lint checked 10 maintained files, with 0 errors and 0 warnings. Final lint checked 11, including the new quality suite, with 0 errors and 0 warnings. `lint:fix` exited 0 with no changes to maintained files. |
+| Clean-state lint | Exited 0 before model declarations or incremental cache existed. The effective config and negative tests confirmed project-service type analysis, model restrictions, JavaScript checks and the narrow compile-time fixture scope. |
+| `npm run test:quality` | 39 passed, 0 failed, 0 skipped. The suite uses virtual fixtures with the actual ESLint configuration and checks specific expected diagnostics. |
+| `npm run test:foundation` and `npm run test:model` | Both exited 0. All 27 runtime guard, 11 toolchain guard and 14 model tests passed, with 0 failures and 0 skips. |
+| Typecheck, clean build and public API | All exited 0. Typecheck passed without previous build output. Build produced three ESM modules and declarations, maps and a build cache. Public ESM and declaration consumption passed. The internal import was rejected. Removing the seven type-test directives reproduced seven TS2322 diagnostics at the expected assignments. |
+| Clean installation | Both guards, `npm ci --ignore-scripts`, `npm ls --all` and `npm explain ajv` exited 0. In the clean copy, the installed graph matched the reviewed lockfile. Both manifests and the lockfile had identical SHA-256 values before and after the install. |
+| Installed graph audit | `npm audit` exited 0 and reported zero known vulnerabilities for the installed graph. |
+
+| File | Reproduced SHA-256 |
+|---|---|
+| `package.json` | `92f04d01b751ac894858238e7aa79a6bf09a63067b8b872dc56ff905239cce0e` |
+| `package-lock.json` | `5b84b369c025e063e2ced57fd34c11754ea8f89b8395c7c8fd10ef23a8d8634d` |
+| `packages/model/package.json` | `4c95ee38025d914b7fbc0341150aa7198d9ccfde735ca96aac11293564a0dfba` |
+
+The original 64-criterion report recorded **57 PASS, 0 FAIL, 4 BLOCKED and 3 NOT EXECUTED**. Criteria 06, 32, 33 and 37 were blocked. Criteria 34, 35 and 36 were unexecuted. That report retains its original outcomes. The original, final and negative format checks, formatting idempotence and ESLint–Prettier compatibility were unexecuted. The old review gate depended on the formatter decision.
+
+### Finalization verification
+
+On 2026-12-01, the maintainer kept the ESLint and TypeScript quality infrastructure in M0.04 and moved dedicated formatter selection and integration to M0.07. EditorConfig and Git line-ending conventions apply. Prettier 3.10.1 remains a reviewed candidate outside the project install. Advisory version matches for its bundled components are preliminary evidence for applicability and exploitability review. npm audit can miss bundled code. [ADR-013](16-decisions.md#adr-013--static-code-quality) · [Candidate review](../THIRD_PARTY_NOTICES.md#deferred-prettier-candidate)
+
+Reverified on Windows x64 with PowerShell 7.6.9, Node.js 22.23.5 and npm 10.9.9. npm reported Node.js 22.23.5. Ran the checks in a clean verification copy of the actual maintained files and rechecked the installed graph from the repository root.
+
+| Check | Current evidence |
+|---|---|
+| Guards and reproducible install | `check:runtime` and `check:toolchain` passed before `npm ci --ignore-scripts`. The install succeeded in the repository and clean copy. The two manifests and root lockfile matched the SHA-256 values above. |
+| Installed graph | `npm ls --all` and `npm explain ajv` exited 0. Installed pins are TypeScript 6.0.3, ESLint 10.16.0, @eslint/js 10.0.1, typescript-eslint 8.74.0 and globals 17.15.0. All 98 external distributions match the lockfile. Five are direct and 93 are transitive development dependencies. The 72 declared engines cover the supported stable Node.js range. The two reviewed BlueOak exceptions remain exact. |
+| Ajv and runtime graph | ESLint 10.16.0 declares `ajv@^6.14.0`, resolved to Ajv 6.15.0, MIT. Ajv is transitive only. There are zero external runtime dependencies, zero overrides, one project lockfile and no formatter package, configuration or placeholder command. |
+| Installed graph audit | `npm audit` exited 0 with zero known vulnerabilities reported in the installed graph. |
+| ESLint | `npm run lint` and the file inventory passed with 0 errors and 0 warnings across 11 maintained files before model build output or cache existed. `lint:fix` in the clean copy left maintained file hashes intact. |
+| Permanent quality regressions | `npm run test:quality` passed 39 tests, including 35 named diagnostic subtests. It verifies rule IDs and severity, the production project service, valid model controls, JavaScript scope and generated-path exclusions. |
+| Original foundation regressions | `npm run test:foundation` passed 38 tests, including 27 runtime guard and 11 toolchain guard tests. |
+| Original model regressions | `npm run test:model` passed 14 runtime tests and the consumer typecheck against built declarations. All three groups total 91 runtime tests, with 0 failures and 0 skips. |
+| Compile-time negatives | Temporarily removing only the seven directives in the clean copy produced exactly seven TS2322 diagnostics at the expected lines (18, 20, 22, 24, 26, 28 and 30), with the expected compiler exit 2. |
+| Typecheck, clean build and public API | `typecheck` exited 0 without pre-existing output. Its only generated file was the ignored typecheck cache. `build` exited 0 without prior build files, producing the three ESM modules, declarations and maps. A root consumer imported the public ESM API and Node.js rejected the private subpath. |
+| Repository hygiene | The project license, 24 external blueprint files, static design, toolchain pins, manifests, lockfile, source and tests kept their original hashes. Generated output is ignored. Tracked whitespace checks and checks of the updated untracked documents passed. HEAD and the staged contents stayed intact. |
+
+The static boundary tests cover prefixed and bare Node.js imports and subpaths, external and workspace imports, type-only imports and re-exports, relative escapes, dynamic and CommonJS loading, ambient references, and representative Node.js, browser and `globalThis` access. Positive controls accept standard ECMAScript and static internal imports and re-exports. Path checks are lexical. Symlinks, remappings, custom loaders, aliases, reflection and arbitrary computed properties lie outside that analysis. [Static boundary limits](03-architecture.md#static-code-quality)
+
+### Current-scope acceptance
+
+The revised 64-criterion record is **57 PASS, 7 deferred to M0.07, 0 FAIL, 0 BLOCKED and 0 NOT EXECUTED in the active scope**. The seven deferred criteria retain their historical outcomes. Criterion 06 combined two deliverables. Its ESLint and TypeScript tooling obligations were independently verified under the active dependency and lint criteria.
+
+| Original criterion | Historical result | Current result | Reason for deferral |
+|---|---|---|---|
+| 06 All approved tools installed | BLOCKED | DEFERRED TO M0.07 — MAINTAINER SCOPE DECISION | The original criterion includes installing Prettier. Every retained ESLint and TypeScript tool was independently verified at its exact version. |
+| 32 Prettier configuration | BLOCKED | DEFERRED TO M0.07 — MAINTAINER SCOPE DECISION | Configuration depends on the formatter selected and approved at M0.07. |
+| 33 Automatic formatting scope | BLOCKED | DEFERRED TO M0.07 — MAINTAINER SCOPE DECISION | Automatic file coverage depends on the selected formatter and its configuration. |
+| 34 Final formatting verification | NOT EXECUTED | DEFERRED TO M0.07 — MAINTAINER SCOPE DECISION | The final check requires a real formatter command and configuration. |
+| 35 Negative formatting verification | NOT EXECUTED | DEFERRED TO M0.07 — MAINTAINER SCOPE DECISION | A failing formatting fixture requires the selected formatter and its command. |
+| 36 ESLint and Prettier compatibility | NOT EXECUTED | DEFERRED TO M0.07 — MAINTAINER SCOPE DECISION | Compatibility will be assessed against the approved formatter if integrated. |
+| 37 Excluding lockfile and design from automatic formatting checks | BLOCKED | DEFERRED TO M0.07 — MAINTAINER SCOPE DECISION | Automated exclusions depend on the formatter's configuration and file selection. |
+
+| Active original criteria | Current result | Evidence |
+|---|---|---|
+| 01–05 | PASS | Exact Node.js, npm and TypeScript versions, both guards and the strict compiler configuration. |
+| 07–15 | PASS | Reviewed and installed dependency graph, Ajv relationship and direct-dependency absence, exact license exceptions, install with scripts disabled, a single lockfile and zero product runtime dependencies. |
+| 16–23 | PASS | Flat ESLint config, type-aware production TypeScript, JavaScript script and test coverage, scoped fixture exceptions, zero errors and warnings, unused-directive enforcement and clean-state lint. |
+| 24–31 | PASS | Intended architecture diagnostics, valid model and ECMAScript controls, and documented static limits. |
+| 38–46 | PASS | Permanent diagnostic regressions, original tests, seven compile-time errors, typecheck, clean build, public ESM and declaration consumption, and preserved API. |
+| 47–53 | PASS | Clean install, installed-graph checks, unchanged manifests and lockfile, recorded audit result and documented Ajv resolution with historical evidence retained. |
+| 54–59 | PASS | Current engineering instructions, README commands, contribution workflow, architecture description, ADR-013 and verification tracker. |
+| 60–64 | PASS | Preserved blueprint, license and design, repository hygiene, scoped changes, unchanged Git references and staged contents, and M0.05 still planned. |
+
+No non-formatting blockers remain. The revised M0.04 scope is ready for maintainer review, with M0.05 planned after acceptance. Formatting checks, Linux and macOS execution, offline installation and future test tooling were outside this verification.
+
+## M0.05 testing infrastructure verification
+
+The maintainer accepted M0.04 through the M0.05 task submission based on 57 active criteria passing and seven formatter criteria deferred to M0.07. The historical M0.04 evidence remains above. Acceptance was based on the submitted verification record.
+
+M0.05 retains the Node.js Test Runner and the strict model consumer fixture. Root integration tests cover temporary UTF-8 filesystem fixtures, ephemeral IPv4 loopback HTTP and child-process model consumers. The quality suite checks that the npm runtime suites include the maintained test files. Root `verify` and `test` run the required stages in sequence. [Test architecture and commands](11-delivery.md#test-architecture)
+
+Verified on Windows x64 on 2026-12-01 with Node.js 22.23.5, npm 10.9.9 and TypeScript 6.0.3. The npm lifecycle and shell used the same Node.js executable. Both npm settings, `engine-strict` and `save-exact`, were enabled.
+
+| Check | Result |
+|---|---|
+| Before M0.05 | Lint, foundation, quality, typecheck, build and model commands exited 0. All 91 original runtime tests passed, including 27 runtime guard, 11 toolchain guard, 39 quality and 14 model tests. |
+| Clean install and verify | Both guards passed before `npm ci --ignore-scripts`. The install exited 0 in a task-owned copy. The first `verify` started without model `dist` or `.cache` and exited 0 in 20.669 s. The second exited 0 in 22.844 s. Both passed 38 foundation, 40 quality, 14 unit and five integration tests, totaling 97 runtime tests with zero failures and skips. The standalone aggregate also passed. |
+| Lint, typecheck and build | ESLint checked 14 files, including all three integration files, with zero errors and warnings. Effective config confirmed ESM, Node.js globals, `no-undef` and `no-eval` for the HTTP test. Production lint and typecheck ran before the first build. Build generated JavaScript, declarations and maps. |
+| Filesystem | Independent temporary directories contained distinct synthetic JSON fixtures. The round-trip matched the original UTF-8 bytes and parsed data. Teardown removed the owned files and directories and asserted their absence. |
+| HTTP | Test-only IPv4 listeners bound to `127.0.0.1` through port 0. The suite verified status 200, content type, content length and parsed JSON. A withheld response hit the client deadline with `ABORT_ERR` and `TimeoutError`. Teardown verified both listeners closed. Two concurrent integration invocations each passed all five tests. |
+| Package and types | A bounded, shell-free Node.js process resolved the npm-linked workspace to its built ESM entry, read version 1 and exercised the predicate. A second process returned `ERR_PACKAGE_PATH_NOT_EXPORTED` for an existing internal module. The strict compiler consumed all three emitted declarations. In a temporary fixture without the seven directives, `tsc` exited 2 with seven TS2322 diagnostics at lines 18, 20, 22, 24, 26, 28 and 30. |
+| Failure propagation | An intentional failing integration assertion made both `npm test` and `npm run verify` exit 1 before the type tests. Temporarily moving a registered file made the quality suite exit 1 and name the affected integration command. Both experiments were restored. |
+| Coverage | `test:coverage` exited 0. The 14 unit tests reported 100% lines, branches and functions for the loaded `dist/index.js` and `dist/schema-version.js`. The unloaded `dist/json.js`, declarations, maps, tests and tooling are outside the measurement. Enabling source maps remapped the report to TypeScript when both path sets were included. A source-only include produced an empty report. The regular command measures compiled JavaScript. |
+| Dependency graph and audit | Five exact direct and 93 transitive development distributions, zero external runtime dependencies and zero new dependencies. `npm ls --all` and `npm explain ajv` exited 0 and confirmed Ajv 6.15.0 through ESLint 10.16.0. The 72 declared engines cover the stable supported range. `npm audit` exited 0 and reported zero known vulnerabilities. |
+| Local execution and cleanup | Both `verify` runs used npm offline mode after installation. No external service is required by the verification commands. OS-level network isolation was unavailable. Integration temp directories, sockets and child processes were released. The execution policy rejected removal of the separate clean-install verification copy, which remains outside the repository. Historical M0.04 temporary directories were left alone. |
+
+| File | SHA-256 before and after the clean install |
+|---|---|
+| `package.json` | `ff6e8f7469a5061c429e01435ad2758d6985e108f280e8bfa18a18e422673d4a` |
+| `packages/model/package.json` | `4c95ee38025d914b7fbc0341150aa7198d9ccfde735ca96aac11293564a0dfba` |
+| `package-lock.json` | `5b84b369c025e063e2ced57fd34c11754ea8f89b8395c7c8fd10ef23a8d8634d` |
+
+The maintainer accepted the implemented M0.05 functionality through the M0.06 task submission. The historical acceptance record remains **57 PASS, 0 FAIL, 1 BLOCKED and 0 NOT EXECUTED**. The BLOCKED item concerns cleanup of the external verification copy. The M0.05 test resources were released. Acceptance is based on the submitted verification record. Linux, macOS, OS-isolated offline verification and future product suites remain unverified.
+
+## M0.06 checkout reference workspace verification
+
+The [checkout reference workspace](../examples/checkout/README.md) contains `studio.json`, `services/catalog.json`, `services/payments.json`, `scenarios/checkout-recovery.json`, `fixtures/products.json`, `contracts/catalog.openapi.yaml`, `.gitignore` and `README.md`. The workspace uses the proposed v1 subset, with seed 42, a fixed logical start and three explicit requests. Catalog declares a literal product response. Payments defines the `ready → recovering → complete` sequence. The contract is standalone for explicit selection during future import. [Reference decisions](16-decisions.md#checkout-reference-workspace)
+
+Verified on Windows x64 on 2026-12-01 with Node.js 22.23.5, npm 10.9.9, TypeScript 6.0.3 and ESLint 10.16.0.
+
+| Check | Result |
+|---|---|
+| Baseline and final test totals | The baseline passed 97 runtime tests. The final suite passed 106 unique runtime tests across 38 foundation, 40 quality, 14 unit and 14 integration tests. The 14 integration tests include nine new checkout cases. Final runs had zero failures, cancellations and skips. |
+| Fixture integrity and portability | The tests inspect manifest paths, schema-version compatibility, all five JSON definitions, service and scenario consistency, contract text and directory layout. An independent copy in a renamed path with spaces retained every file byte for byte and resolved all manifest references. Negative cases caught duplicate and missing references and a changed product price. Teardown asserted that the three owned copy directories were removed. |
+| Test registration | The root `test:integration` command registers the new file. The existing test discovery check passed. Both `npm test` and `npm run verify` included the fixture tests once per run. |
+| Lint, typecheck and build | Standalone commands passed. ESLint checked 15 files including the fixture test, with zero errors and warnings on the final source. The build emitted ESM, maps and declarations. The strict public consumer compiled. Removing the seven expected-error directives in memory produced seven TS2322 diagnostics. |
+| Clean install and verify | Both guards passed before `npm ci --ignore-scripts`. The clean install and `npm run verify` exited 0 in the existing repository. Neither model `dist` nor `.cache` existed before verification. The clean run passed all 106 runtime tests, including all nine checkout tests, and the compile-time check. |
+| Dependency graph and audit | `npm ls --all` and `npm explain ajv` exited 0. The installed graph matched the baseline. The 98 external development distributions comprise five direct and 93 transitive dependencies. Ajv 6.15.0 remains transitive through ESLint 10.16.0. External runtime dependencies total zero. A separate `npm audit` exited 0 and found zero vulnerabilities. The root manifest changed only to register the test. |
+
+| File | SHA-256 before and after the clean install |
+|---|---|
+| `package.json` | `35a88eaaa282ef09d929a230c08eab08f4c552ee43edc4d626af536411abe9e3` |
+| `packages/model/package.json` | `4c95ee38025d914b7fbc0341150aa7198d9ccfde735ca96aac11293564a0dfba` |
+| `package-lock.json` | `5b84b369c025e063e2ced57fd34c11754ea8f89b8395c7c8fd10ef23a8d8634d` |
+
+The checkout results cover the repository-owned reference files. Full YAML parsing, OpenAPI schema validation and import, production workspace validation and storage, HTTP and scenario execution, and Linux and macOS verification remain outside the observed results. Q14 remains pending. The maintainer accepted M0.06 through the M0.07 task submission based on the submitted verification record, which reports 61 passed criteria.
+
+## M0.07a CI preparation and Foundation review
+
+On 2026-12-01, Windows x64 used Node.js 22.23.5, npm 10.9.9, TypeScript 6.0.3 and ESLint 10.16.0. Both npm policy settings were enabled. The three-platform workflow and the minimum-runtime and supply-chain jobs were prepared locally. GitHub-hosted jobs remain pending.
+
+| Area | Evidence |
+|---|---|
+| Local verification | Baseline and clean-state `npm run verify` exited 0. ESLint reported zero errors and warnings. Typecheck and production build succeeded. The 106 original runtime tests passed with zero failures and skips. The strict public declaration fixture retained all seven expected compiler diagnostics. The nine checkout tests cover the maintained synthetic workspace. |
+| Clean install | The runtime and toolchain guards passed. `npm ci --ignore-scripts --no-audit` exited 0. The clean verify began without model `dist` or `.cache`. All three manifest and lockfile hashes match the M0.06 record above. |
+| Workflow review | Reviewed GitHub runner labels, verified release tags and their immutable MIT-licensed action commits, checked workflow YAML and shell syntax locally. End-to-end workflow interpretation, scheduling, artifact upload and actual cross-platform behavior require hosted execution. [ADR-015](16-decisions.md#adr-015--foundation-ci-and-supply-chain-verification) |
+| Minimum runtime | An official standalone Windows x64 Node.js 22.21.0 binary passed the runtime guard, 14 compiled model unit tests and two public ESM consumer tests. The hosted Ubuntu job remains pending. |
+| Dependency inventory and audit | Five exact direct and 93 transitive development distributions match registry and installed metadata. Zero external runtime dependencies. Ajv 6.15.0 remains transitive through ESLint. The online npm audit exited 0 with zero known vulnerabilities at execution time. |
+| Development SBOM | npm 10.9.9 generated CycloneDX 1.5 in the ignored `.cache/` directory. The inventory includes the root, model workspace and all 98 installed development distributions. Paths, versions, license identifiers, dependency references and all 98 SHA-512 entries were checked. [SBOM scope](11-delivery.md#foundation-ci-and-supply-chain) |
+| Formatter | Prettier 3.10.1 and ESLint Stylistic 6.0.1 were evaluated from published packages. The proposal retains ESLint and text conventions through M3 and reopens dedicated formatting in M4. The seven M0.04 criteria retain their historical outcomes until a maintainer decision. [Formatter findings](../THIRD_PARTY_NOTICES.md#m007a-formatter-review) |
+| Publication and disclosure | Commit and publication require separate authorization. Review the copied specification and design provenance, copyright and notices, and the draft contribution policy. GitHub reported private vulnerability reporting disabled. The maintainer must choose and verify a reporting channel. [Security policy](../SECURITY.md) |
+
+The historical M0.05 external verification-copy cleanup remains BLOCKED in that task's record. M0.07a test-owned resources were cleaned up. The Foundation can proceed to separately authorized hosted verification after local review. Final M0 acceptance requires successful hosted runs or an approved alternative scope, the formatter decision and maintainer acceptance. M1 remains unstarted.
+
+### M1 decisions and proposed increments
+
+| Decision to resolve | Proposed increment after M0 acceptance |
+|---|---|
+| Workspace v1 contract | Confirm manifest, service and scenario definitions, stable IDs, version rejection, unknown keys and extension policy. Review exact schemas and the validation strategy before adding validation dependencies. |
+| Serialization and revision | Define canonical representation, hash inputs and revision conflict semantics. Add deterministic round-trip and byte-level regression cases. |
+| Filesystem storage | Specify confined path resolution and symlink handling, atomic replacement and recovery, stale edit detection and concurrent writer coordination. Exercise invalid-file preservation, conflicts and failure recovery in real temporary files. |
+
+HTTP matching and lifecycle belong to M2, runner isolation and deterministic replay to M3, UI and accessibility to M4, OpenAPI import to M5, and release packaging and artifact provenance to M6.
+
+## M0.07b publication and hosted acceptance
+
+The maintainer accepted M0.07a based on the submitted verification report. Its historical result remains **62 PASS, 0 FAIL, 0 BLOCKED, seven NOT EXECUTED and one PENDING MAINTAINER DECISION**. The first 62 criteria retain that accepted evidence for their stated M0.07a scope. The current record below resolves criteria 63–70 individually.
+
+| Area | Evidence on 2026-12-01 |
+|---|---|
+| Development environment | Windows x64, PowerShell 7.6.9, Git 2.56.1.windows.1, Node.js 22.23.5 and npm 10.9.9. npm reported Node.js 22.23.5. Installed TypeScript 6.0.3 and ESLint 10.16.0 matched the approved pins. |
+| Installation and verification | Both guards, `npm ci --ignore-scripts`, `npm run verify`, `npm run test:coverage`, `npm ls --all`, `npm explain ajv` and `npm audit` exited 0. ESLint reported 0 errors and 0 warnings. Strict typecheck, fresh production build, public ESM and declaration consumption passed. |
+| Runtime and type tests | All 106 original runtime tests passed with 0 failures, cancellations or skips. The eight registered files cover 27 runtime guard, 11 toolchain guard, 14 model, 40 quality, nine checkout and five other integration tests. The declaration fixture compiled with its seven documented expected errors. Coverage was 100% for lines, branches and functions in the two loaded compiled model files. |
+| Minimum runtime | The official standalone Windows x64 Node.js 22.21.0 executable matched the published SHA-256. The guard, 14 compiled model tests and two public ESM consumer tests passed. These 16 executions cover the built model and its package exports and are already represented in the 106 unique runtime cases. |
+| Dependencies and local supply chain | The root lockfile kept its SHA-256. Five direct and 93 transitive development distributions remain, with zero external application runtime dependencies and Ajv 6.15.0 transitive through ESLint 10.16.0. The separate npm audit and the workflow's explicit online audit exited 0 with zero reported known vulnerabilities. npm generated the local CycloneDX 1.5 development inventory with the project root, model workspace and 98 external distributions. The local review matched the 98 paths, versions, licenses, tarball URLs and SHA-512 entries to the installed lockfile graph and checked dependency references. |
+| Workflow review | Reverified the official tags, full commit SHAs, MIT licenses and Node.js 24 action runtimes from the official repositories. PyYAML parsed the workflow and all ten run blocks passed Git Bash syntax checks on Windows. The five hosted jobs await the Foundation pull request. [Workflow and boundaries](11-delivery.md#foundation-ci-and-supply-chain) |
+| Publication | Local and remote `main` were at `1092f4baf153ccc01a15707b89bf465578ce478a`, whose tree contains `.gitignore` and `LICENSE`. The proposed 62-file set excludes generated output and local reports. The workflow and all eight checkout files are visible to Git. The file set awaits approval and confirmation of publication rights for copied and adapted blueprint material and design references. Foundation branch, commit, pull request, workflow run, tested checkout SHA, platform results and hosted artifact are pending. |
+| Private disclosure | The GitHub API returned `enabled: true`. The repository's Security Advisories page is the private reporting channel. The historical M0.07a observation is retained above. [Security policy](../SECURITY.md) |
+
+| Criterion | Current result | Required or recorded evidence |
+|---|---|---|
+| 63 | NOT EXECUTED | Hosted Windows verification |
+| 64 | NOT EXECUTED | Hosted Linux verification |
+| 65 | NOT EXECUTED | Hosted macOS verification |
+| 66 | NOT EXECUTED | Hosted compiled model verification on Node.js 22.21.0 |
+| 67 | NOT EXECUTED | Hosted online npm audit |
+| 68 | NOT EXECUTED | Hosted CycloneDX SBOM generation, validation and artifact evidence |
+| 69 | NOT EXECUTED | Hosted run and job IDs, URLs, actual tested SHA and log evidence |
+| 70 | PASS | Maintainer-approved and documented formatter scope. Formatter implementation is deferred. [ADR-013](16-decisions.md#adr-013--static-code-quality) |
+
+The current record totals **63 PASS (62 accepted M0.07a criteria and criterion 70), 0 FAIL, 0 BLOCKED and seven NOT EXECUTED**. The historical M0.05 external verification-copy cleanup remains BLOCKED in that task's record. Product gates including Q14 remain pending. Final M0 acceptance requires successful PR CI, a separately authorized merge, successful main-branch CI and maintainer acceptance.
+
+### Formatter criteria carried to M4
+
+All seven retain the historical results in the [M0.04 record](#current-scope-acceptance). Their current status is **DEFERRED TO BEGINNING OF M4** under the [approved prerequisite](11-delivery.md#m4-formatter-prerequisite).
+
+| M0.04 criterion | M4 evidence |
+|---|---|
+| 06 | Install the exact approved formatter distribution after license, security and compatibility review |
+| 32 | Add the approved formatter configuration |
+| 33 | Verify maintained file coverage and automatic formatting scope |
+| 34 | Run the final read-only formatting check and verify fix idempotence |
+| 35 | Exercise a meaningful failing formatting case and confirm the fix |
+| 36 | Verify ESLint and formatter compatibility |
+| 37 | Check exclusions for the lockfile, generated files and static design references |
+
+### Proposed M1 roadmap
+
+All M1 tasks are unstarted. Before the affected increments, agree on the v1 entities and unknown-key policy, schema dialect and validation approach, diagnostic contract and resource budgets, canonical bytes and revision inputs, portable path and symlink policy, atomic replacement guarantees, and writer coordination and recovery. Confirm the scope of ADR-003 and ADR-011 for M1.
+
+| Task | Proposed deliverable |
+|---|---|
+| M1.01 Workspace v1 Format & Domain Model | Define manifest, service and scenario contracts, stable IDs, path rules, supported versions and extensions. |
+| M1.02 Runtime Schema Validation | Validate untrusted structures, reject prototype-polluting keys, enforce resource bounds and check cross-field invariants. |
+| M1.03 Workspace Loading & Diagnostics | Read definitions through a confined storage boundary with bounded I/O, actionable diagnostics and no mutations on invalid input. |
+| M1.04 Canonical Serialization & Revision Hash | Specify deterministic serialization and unambiguous digest inputs for definitions and referenced assets. |
+| M1.05 Workspace Save & Atomic Writes | Validate before saving and verify same-directory atomic replacement and failure cleanup on supported platforms. |
+| M1.06 Revision Conflicts & Writer Coordination | Detect stale revisions, coordinate writers and preserve existing files and drafts during conflicts. |
+| M1.07 Storage Security Verification | Extend regression coverage for confined paths, symlinks, resource limits, unsafe keys and filesystem failure modes. |
+| M1.08 Workspace Storage Integration & Acceptance | Verify portable checkout load and save, canonical round-trip, stale-edit rejection, cleanup and supported-platform integration. |
+
+Path confinement, unsafe path rejection, resource bounds and prototype-pollution protection apply from the first increment that handles the relevant inputs or filesystem operations. M1.07 adds dedicated hardening and verification.
+
+## Open decisions and specification gaps
+
+See [architecture decisions](16-decisions.md) for the full ADR register, proposed stack and open decisions. Review the following points before implementing the affected behavior.
+
+| Area | Finding |
+|---|---|
+| Run isolation | The [product spec](01-product.md) mentions separate listeners or explicit context IDs. The [engine spec](05-mock-engine.md) treats context headers as a possible extension, and the [runner](06-scenario-runner.md) and [security spec](10-security.md) assume run-owned listeners. Confirm the release boundary and allocation behavior when concurrency reaches listener limits. |
+| Report scope and replay | The [product spec](01-product.md) calls for accessible static reports, the [runner spec](06-scenario-runner.md) defers static HTML, and the [quality matrix](15-quality-matrix.md) includes HTML escaping in a P0 check. Confirm the 0.1 export gate. Exact replay can use a saved revision when available, while snapshot archives are planned for 0.2. Define what retains or resolves revisions in 0.1. |
+| Runner and mock semantics | The [runner spec](06-scenario-runner.md) requires distinct timeouts but omits a timeout status from the run state list. Define the terminal status or error code and its CLI/JUnit mapping. The [engine spec](05-mock-engine.md) lists controlled connection close for v1, while the [workspace spec](04-workspace-format.md) gives no configuration field for it. |
+| Schema validation | The [product](01-product.md) and [contract](07-contracts.md) specs defer request/response schema validation to 0.2, while the [runner spec](06-scenario-runner.md) lists schema assertions when available. Specify which schema assertions 0.1 supports, if any. |
+| Control API and import safety | Select the session bootstrap and CSRF flow, define whether health checks need a session, and specify how the browser supplies a local file for import. Finalize path confinement, bounded local reference handling and the recoverable multi-file commit before enabling import writes. Define how the runner enforces the run-owned loopback boundary across redirects. See the [security](10-security.md), [architecture](03-architecture.md) and [control API](14-api-cli.md) specs. |
+| Licensing and release | Confirm provenance, publication authorization, copyright and NOTICE entries, DCO adoption, and dependency and font asset licenses before publication or release as applicable. GitHub private vulnerability reporting is enabled and documented in the [security policy](../SECURITY.md). |
+
+Future package versions, browser provisioning and cross-platform execution checks remain open. No blueprint requirement calls for another Node.js major.
+
+## M0.01 changes and verification
+
+- Read the 24 blueprint files, copied 23 specifications and design references, and created this tracker. The blueprint snapshot remains read-only. Publication requires maintainer review.
+- Recorded the approved runtime in ADR-001 and aligned the README, engineering instructions, contribution guide, architecture, delivery and quality criteria. ADR-002 through ADR-012 remain proposed.
+- Corrected the stale `../LICENSE.proposed` reference in [the licensing policy](12-licensing.md) to link to the repository [LICENSE](../LICENSE). The Apache-2.0 texts match after normalizing line endings and the proposed file's leading blank line. The existing license is preserved and the proposed file stays in the source snapshot. In the same policy, linked the third-party inventory to its root location at [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+- Extended `.gitignore` for local runtime state and secrets, Playwright output and operating system metadata. Existing environment-file rules still allow the example template.
+- Audited executable resolution from PowerShell 7.6.9 with Git 2.56.1.windows.1. Both `npm --version` and `npm version --json` succeeded, and npm reported the same Node.js version as the active shell.
+- Verified 50 relative links and 6 plain-text documentation references. SHA-256 confirmed the repository license and all 24 blueprint files were unchanged. Git whitespace checks passed for tracked changes and all 24 new files. `git check-ignore` confirmed 15 ignored paths and 14 visible paths, including the planned runtime configuration and lockfile.
+- Application builds, tests and dependency installation are outside M0.01. No application tooling or dependencies were added.

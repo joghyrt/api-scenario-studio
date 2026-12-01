@@ -1,0 +1,44 @@
+# 10 — Security, privacy and reliability
+
+Threat model: a malicious website on the user's browser, untrusted imported workspace or spec, malicious mock request, hostile response content, compromised dependency, oversized payload, concurrent edit, and accidental exposure of local data. This is a local development tool, not a production security boundary or general proxy.
+
+## Foundation CI controls
+
+The workflow uses standard hosted runners, a read-only contents token and reviewed official actions pinned to full commit SHAs. Checkout disables credential persistence. Pull requests use the regular `pull_request` event without repository secrets. Shell steps use fixed commands. The matrix runs without fail-fast, and a newer revision has its own concurrency group.
+
+The workflow sets npm's engine and exact-version flags, disables dependency caching, runs both guards before `npm ci --ignore-scripts --no-audit` and checks tracked files after verification. A separate job submits dependency inventory to the official npm registry for an online advisory audit. npm failures remain job failures. The same job can retain only the generated development SBOM for seven days. [Workflow](../.github/workflows/ci.yml) · [CI decision](16-decisions.md#adr-015--foundation-ci-and-supply-chain-verification)
+
+M0.07a and M0.07b record local static review. Hosted behavior awaits authorized publication and execution. GitHub private vulnerability reporting is enabled for this repository. The application controls below describe work planned for the relevant product milestones. [Security policy](../SECURITY.md)
+
+## Local control plane
+
+Bind UI/control and mock ports to loopback by default. Validate Host against exact selected localhost/127.0.0.1 endpoint; block DNS rebinding. Require an unpredictable per-launch bootstrap/session token for control API; exchange it via local launch flow, keep it out of persisted config, logs and URL query strings. Validate Origin for browser mutation calls, same-origin production UI, no wildcard CORS, reject cross-site requests, use appropriate CSRF protections. Mock traffic cannot reach control routes. Mock CORS is disabled by default, explicitly allow approved local application origins. Avoid storing secrets in localStorage. Do not serve arbitrary workspace files through static route; serve only built UI assets. Document local threat limits; local malware remains outside trust guarantees.
+
+## Untrusted data
+
+All workspace/import paths must resolve under selected root after realpath checks; reject traversal, symlink escape, unexpected absolute paths, invalid separators. Treat archives and specs as data. V1 import local JSON/YAML files only, no automatic remote fetch. If archive import added, reject zip slip, symlinks, archive bombs, excessive count/size and nested archives. Parse safe YAML without custom constructors; cap aliases and recursion. No eval, shell execution, arbitrary script, remote template includes or runtime plugin execution. Disallow prototype-polluting keys in all JSON paths and variable contexts. Escape text in UI and reports, use restrictive CSP, do not render untrusted HTML. Sanitize report filenames and JUnit XML values.
+
+## Network and data handling
+
+V1 runner may contact only run-owned loopback mock ports. No proxy to arbitrary URLs, no real-service traffic recording, no automatic network requests to import references. Future explicit local application endpoint allowlist requires protocol/host/port validation, DNS pinning where relevant, redirect controls and revalidation, network egress controls and SSRF review. Reference: https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html. Do not disable TLS validation for convenience. Future auth/recording features require a separate consent/redaction and data handling design.
+
+Examples and shared fixtures contain only fabricated identifiers and payloads, no third-party personal data, real tokens or customer records. Redact Authorization, Proxy-Authorization, Cookie, Set-Cookie and configured sensitive keys before storing or exporting. Log body metadata/hash by default rather than raw request/response. Optional bounded body preview must be explicit, local and redacted. Warn that redaction is best-effort; do not describe it as a guarantee. Never use real data in distributed examples. No automatic uploads or analytics. Deleting logs is explicit; configurable retention, default 7 days and 50 MB. License/credits and version information available offline.
+
+## Resource limits (initial targets)
+
+| Resource | Default / policy |
+|---|---|
+| Request or rendered response | 1 MiB maximum; reject with 413 or controlled render failure |
+| Headers | 16 KiB, count bounded |
+| Workspace file | 5 MiB; total import 25 MiB, depth 64, 10k rules/workspace hard cap |
+| Delay | 0–10 s; cancel on shutdown |
+| Contexts | 100, max state 1 MiB each; global budget enforced |
+| Journal | 1,000 entries per context, capped total memory; oldest eviction with marker |
+| Runner | 200 steps, 30 s per step max, 10 min total; at most 4 simultaneous runs default |
+| Listener | max 20 active services; connection/time limits |
+
+Measure and tune these limits before release. Fail closed on validation errors. Add cancellation for pending timers, graceful socket shutdown with hard timeout. Test memory growth and repeated start/stop. Make logs and failures distinguish simulated errors from app errors.
+
+## Supply chain and disclosure
+
+Pin npm lockfile, inspect transitive dependencies, avoid install scripts where feasible (test `npm ci --ignore-scripts`; explicitly approve required scripts and explain). Automated audit and SBOM with online CI; offline core stays functional. Pin CI actions to reviewed immutable SHAs. No secrets for untrusted PR workflows. Publish security policy and private disclosure path before release. Track vulnerabilities and update responsibly. Do not claim production-grade security until independently assessed.

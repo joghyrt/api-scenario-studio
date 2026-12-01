@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "id": "checkout-recovery",
+  "name": "Checkout recovery",
+  "steps": [
+    {
+      "id": "load-product",
+      "request": {
+        "serviceId": "catalog",
+        "method": "GET",
+        "path": "/products/1",
+        "timeoutMs": 2000
+      },
+      "assertions": [
+        {
+          "kind": "status",
+          "equals": 200
+        }
+      ]
+    },
+    {
+      "id": "first-payment",
+      "request": {
+        "serviceId": "payments",
+        "method": "POST",
+        "path": "/payments",
+        "body": {
+          "orderId": "demo-001"
+        },
+        "timeoutMs": 2000
+      },
+      "assertions": [
+        {
+          "kind": "status",
+          "equals": 503
+        }
+      ]
+    },
+    {
+      "id": "retry-payment",
+      "request": {
+        "serviceId": "payments",
+        "method": "POST",
+        "path": "/payments",
+        "body": {
+          "orderId": "demo-001"
+        },
+        "timeoutMs": 2000
+      },
+      "assertions": [
+        {
+          "kind": "status",
+          "equals": 200
+        },
+        {
+          "kind": "json",
+          "pointer": "/status",
+          "op": "eq",
+          "value": "accepted"
+        }
+      ]
+    }
+  ]
+}

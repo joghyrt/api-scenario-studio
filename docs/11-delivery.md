@@ -1,0 +1,81 @@
+# 11 — Delivery plan and engineering gates
+
+Deliver working vertical slices. Estimates are intentionally not specified in hours or lines: validate actual behavior before expanding scope. All stages refer to ordinary independent product development. MVP means the core can be demonstrated end-to-end from a clean checkout.
+
+## Runtime gate
+
+Development, testing, builds, CI/CD and production runtime require Node.js 22, minimum 22.21.0 (supported range: `>=22.21.0 <23.0.0`). Dependencies and tools must support that range, with compatibility checked against actual package metadata and tests. A major version change requires explicit maintainer approval and a documented architecture decision.
+
+M0.02 established npm workspaces, one root lockfile, the Node.js 22.23.5 and npm 10.9.9 pins, and the local version and installation checks. New workspace packages must use the same supported Node.js range. M0.03 configured TypeScript. M0.04 added type-aware ESLint and model boundary checks and was accepted through the M0.05 task submission. M0.05 added test infrastructure, accepted through the M0.06 task submission with its documented cleanup exception. M0.06 adds the portable [checkout reference workspace](../examples/checkout/README.md) and static fixture checks to the integration suite.
+
+The maintainer accepted M0.07a based on the submitted development baseline, workflow, dependency and formatter review. In M0.07b, the maintainer approved retaining ESLint, EditorConfig and Git text conventions through M1–M3 and carrying the seven deferred M0.04 formatting criteria to the beginning of M4. [ADR-013](16-decisions.md#adr-013--static-code-quality) · [M4 formatter prerequisite](#m4-formatter-prerequisite)
+
+M0.07b requires maintainer approval of the exact publication set and authorization to commit, push and open the Foundation pull request. Record actual Windows, Linux and macOS matrix results, the hosted minimum-runtime check, the online audit and the validated SBOM artifact for the tested checkout. Successful pull-request CI precedes separate approval to merge. Final M0 acceptance requires successful main-branch push CI and a maintainer decision. M1 can begin after final M0 acceptance and resolution of the workspace and storage decisions needed for its first increment. [Current acceptance record](implementation-status.md#m007b-publication-and-hosted-acceptance)
+
+## Milestones
+
+| Milestone | Deliverable | Exit gate |
+|---|---|---|
+| M0 Foundation | Workspace packages, strict TS, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Clean install, passing project checks and hosted evidence on the reviewed PR, approved formatter scope, authorized merge, passing main-branch CI and maintainer acceptance |
+| M1 File model + storage | Validated manifest/service/scenario, canonical serialization, revision checks, atomic writes | Load/save round-trip, invalid config no mutation, stale edit conflict, path confinement tests |
+| M2 HTTP engine + CLI | Method/path/predicate matching, priority, static responses, response sequence, explanation trace, lifecycle | Real loopback HTTP tests for exact match, precedence, no-match, clean stop, limits |
+| M3 State + runner | Isolated contexts, transitions, deterministic seeded data, sequential assertions, reports | Demo recovery scenario passes; two isolated runs concurrent; timeout/cancel tests; normalized output repeatability |
+| M4 Visual Studio | Formatter prerequisite, workspace shell, services/rule editor, scenario editor, timeline/trace, theme and font integration | Approved formatter checks, full demo through UI, UI/CLI parity, keyboard, error/empty states, offline no CDN |
+| M5 Contract import | Limited documented OpenAPI 3.0/3.1 import, preview and diagnostics, schema fixtures | Import known subset, reject malformed/oversize/ref escapes, no partial write, same results via CLI/UI |
+| M6 Release readiness | Docs, packages, CI, security and licenses, signed release process where possible | Quality matrix P0 complete, test evidence, reproducible artifact, known limitations documented |
+
+0.1 release after M6. Later expand graph editing, schema conformance, migration adapters, run comparison and optional integration with actual local application. Keep work in small reviewable commits and update change log. Scope can be reduced if a feature is not release-ready, but docs and UI must explicitly reflect that.
+
+## M4 formatter prerequisite
+
+Complete dedicated formatter selection and integration at the beginning of M4, before substantial React and UI component implementation.
+
+1. Evaluate candidate distributions for the supported Node.js 22 range and the pinned development toolchain. Check coverage for maintained JavaScript, TypeScript, JSX/TSX, CSS, JSON and Markdown, and document the intended scope and exceptions. Exclude the root lockfile, generated files and static design references.
+2. Review exact versions, Node.js and peer engines, install hooks, integrity, licensing, redistribution notices and advisory applicability for direct, transitive and bundled components. Preserve the existing BlueOak exceptions. Obtain maintainer approval for the exact version and scope before installing a formatter.
+3. Configure the approved formatter and provide real read-only and fix commands. Wire the read-only check into maintained verification after validating the configuration and its interaction with ESLint, EditorConfig and Git attributes.
+4. Verify a passing baseline, a meaningful failing input, the fix and idempotence, file exclusions and ESLint compatibility on the supported platforms. Record the results against the seven deferred M0.04 criteria.
+
+Prettier 3.10.1 and ESLint Stylistic 6.0.1 remain outside the M0 installation. Formatter checks are deferred to M4. [Historical outcomes](implementation-status.md#current-scope-acceptance) · [Candidate review](../THIRD_PARTY_NOTICES.md#m007a-formatter-review)
+
+## Test architecture
+
+| Category | Current coverage | Planned product coverage |
+|---|---|---|
+| Foundation and quality | Runtime and toolchain guards, ESLint diagnostics and model boundaries | Configuration and build-tool checks for new packages |
+| Unit | Public model schema-version constant and predicate | Matchers, validation, state transitions, deterministic values, transformations and report formatting |
+| Integration | Local workspace resolution, ESM consumer processes, isolated temporary files, checkout reference integrity and relocation, and real IPv4 loopback requests to a test listener | Storage recovery, runtime lifecycle, sequences, context isolation, timeouts, cancellation and control-plane access |
+| Compile-time | Valid and rejected model inputs against generated public declarations | Public TypeScript APIs of new workspaces |
+| Contract | Planned | Control API, CLI machine output, workspace compatibility and OpenAPI import |
+| End-to-end | Planned | Playwright through the real Studio with the synthetic checkout journey, including keyboard, themes and local operation |
+
+Use `node:test` and `node:assert/strict`. Name cases for the behavior, condition and expected outcome. Keep guard tests in `scripts/**/check-runtime*.test.mjs` or `scripts/**/check-toolchain*.test.mjs` and quality policy tests in `scripts/**/check-quality*.test.mjs`. Model unit tests use `packages/model/tests/**/*.test.mjs`, integration tests use `tests/integration/**/*.test.mjs` and model type cases use `packages/model/tests/*.types.ts`. Register each runtime test file explicitly in its root npm script. Register new model unit files in the coverage command too. The quality suite checks those lists against the files on disk. Update registration when moving files or adding a package or category.
+
+Keep tests independent. Use deterministic synthetic inputs, unique owned temporary paths, IPv4 loopback with OS-assigned ports, shell-free bounded subprocesses and explicit async deadlines. Register teardown upon acquisition and make cleanup failures visible. Keep concurrently running suites away from shared mutable fixtures and build output.
+
+Future test work includes property tests for serialization and bounded parsing, visual checks for clipping and contrast, and performance measurements on documented hardware.
+
+## Developer commands
+
+Verify the exact toolchain versions, then run `npm run check:runtime`, `npm run check:toolchain` and `npm ci --ignore-scripts --no-audit` from the repository root. npm skips `preinstall` with `--ignore-scripts`, so the explicit runtime check must run first.
+
+`npm run verify` runs the runtime guard, toolchain guard, ESLint, TypeScript typecheck and `npm test` in order. `npm test` forces one production build, then runs `test:foundation`, `test:quality`, `test:unit`, `test:integration` and `test:types`. Each stage begins after the previous stage succeeds. Run `npm run build -- --force` before standalone unit, integration or type checks. `test:model` builds and runs model unit and type checks.
+
+`npm run test:coverage` uses experimental Node.js 22 coverage for JavaScript loaded by model unit tests. It reports lines, branches and functions with source-map remapping disabled. Declaration files, maps, test files, development tooling and dependencies lie outside this scope. The report covers loaded code. It has no repository-wide threshold. [Node.js coverage documentation](https://nodejs.org/download/release/latest-jod/docs/api/test.html#collecting-code-coverage)
+
+Registry audit is separate. Dedicated formatting checks are scheduled for the beginning of M4. Browser tests with locally provisioned Chromium and application development and startup commands are planned. [Current commands](../README.md#verification)
+
+## Foundation CI and supply chain
+
+The workflow runs on pushes to `main`, pull requests targeting `main` and manual dispatch. The primary matrix uses `ubuntu-24.04` (x64), `windows-2025` (x64) and `macos-15` (arm64). All jobs have a 15-minute timeout. A run in progress keeps its slot within its event, ref and SHA group. Distinct revisions can complete independently. [Workflow](../.github/workflows/ci.yml) · [GitHub runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 10.9.9. Both guards run before the uncached root install. The matrix runs `npm run verify` and checks tracked files with `git diff --exit-code HEAD --`. The minimum-runtime job installs and builds with the exact development toolchain, switches to 22.21.0, runs `node scripts/check-runtime.mjs`, and invokes the model unit and ESM consumer suites directly with `node --test`. This covers the compiled model and its package exports. Future packages need their own runtime evidence. [Node.js distribution index](https://nodejs.org/dist/index.json)
+
+The Ubuntu supply-chain job runs `npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org`. Advisory findings appear in the vulnerability report. A registry or transport failure produces an npm error diagnostic. Either preserves the command's non-zero status and fails the job. The audit performs no remediation and reports only registry-known advisories at execution time. The ordinary `verify` pipeline has no registry audit. [npm audit documentation](https://docs.npmjs.com/cli/v10/commands/npm-audit/)
+
+After a successful install, the supply-chain job also generates the installed CycloneDX development SBOM, checks its JSON header and root identity, and retains only that file for seven days. The local review compares components to the installed lockfile graph. npm's development property identifies dev dependencies. The inventory can omit uninstalled optional or platform-specific packages and embedded code outside npm's installed package tree. Actions, runner tools and software shipped in future artifacts require separate review. [npm SBOM documentation](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
+
+Dependabot is a follow-up maintenance option. Consider periodic npm and Actions update pull requests after publication review and the first hosted baseline. Each update requires exact-version, compatibility, license and security review. Automatic merging is outside the proposed policy.
+
+## Definition of done
+
+Feature implemented end-to-end without stubbed behavior, code reviewed, tests run and evidence recorded, UI has error/empty/loading states where applicable, no unsafe defaults or unapproved dependencies, docs updated, cross-platform paths checked, no private/sensitive test data. Report any missing checks or known bugs. Measure source size only for maintainability diagnostics, never create redundant code to satisfy a numerical target.

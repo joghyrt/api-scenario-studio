@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "checkout-demo",
+  "name": "Checkout recovery",
+  "services": [
+    "services/catalog.json",
+    "services/payments.json"
+  ],
+  "scenarios": [
+    "scenarios/checkout-recovery.json"
+  ],
+  "fixtures": [
+    "fixtures/products.json"
+  ],
+  "defaults": {
+    "seed": 42,
+    "logicalStart": "2026-01-01T00:00:00.000Z"
+  }
+}

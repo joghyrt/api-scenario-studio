@@ -1,0 +1,11 @@
+{
+  "products": [
+    {
+      "id": 1,
+      "name": "Synthetic notebook",
+      "priceMinor": 1299,
+      "currency": "EUR",
+      "available": true
+    }
+  ]
+}

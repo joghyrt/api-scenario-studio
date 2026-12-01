@@ -1,0 +1,50 @@
+{
+  "name": "api-scenario-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local-first HTTP simulation and scenario testing workbench.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joghyrt/api-scenario-studio.git"
+  },
+  "homepage": "https://github.com/joghyrt/api-scenario-studio#readme",
+  "bugs": {
+    "url": "https://github.com/joghyrt/api-scenario-studio/issues"
+  },
+  "engines": {
+    "node": ">=22.21.0 <23.0.0",
+    "npm": "10.9.9"
+  },
+  "packageManager": "npm@10.9.9",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "check:runtime": "node scripts/check-runtime.mjs",
+    "check:toolchain": "node scripts/check-toolchain.mjs",
+    "preinstall": "node scripts/check-runtime.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix --max-warnings 0",
+    "build": "tsc -b",
+    "typecheck": "tsc -p packages/model/tsconfig.json --noEmit --tsBuildInfoFile packages/model/.cache/typecheck.tsbuildinfo",
+    "test": "npm run build -- --force && npm run test:foundation && npm run test:quality && npm run test:unit && npm run test:integration && npm run test:types",
+    "test:foundation": "node --test scripts/check-runtime.test.mjs scripts/check-toolchain.test.mjs",
+    "test:quality": "node --test scripts/check-quality.test.mjs",
+    "test:unit": "node --test packages/model/tests/schema-version.test.mjs",
+    "test:integration": "node --test tests/integration/checkout-fixture.integration.test.mjs tests/integration/filesystem.integration.test.mjs tests/integration/http.integration.test.mjs tests/integration/model-package.integration.test.mjs",
+    "test:types": "tsc -p packages/model/tests/tsconfig.json",
+    "test:model": "npm run build -- --force && npm run test:unit && npm run test:types",
+    "test:coverage": "npm run build -- --force && node --no-enable-source-maps --experimental-test-coverage --test-coverage-include=\"packages/model/dist/**/*.js\" --test packages/model/tests/schema-version.test.mjs",
+    "verify": "npm run check:runtime && npm run check:toolchain && npm run lint && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}
