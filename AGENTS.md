@@ -35,6 +35,12 @@ Use strict TypeScript, ESM and npm workspaces. Maintain a single root `package-l
 - Avoid `any` and unsafe type assertions. Use `unknown` and narrow untrusted inputs.
 - Keep permanent regression tests for existing behavior when changing it. Keep compile-time test fixtures outside production output, and document each expected compiler error in the test.
 
+## Domain model
+
+- Keep persisted definitions declarative and independent of runtime state and platform APIs. Consumers import contracts through public package exports.
+- Type-checking applies to typed code. Treat untrusted inputs as `unknown` until validated and document runtime-only invariants in the [Workspace v1 specification](docs/04-workspace-format.md#runtime-validation-requirements).
+- Add meaningful public consumer type tests for new contracts, covering valid usage and invalid relationships the compiler can reject.
+
 ## Code quality and dependency review
 
 - Start root verification with `npm run check:runtime` and `npm run check:toolchain` before `npm ci --ignore-scripts`. The ESLint workflow is mandatory. `npm run lint` must finish with zero errors and zero warnings, including unused ESLint directives. Use `npm run lint:fix` when applying automatic lint fixes. It modifies files.

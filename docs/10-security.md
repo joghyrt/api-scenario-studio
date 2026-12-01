@@ -8,13 +8,15 @@ The workflow uses standard hosted runners, a read-only contents token and review
 
 The workflow sets npm's engine and exact-version flags, disables dependency caching, runs both guards before `npm ci --ignore-scripts --no-audit` and checks tracked files after verification. A separate job submits dependency inventory to the official npm registry for an online advisory audit. npm failures remain job failures. The same job can retain only the generated development SBOM for seven days. [Workflow](../.github/workflows/ci.yml) · [CI decision](16-decisions.md#adr-015--foundation-ci-and-supply-chain-verification)
 
-M0.07a and M0.07b record local static review. Hosted behavior awaits authorized publication and execution. GitHub private vulnerability reporting is enabled for this repository. The application controls below describe work planned for the relevant product milestones. [Security policy](../SECURITY.md)
+M0.07a and M0.07b record local static review. Hosted checks passed on the accepted Foundation revision. GitHub private vulnerability reporting is enabled for this repository. The application controls below describe work planned for the relevant product milestones. [Security policy](../SECURITY.md) · [Foundation acceptance](implementation-status.md#final-foundation-acceptance)
 
 ## Local control plane
 
 Bind UI/control and mock ports to loopback by default. Validate Host against exact selected localhost/127.0.0.1 endpoint; block DNS rebinding. Require an unpredictable per-launch bootstrap/session token for control API; exchange it via local launch flow, keep it out of persisted config, logs and URL query strings. Validate Origin for browser mutation calls, same-origin production UI, no wildcard CORS, reject cross-site requests, use appropriate CSRF protections. Mock traffic cannot reach control routes. Mock CORS is disabled by default, explicitly allow approved local application origins. Avoid storing secrets in localStorage. Do not serve arbitrary workspace files through static route; serve only built UI assets. Document local threat limits; local malware remains outside trust guarantees.
 
 ## Untrusted data
+
+The static Workspace v1 types describe inputs for future validators. The validation matrix assigns field and key checks, filesystem confinement and runtime enforcement to the layers that handle those inputs. [Workspace runtime validation requirements](04-workspace-format.md#runtime-validation-requirements)
 
 All workspace/import paths must resolve under selected root after realpath checks; reject traversal, symlink escape, unexpected absolute paths, invalid separators. Treat archives and specs as data. V1 import local JSON/YAML files only, no automatic remote fetch. If archive import added, reject zip slip, symlinks, archive bombs, excessive count/size and nested archives. Parse safe YAML without custom constructors; cap aliases and recursion. No eval, shell execution, arbitrary script, remote template includes or runtime plugin execution. Disallow prototype-polluting keys in all JSON paths and variable contexts. Escape text in UI and reports, use restrictive CSP, do not render untrusted HTML. Sanitize report filenames and JUnit XML values.
 

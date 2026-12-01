@@ -4,7 +4,7 @@
 
 API Scenario Studio is a proposed open-source workbench for building reproducible HTTP service simulations and verifying integration behavior. It combines a local visual editor, a deterministic stateful mock engine, a scenario runner, request-level explanations and Git-friendly artifacts. No account or cloud service is required for the core experience.
 
-> The maintainer accepted the M0.06 checkout reference workspace and the M0.07a CI preparation based on their submitted verification records. M0.07b prepares Foundation for publication. Publication authorization, hosted verification and final Foundation acceptance are pending. The user-facing application is planned.
+> The maintainer accepted the initial static Workspace v1 contracts after independent review. The M1.01 pull request still awaits merge and post-merge verification. M1.02 runtime validation remains unstarted. [Implementation status](docs/implementation-status.md#m101-workspace-v1-format-and-domain-model)
 
 ## Development prerequisites
 
@@ -47,11 +47,11 @@ After installation, run `npm run verify`. For standalone `test:unit`, `test:inte
 
 Use UTF-8, LF and two-space indentation for maintained source. Follow `.editorconfig` and `.gitattributes` for the documented exceptions. The maintainer approved retaining ESLint and these text conventions through M1–M3. Dedicated formatting is an M4 prerequisite before substantial React and UI component implementation. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
 
-The private `@api-scenario-studio/model` workspace provides JSON types and a workspace schema-version predicate. It has zero external runtime dependencies. ESLint uses Ajv 6.15.0 as a reviewed transitive development dependency. Application startup, product integration, contract and browser end-to-end testing are planned. [Test architecture](docs/11-delivery.md#test-architecture)
+The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and TypeScript contracts for the manifest, services, listener settings, rule matching, responses, response sequences, state effects, and scenario requests, steps, assertions and captures. The model has zero external runtime dependencies. Runtime validation, workspace loading and storage, HTTP and scenario execution, and the Studio remain planned. ESLint uses Ajv 6.15.0 as a reviewed transitive development dependency. [Workspace format](docs/04-workspace-format.md) · [Test architecture](docs/11-delivery.md#test-architecture)
 
 ## Foundation CI and dependency checks
 
-The Foundation workflow configures `npm run verify` for Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. A separate Ubuntu job builds with the development toolchain and checks the compiled model on Node.js 22.21.0. Local execution is verified on Windows x64. The five GitHub-hosted jobs await an authorized publication. [Workflow](.github/workflows/ci.yml) · [Verification record](docs/implementation-status.md#m007b-publication-and-hosted-acceptance)
+The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. A separate Ubuntu job checks the compiled model on Node.js 22.21.0. All five jobs passed on the merged Foundation revision and on the independently reviewed M1.01 source revision, including the dependency audit and development SBOM job. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978)
 
 Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
 
