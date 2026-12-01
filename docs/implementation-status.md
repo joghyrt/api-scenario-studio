@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M1.01 implemented and pending maintainer review. M1.02 unstarted.
+- **Current phase** M1 File model and storage. The M1.01 static contracts are accepted. Merge and post-merge verification remain pending. M1.02 is unstarted.
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -21,7 +21,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
-| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Started. [M1.01 pending review](#m101-workspace-v1-format-and-domain-model) |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Started. [M1.01 static contracts accepted](#m101-workspace-v1-format-and-domain-model) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
@@ -348,7 +348,7 @@ All seven retain the historical results in the [M0.04 record](#current-scope-acc
 
 ## M1.01 Workspace v1 Format and Domain Model
 
-Implemented on `feat/m1-01-workspace-domain-model` and pending maintainer review. The [public model entry point](../packages/model/src/index.ts) exports 23 new domain types. `workspace.ts` defines the manifest and defaults. `service.ts` defines the service, listener and rule. `matching.ts` defines request matching and predicates. `response.ts` defines headers, responses and sequences. `state.ts` defines state effects. `scenario.ts` defines requests, steps, assertions, captures and scenarios. The existing JSON and schema-version API is preserved. [Workspace v1 proposal](16-decisions.md#adr-016--workspace-v1-domain-contracts)
+Implemented on `feat/m1-01-workspace-domain-model`. The [public model entry point](../packages/model/src/index.ts) exports 23 new domain types. `workspace.ts` defines the manifest and defaults. `service.ts` defines the service, listener and rule. `matching.ts` defines request matching and predicates. `response.ts` defines headers, responses and sequences. `state.ts` defines state effects. `scenario.ts` defines requests, steps, assertions, captures and scenarios. The existing JSON and schema-version API is preserved. [Accepted static scope](16-decisions.md#adr-016--workspace-v1-domain-contracts)
 
 | Verification on 2026-12-01 | Local result |
 |---|---|
@@ -359,7 +359,29 @@ Implemented on `feat/m1-01-workspace-domain-model` and pending maintainer review
 | Clean install and graph | Both guards, root `npm ci --ignore-scripts --no-audit`, TypeScript build cleanup and a fresh `npm run verify` exited 0. Both manifests and the root lockfile kept their SHA-256 hashes. The installed dependency tree matched the baseline. All 98 external development distributions retained their versions, tarball URLs and integrity entries, with five direct and 93 transitive. Ajv 6.15.0 remains transitive through ESLint 10.16.0. External application and model runtime dependency counts are zero. |
 | Online audit | `npm audit` and the explicit online registry audit each exited 0 with zero known vulnerabilities reported. |
 
-The [M1 work breakdown](11-delivery.md#m1-work-breakdown) starts with these contracts. M1.02 remains unstarted. The [validation matrix](04-workspace-format.md#runtime-validation-requirements) is ready as an input to maintainer review for M1.02. Confirm the refined wire forms, schema dialect and validation approach, diagnostic contract, version handling and applicable syntax and bounds before implementing validators. Later increments cover portable paths and symlink handling, canonical bytes, revision conflicts and writer coordination. Q14 still requires the real checkout scenario through the engine and runner. Hosted M1.01 checks await separately authorized publication.
+### Independent review and hosted baseline
+
+On 2026-12-01, the independent architecture review covered all 23 changed files, including the six new model modules, five new compile-time test files, public exports, ADR-016, the validation requirements and hosted results. It identified no blocking defect in the static model. The maintainer accepted the implemented contracts and ADR-016 within that scope. The original local acceptance record remains **66/66**. [PR #2](https://github.com/joghyrt/api-scenario-studio/pull/2) · [ADR-016](16-decisions.md#adr-016--workspace-v1-domain-contracts)
+
+The reviewed PR head `c387dae19a6af3e75ac7c0d0462054b1efce5fea` and the CI checkout `d211c42fbcbdd2a404e023afba4e35a114ec7df3` share Git tree `360f5f443a5b03863c2a98a79e807f77d234b275`. Run 46744613978, attempt 1, passed all five required GitHub Actions checks. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978)
+
+| Required check | Job ID | Observed result |
+|---|---:|---|
+| Verify (windows-2025) | 142990761817 | PASS, 106 runtime tests and public consumer compilation |
+| Verify (ubuntu-24.04) | 142990761421 | PASS, 106 runtime tests and public consumer compilation |
+| Verify (macos-15) | 142990761523 | PASS, 106 runtime tests and public consumer compilation |
+| Model on Node.js 22.21.0 | 142990761551 | PASS, 16 compiled model and public ESM tests |
+| Dependency audit and development SBOM | 142990760980 | PASS, zero known vulnerabilities and CycloneDX 1.5 artifact 15539381989 |
+
+This run establishes the reviewed source baseline. The acceptance documentation has its own check run on [PR #2](https://github.com/joghyrt/api-scenario-studio/pull/2/checks). Merge and post-merge verification remain pending.
+
+### Review observations for later implementation
+
+- Readonly properties and arrays are compile-time constraints. Nested `JsonObject` and `JsonArray` retain their existing assignment behavior. Establish immutable revision ownership with loading and revision handling, and clone and isolate state in the runtime.
+- TypeScript structural assignment can carry extra runtime properties. Numeric types do not guarantee finite or integer values or valid port, status or timeout ranges. Enforce those constraints, nonempty response sequences and valid JSON Pointer syntax during runtime validation.
+- Typed checkout examples provide compile-time evidence. M1.02 must also exercise production validators directly against the maintained checkout JSON files. Validation and execution must distinguish omitted fields, explicit JSON null and missing lookup results.
+
+M1.02 remains unstarted. The independent review recommends evaluating [hybrid validation](16-decisions.md#proposed-m102-validation-direction) against the [validation matrix](04-workspace-format.md#runtime-validation-requirements). Confirm the schema dialect, diagnostic contract, version handling, applicable grammar, resource bounds and stored template representation at the [documented milestone boundaries](04-workspace-format.md#open-format-decisions). Q14 still requires the real checkout scenario through the engine and runner.
 
 ## Open decisions and specification gaps
 

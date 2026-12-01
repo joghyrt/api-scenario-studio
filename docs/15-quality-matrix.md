@@ -23,7 +23,7 @@ M0.07b reconfirmed clean installation and full verification on Windows x64. This
 
 ## M1.01 type-contract evidence
 
-Consumer fixtures compile against the built public declarations and cover the checkout manifest, services and scenario, along with the proposed response modes, predicates, effects, assertions, captures and extensions. The negative cases check statically invalid assignments. Workspace validation, storage, engine, runner and UI acceptance remain product work. [M1.01 verification](implementation-status.md#m101-workspace-v1-format-and-domain-model) · [Runtime validation matrix](04-workspace-format.md#runtime-validation-requirements)
+Consumer fixtures compile against the built public declarations and cover the checkout manifest, services and scenario, along with the accepted static response modes, predicates, effects, assertions, captures and extensions. The negative cases check statically invalid assignments. Workspace validation, storage, engine, runner and UI acceptance remain product work. [M1.01 verification](implementation-status.md#m101-workspace-v1-format-and-domain-model) · [Runtime validation matrix](04-workspace-format.md#runtime-validation-requirements)
 
 ## Product acceptance criteria
 

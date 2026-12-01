@@ -16,9 +16,9 @@ checkout-demo/
 
 Canonical output uses UTF-8, LF, 2-space indent, trailing newline, stable key order, arrays in user-defined semantic order and relative paths. IDs are immutable slugs or UUIDs; names editable. No timestamps in definition files unless semantically necessary. Machine generated metadata stays in local state. Unknown keys fail validation except explicit `extensions` fields. On reading newer schemaVersion, open read-only with actionable message; never silently discard unknown data.
 
-The [checkout reference workspace](../examples/checkout/README.md) uses the proposed v1 subset. Its manifest lists services, scenarios and fixtures. The Catalog response uses a literal copy of the synthetic product body. The OpenAPI document is standalone pending a defined linkage format and will be selected explicitly for import. Production validation, canonical serialization and revision hashing are planned. [Reference decisions](16-decisions.md#checkout-reference-workspace)
+The [checkout reference workspace](../examples/checkout/README.md) uses the accepted static v1 subset. Its manifest lists services, scenarios and fixtures. The Catalog response uses a literal copy of the synthetic product body. The OpenAPI document is standalone pending a defined linkage format and will be selected explicitly for import. Production validation, canonical serialization and revision hashing are planned. [Reference decisions](16-decisions.md#checkout-reference-workspace)
 
-## Manifest example (proposed schema v1)
+## Manifest example (Workspace v1)
 
 ```json
 {
@@ -62,24 +62,24 @@ The [checkout reference workspace](../examples/checkout/README.md) uses the prop
 
 ## Fields and semantics
 
-The M1.01 TypeScript contracts cover the initial v1 subset. The proposals below preserve the checkout wire fields and are pending maintainer review. Properties and ordered definition arrays use readonly types. The existing JSON payload types retain their assignment behavior. An omitted optional field is distinct from an explicit JSON `null`, which is permitted only where the declared type admits it.
+The maintainer accepted the M1.01 TypeScript contracts for the initial static Workspace v1 subset. The contracts preserve the checkout wire fields. Properties and ordered definition arrays use readonly types. The existing JSON payload types retain their assignment behavior. An omitted optional field is distinct from an explicit JSON `null`, which is permitted only where the declared type admits it. Future runtime behavior and additional wire facilities remain subject to the [open format decisions](#open-format-decisions). [ADR-016](16-decisions.md#adr-016--workspace-v1-domain-contracts)
 
 | Documented field or requirement | TypeScript and wire representation | Required | Optional | Resolution or deferral |
 |---|---|---|---|---|
 | Workspace manifest | `WorkspaceManifest` with literal version `1`, string ID and name, readonly lists of relative file strings | `schemaVersion`, `id`, `name`, `services`, `scenarios` | `fixtures`, `defaults`, `extensions` | Retains the checkout shape. The OpenAPI file stays standalone pending contract linkage. |
 | Defaults | `WorkspaceDefaults` with a numeric seed and logical timestamp string | — | `seed`, `logicalStart` | Omission leaves default resolution to later layers. |
 | Service and listener | `ServiceDefinition` with ordered rules and optional `JsonObject` state. `ListenerConfiguration` has a numeric port | `schemaVersion`, `id`, `name`, `listen`, `rules`. Listener requires `port` | `initialState`, `extensions` on service | Preserves `listen: { "port": 0 }`. Binding is runtime-owned. |
-| Rule and response mode | `RuleDefinition` requires exactly one of `response: ResponseDefinition` and `sequence: ResponseSequence` | `id`, `priority`, `match`, one response mode | `effects`, `enabled`, `extensions` | Proposed resolution of the original required-`response` table and the engine's fixed-or-sequence semantics. No extra discriminator. |
+| Rule and response mode | `RuleDefinition` requires exactly one of `response: ResponseDefinition` and `sequence: ResponseSequence` | `id`, `priority`, `match`, one response mode | `effects`, `enabled`, `extensions` | The property names distinguish fixed and sequenced responses. |
 | Request matching | `MatchDefinition` with string method/path and ordered predicate collections | `method`, `path` | `headers`, `query`, `body`, `state` | Supports literal paths and segment variables such as `/products/{id}`. `ANY` is reserved for matching. |
-| Predicates | `ValuePredicate<T>` combined with `name` for header/query (`T = string`) or `pointer` for body/state (`T = JsonValue`) | Selector and `op`. `eq` requires a scalar or structured value of `T`, `contains` a string, and `oneOf` an array of `T` | —. `exists` excludes `value` | Keeps the checkout state predicate shape. The other selector forms and `oneOf` array under `value` are proposed. |
-| Response | `ResponseDefinition`, with `HeaderMap` values of string or readonly string array and body of `JsonValue` | `status` | `headers`, `body`, `delayMs` | Proposed repeated-header representation preserves each value without joining. An omitted body and a JSON null body have distinct meanings. |
-| Response sequence | `ResponseSequence` with ordered response definitions and `SequencePolicy` | `policy`, `responses` | — | Proposed object shape with `repeatLast`, `cycle` or `exhaust`. The latter makes the exhausted rule ineligible. Counters belong to runtime. |
+| Predicates | `ValuePredicate<T>` combined with `name` for header/query (`T = string`) or `pointer` for body/state (`T = JsonValue`) | Selector and `op`. `eq` requires a scalar or structured value of `T`, `contains` a string, and `oneOf` an array of `T` | —. `exists` excludes `value` | Keeps the checkout state predicate shape. `oneOf` stores its array under `value`. |
+| Response | `ResponseDefinition`, with `HeaderMap` values of string or readonly string array and body of `JsonValue` | `status` | `headers`, `body`, `delayMs` | The representation preserves each repeated header value. An omitted body and a JSON null body have distinct meanings. |
+| Response sequence | `ResponseSequence` with ordered response definitions and `SequencePolicy` | `policy`, `responses` | — | Policies are `repeatLast`, `cycle` and `exhaust`. Exhaustion is intended to make the rule ineligible. Counters belong to runtime. |
 | State effects | `StateEffect` discriminated by `op` | `op`, `pointer`. `set` requires a `JsonValue` and `increment` requires a number under `value` | —. `remove` excludes `value` | Keeps checkout `set` and specifies the other two payload shapes. |
 | Scenario | `ScenarioDefinition` with ordered steps | `schemaVersion`, `id`, `name`, `steps` | `continueOnFailure`, `extensions` | The runner is planned to execute sequentially and fail fast by default. |
-| Step | `ScenarioStep` with ordered assertions and captures | `id`, `request`, `assertions` | `captures`, `extensions` | The step retains checkout fields and owns its proposed capture array. |
-| Step request | `ScenarioRequest` with an origin-form request target in `path`, reusable `HeaderMap` and JSON body | `serviceId`, `method`, `path`, `timeoutMs` | `headers`, `body` | The proposed target allows a query string. Routing resolves the service ID to a run-owned loopback listener. |
-| Assertion | `ScenarioAssertion` discriminated by `kind`. `status` uses numeric `equals`; `json` uses `pointer` and `eq` or `exists`; `header` uses `name` and a string predicate | `kind` and the selected variant's fields, including `value` where required by its operator | — | Keeps checkout status and JSON equality. The flat header shape is proposed, for example `{ "kind": "header", "name": "Content-Type", "op": "contains", "value": "application/json" }`. |
-| Capture | `CaptureDefinition` identifies a response JSON value by pointer and names the run variable | `name`, `pointer` | — | Proposed shape, for example `{ "name": "paymentId", "pointer": "/paymentId" }`. Missing required values fail the step. |
+| Step | `ScenarioStep` with ordered assertions and captures | `id`, `request`, `assertions` | `captures`, `extensions` | The step retains checkout fields and owns its capture array. |
+| Step request | `ScenarioRequest` with an origin-form request target in `path`, reusable `HeaderMap` and JSON body | `serviceId`, `method`, `path`, `timeoutMs` | `headers`, `body` | The target can include a query string. Future routing resolves the service ID to a run-owned loopback listener. |
+| Assertion | `ScenarioAssertion` discriminated by `kind`. `status` uses numeric `equals`, `json` uses `pointer` and `eq` or `exists`, and `header` uses `name` and a string predicate | `kind` and the selected variant's fields, including `value` where required by its operator | — | Keeps checkout status and JSON equality. A header assertion can use `{ "kind": "header", "name": "Content-Type", "op": "contains", "value": "application/json" }`. |
+| Capture | `CaptureDefinition` identifies a response JSON value by pointer and names the run variable | `name`, `pointer` | — | A capture can use `{ "name": "paymentId", "pointer": "/paymentId" }`. The future runner fails the step when a required value is missing. |
 | Extensions | `extensions?: JsonObject` | — | Only at manifest, service, rule, scenario and step | Extensions carry declarative JSON without overriding core fields or bypassing validation. |
 
 Higher rule priority wins. Stored array order breaks ties. Omission of `enabled` means enabled at runtime. Overlap and duplicate matching diagnostics belong to the engine. A mutable service state instance is created from initial state per service and context. State effects are applied to a validated copy and committed atomically. Sequence counters share the service, rule and execution-context scope.
@@ -110,11 +110,16 @@ The [fields table](#fields-and-semantics) gives the presence and type rules. Inp
 
 | Decision | Required before |
 |---|---|
-| Controlled connection-close declaration and how it interacts with response selection | M2 HTTP fault behavior |
+| Public JSON Schema dialect, structural validation implementation and stable application-owned diagnostic contract | M1.02 validators |
+| Schema-version classification details for malformed, older and newer inputs, and read-only compatibility with preserved bytes | M1.02 classification and diagnostics, then M1.03 read-only loading |
+| Exact identifier and timestamp grammar, and portable lexical relative-path syntax | M1.02 validators for those fields |
+| Persisted template syntax and which fields can carry templates. Preserve the documented v0.1 declarative lookups. Define validation boundaries and how substitution handles types, missing values and escaping. | M1.02 must settle representation before validating template-bearing fields. M2 and M3 settle evaluation and substitution in their response, state and scenario consumers. |
+| Resource limits and their enforcement layers, using the existing security targets | M1.02 JSON safety and in-memory bounds, M1.03 bounded I/O and workspace totals, M2 and M3 live transport and run budgets, and M5 import limits |
+| Filesystem path confinement, symlink protection and cross-file reference resolution | M1.03 before opening referenced files or accepting a loaded workspace |
+| Controlled connection-close declaration, its interaction with response selection, and transport-controlled header policy | M2 HTTP fault behavior and transport |
 | Request count and request order assertion fields, journal selection and failure semantics | M3 journal assertion implementation |
 | Response schema assertion representation, dialect and target resolution. Reconcile M3's runner roadmap with M5's import scope and the v0.2 schema-validation roadmap. | M3 runner feature-scope decision, before implementing or advertising schema assertions. M5 must settle any import linkage. |
 | Contract linkage in workspace files | M5 contract integration that needs persisted links |
-| Final portable path and ID grammar, timestamp acceptance, schema dialect and diagnostics, and any transport policy details beyond the documented bounds | Before their respective enforcement in M1.02, M1.03 or M2 |
 
 ## Revision and validation
 

@@ -1,6 +1,6 @@
 # 05 — HTTP simulation engine
 
-The engine described here is planned. M1.01 provides declarative TypeScript definitions for the proposed initial Workspace v1 subset. [Workspace format and open decisions](04-workspace-format.md#fields-and-semantics)
+The engine described here is planned. M1.01 provides the accepted static definitions for the initial Workspace v1 subset. [Workspace format and open decisions](04-workspace-format.md#fields-and-semantics)
 
 ## Request lifecycle
 
@@ -18,13 +18,13 @@ Normalize method to uppercase. Parse the raw request target once; preserve query
 
 V1: method exact or ANY; path literal or segment variable `{id}`; typed JSON Pointer equality, exists, string contains, membership; header/query any value by default (explicit all support later). No coercion between numbers, booleans and strings. Missing is distinct from null. No arbitrary regular expressions in v1; add safe restricted engine only after complexity and security review. A match with no predicates for a source accepts that source. Duplicate variable names and empty template segments fail validation.
 
-The proposed predicate collections use `name` for header and query selectors and `pointer` for body and state selectors. `eq`, `contains` and `oneOf` use `value`, with an array for `oneOf`. `exists` excludes `value`. Equality and membership use strings for headers and queries and JSON values for body and state.
+The predicate collections use `name` for header and query selectors and `pointer` for body and state selectors. `eq`, `contains` and `oneOf` use `value`, with an array for `oneOf`. `exists` excludes `value`. Equality and membership use strings for headers and queries and JSON values for body and state.
 
 ## Response behavior
 
 Support status, content type, safe headers, JSON/text response, bounded delay and an explicit response sequence. Sequence policy: `repeatLast`, `cycle` or `exhaust` (next matching rule is considered when exhausted). Counters scoped to service + rule + context. Exhaustion is traced. Header names and values must reject CR/LF; forbidden transport headers are controlled by runtime. Respect HEAD and empty-body status rules. No HTML rendering in the Studio inspector. V1 fault types: configured 4xx/5xx, latency, controlled connection close in the mock listener (after explicit selection). No network-wide fault injection or interception.
 
-The proposed rule shape selects exactly one of `response` and `sequence`. A sequence contains `policy` and an ordered `responses` array. The response body uses JSON values, with plain text represented by a string paired with a supported text content type in `headers`. Omission leaves the body absent. Controlled connection-close syntax remains open for M2.
+The static rule contract selects exactly one of `response` and `sequence`. A sequence contains `policy` and an ordered `responses` array. The response body uses JSON values. The planned transport uses a supported text content type in `headers` to send a string as plain text. Omission leaves the body absent. Controlled connection-close syntax remains open for M2.
 
 ## State and templates
 

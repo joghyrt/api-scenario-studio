@@ -4,7 +4,7 @@
 
 API Scenario Studio is a proposed open-source workbench for building reproducible HTTP service simulations and verifying integration behavior. It combines a local visual editor, a deterministic stateful mock engine, a scenario runner, request-level explanations and Git-friendly artifacts. No account or cloud service is required for the core experience.
 
-> The maintainer accepted M0 Foundation after the successful merge and main-branch CI. M1 has started with the static Workspace v1 domain model, now pending maintainer review. [Implementation status](docs/implementation-status.md)
+> The maintainer accepted the initial static Workspace v1 contracts after independent review. The M1.01 pull request still awaits merge and post-merge verification. M1.02 runtime validation remains unstarted. [Implementation status](docs/implementation-status.md#m101-workspace-v1-format-and-domain-model)
 
 ## Development prerequisites
 
@@ -51,7 +51,7 @@ The private `@api-scenario-studio/model` workspace exports JSON types, the schem
 
 ## Foundation CI and dependency checks
 
-The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. A separate Ubuntu job checks the compiled model on Node.js 22.21.0. All five Foundation jobs passed after the merge, including the dependency audit and development SBOM job. M1.01 local verification ran on Windows x64. Hosted verification for M1.01 awaits a separately authorized pull request. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015)
+The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. A separate Ubuntu job checks the compiled model on Node.js 22.21.0. All five jobs passed on the merged Foundation revision and on the independently reviewed M1.01 source revision, including the dependency audit and development SBOM job. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978)
 
 Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
 

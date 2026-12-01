@@ -17,7 +17,7 @@
 | [ADR-013](#adr-013--static-code-quality) | Accepted | Type-aware ESLint and model boundary checks | Dedicated formatter deferred to the beginning of M4 by maintainer decision |
 | [ADR-014](#adr-014--testing-foundation) | Accepted within M0.05 scope | Node.js Test Runner and unified verification | No additional test dependencies for the current foundation |
 | [ADR-015](#adr-015--foundation-ci-and-supply-chain-verification) | Accepted | Hosted Foundation matrix, minimum runtime and supply-chain evidence | All five checks passed on the Foundation merge and are required on protected main |
-| [ADR-016](#adr-016--workspace-v1-domain-contracts) | Proposed, implemented in static types | Initial Workspace v1 domain contracts | Wire-format refinements await maintainer review |
+| [ADR-016](#adr-016--workspace-v1-domain-contracts) | Accepted — initial static Workspace v1 contract scope | Initial Workspace v1 domain contracts | Validation, runtime semantics and additional format decisions remain open |
 
 ## ADR-001 — Node.js 22 runtime
 
@@ -121,15 +121,19 @@ Both Foundation runs completed all five jobs successfully. Main points to the re
 
 **Date and status**
 
-2026-12-01. Implemented as static public types in M1.01. The proposed format refinements await maintainer review.
+2026-12-01. Accepted — initial static Workspace v1 contract scope. The maintainer accepted the implemented contracts after independent architecture review of PR #2. The review found no blocking defects in the static model. [Review and verification evidence](implementation-status.md#independent-review-and-hosted-baseline)
 
 **Context**
 
 The workspace specification and checkout example define v1 manifests, services with fixed rules and state effects, and ordered scenarios with status and JSON assertions. The format table previously required a fixed response even when a sequence was present. Other supported engine and runner concepts lacked a precise persisted shape.
 
-**Proposed decision**
+**Accepted decision**
 
-Publish readonly definition types from the dependency-free, platform-independent model package. Preserve the existing JSON type family, schema-version API and checkout representation. Require exactly one of `response` or `sequence` on a rule, using existing property names as the discriminator. A sequence contains a policy and ordered responses. Match predicates use source-specific selectors and operator-specific values. Declare repeated headers, text response semantics, state-effect variants, origin-form requests, header assertions, captures and explicit extension locations as described in the workspace format. [Field-level decisions](04-workspace-format.md#fields-and-semantics)
+- Use Workspace `schemaVersion: 1` and public readonly definition properties and ordered arrays in a dependency-free, platform-independent model package. Preserve the established JSON type family, schema-version API, and checkout reference workspace.
+- Adopt the implemented workspace manifest, defaults, service and listener forms. A rule has exactly one of `response` or `sequence`. A sequence contains ordered responses and a policy of `repeatLast`, `cycle` or `exhaust`.
+- Use `name` for header and query selectors and `pointer` for body and state selectors. Support `eq`, `exists`, `contains` and `oneOf` with the implemented operator-specific `value` requirements.
+- Use JSON-compatible request and response bodies and string or string-array header values. Preserve the distinction between an absent body and explicit JSON null. Adopt the `set`, `remove` and `increment` state effect forms.
+- Adopt the sequential scenario representation, origin-form request targets, status, JSON and header assertions, and captures with `name` and `pointer`. Allow explicit JSON `extensions` objects on manifests, services, rules, scenarios and steps. [Field-level decisions](04-workspace-format.md#fields-and-semantics)
 
 **Alternatives**
 
@@ -141,7 +145,13 @@ Typed consumers can check shape, required fields and union relationships using b
 
 **Unresolved questions**
 
-Settle connection close in M2, count/order journal assertions and response schema assertion scope in M3, and persisted contract linkage if M5 needs it. Confirm the schema dialect, diagnostic contract and the remaining syntax and policy details before their respective enforcement. [Open format decisions](04-workspace-format.md#open-format-decisions)
+Approval covers the initial static contracts. Validation behavior, runtime semantics and additional Workspace v1 features remain open at the milestones in the format specification. Resolve stored template representation and the fields allowed to carry templates before implementing validators that could reject supported template inputs. [Open format decisions](04-workspace-format.md#open-format-decisions)
+
+### Proposed M1.02 validation direction
+
+The independent reviewer recommends evaluating a hybrid approach. Use JSON Schema Draft 2020-12 as the candidate public dialect and review a modern Ajv version as the primary candidate for structural validation. Run explicit JSON safety and resource-bound checks before structural validation. Follow with dedicated semantic checks and report issues through stable application-owned diagnostics. Verify that validation leaves inputs intact, with implicit type coercion, automatic removal of unknown fields, automatic default insertion and remote schema fetching disabled.
+
+A dedicated `@api-scenario-studio/validation` package is a candidate boundary. It could share schemas, safety checks and diagnostics across loading and other consumers while keeping the model dependency-free and filesystem work in storage. Confirm this placement against its real consumers before adding a workspace package. Exact versions, package placement, licensing review, security configuration and the diagnostic contract remain unapproved. ESLint's existing transitive Ajv 6.15.0 remains in the development graph. M1.02 implementation is unstarted.
 
 ## Checkout reference workspace
 
