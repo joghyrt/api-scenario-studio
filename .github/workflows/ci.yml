@@ -1,0 +1,132 @@
+name: Foundation CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foundation-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NPM_CONFIG_ENGINE_STRICT: 'true'
+  NPM_CONFIG_SAVE_EXACT: 'true'
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify development toolchain and install
+        run: |
+          node --version
+          npm --version
+          npm run check:runtime
+          npm run check:toolchain
+          npm ci --ignore-scripts --no-audit
+      - name: Run project verification
+        run: npm run verify
+      - name: Check tracked files
+        run: git diff --exit-code HEAD --
+
+  minimum-runtime:
+    name: Model on Node.js 22.21.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Build with the development toolchain
+        run: |
+          npm run check:runtime
+          npm run check:toolchain
+          npm ci --ignore-scripts --no-audit
+          npm run build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.21.0'
+          package-manager-cache: false
+      - name: Exercise the built model through its public API
+        run: |
+          node --version
+          test "$(node -p 'process.versions.node')" = '22.21.0'
+          node scripts/check-runtime.mjs
+          node --test packages/model/tests/schema-version.test.mjs tests/integration/model-package.integration.test.mjs
+      - name: Check tracked files
+        run: git diff --exit-code HEAD --
+
+  supply-chain:
+    name: Dependency audit and development SBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify development toolchain and install
+        id: install
+        run: |
+          npm run check:runtime
+          npm run check:toolchain
+          npm ci --ignore-scripts --no-audit
+      - name: Audit the full npm graph online
+        run: npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org
+      - name: Generate the installed development SBOM
+        id: sbom
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm sbom --sbom-format=cyclonedx --include=dev > "$RUNNER_TEMP/development-sbom.cdx.json"
+          node --input-type=module - "$RUNNER_TEMP/development-sbom.cdx.json" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+          const sbom = readJson(process.argv[2]);
+          const root = readJson('package.json');
+          assert.equal(sbom.bomFormat, 'CycloneDX');
+          assert.equal(sbom.metadata.component.name, root.name);
+          assert.equal(sbom.metadata.component.version, root.version);
+          assert.ok(sbom.components.length > 0);
+          console.log(`CycloneDX ${sbom.specVersion}: ${sbom.components.length} components`);
+          NODE
+      - name: Retain the development SBOM
+        if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: development-sbom
+          path: ${{ runner.temp }}/development-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check tracked files
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: git diff --exit-code HEAD --

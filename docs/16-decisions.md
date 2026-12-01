@@ -1,0 +1,136 @@
+# 16 — Architecture decisions and open questions
+
+| ADR | Status | Decision | Rationale / consequence |
+|---|---|---|---|
+| [ADR-001](#adr-001--nodejs-22-runtime) | Accepted | Node.js 22, npm workspaces, strict TypeScript, ESM and repository text conventions | One pinned toolchain and one root lockfile |
+| ADR-002 | Proposed | Local browser UI + Node server | Avoid heavy desktop wrapper initially; need robust local control authentication |
+| ADR-003 | Proposed | Declarative filesystem source of truth | Git diffs, portability; need atomicity, revision checks and migrations |
+| ADR-004 | Proposed | Pure engine + adapters | Shared UI/CLI behavior, easy tests; boundaries should remain pragmatic |
+| ADR-005 | Proposed | Per-run state and listeners | Avoid shared test contamination; resource caps and cleanup essential |
+| ADR-006 | Proposed | No arbitrary scripts / proxy in 0.1 | Reduces attack surface; some imports cannot be faithfully represented |
+| ADR-007 | Proposed | HTTP first, OpenAPI subset | Ship a narrow coherent product; report limitations instead of overstating coverage |
+| ADR-008 | Proposed | Apache-2.0 source and separate OFL fonts | Permissive reuse and patent terms; requires maintainer authorization and notices |
+| ADR-009 | Proposed | Medeo Sans/Mono, no remote font loading | Consistent multilingual UI and code readability; pinned assets need license check |
+| ADR-010 | Proposed | No telemetry or account for local core | Trust and offline operation; adoption measurement must be opt-in |
+| ADR-011 | Proposed | JSON canonical format | Familiar parsers, stable diff; YAML importer later; separate human authoring ergonomics |
+| ADR-012 | Proposed | Redacted traces by default | Diagnostics without accidental payload exposure; cannot guarantee all secrets detected |
+| [ADR-013](#adr-013--static-code-quality) | Accepted | Type-aware ESLint and model boundary checks | Dedicated formatter deferred to the beginning of M4 by maintainer decision |
+| [ADR-014](#adr-014--testing-foundation) | Accepted within M0.05 scope | Node.js Test Runner and unified verification | No additional test dependencies for the current foundation |
+| [ADR-015](#adr-015--foundation-ci-and-supply-chain-verification) | Proposed, implemented locally | Hosted Foundation matrix, minimum runtime and supply-chain evidence | Hosted verification and maintainer acceptance pending |
+
+## ADR-001 — Node.js 22 runtime
+
+**Context**
+
+The project needs a shared compatibility policy for development, testing, builds, CI/CD and production runtime. The maintainer approved Node.js 22 in M0.01 and verified Node.js 22.23.5 with npm 10.9.9 on Windows in M0.01a.
+
+**Decision on 2026-12-01**
+
+The maintainer approved the foundation through M0.02. Support Node.js `>=22.21.0 <23.0.0`, pin Node.js 22.23.5 for development and CI, and pin npm 10.9.9 for development. Use strict TypeScript and ESM. Use npm workspaces under `apps/*` and `packages/*`, with internal names under `@api-scenario-studio/*` and a single npm-generated root `package-lock.json`. The root package is private at version 0.1.0. Save dependency versions exactly. Use UTF-8 and LF for project text, with CRLF for Windows batch scripts.
+
+**M0.03 amendment on 2026-12-01, accepted through the M0.04 task submission**
+
+Pin TypeScript 6.0.3 as a root development dependency. Microsoft publishes it as a stable release. Its JavaScript-based compiler needs no native build dependency and declares Node.js `>=14.17`, which covers the project range. The npm distribution has no npm dependencies or install hooks. Use a shared strict ES2023 configuration with NodeNext modules and resolution, explicit ambient types and enabled declaration and source maps. Keep package-specific paths in the package config. The root solution references the model project. Packages consume its compiled ESM and declarations through its public export. [Microsoft release](https://github.com/microsoft/TypeScript/releases/tag/v6.0.3)
+
+**Alternatives considered**
+
+A range alone would allow development and CI to select different patch versions. Requiring the exact patch at runtime would exclude supported Node.js 22 releases. Independent package installs would require multiple lockfiles. The chosen policy combines a supported runtime range, an exact development baseline and one root install.
+
+**Consequences**
+
+Verify the exact development versions before npm operations. `engines` and `engine-strict` apply npm's compatibility checks. The Node.js guard enforces the runtime range and must run explicitly before `npm ci --ignore-scripts`. The development toolchain guard checks the pins and queries the active npm CLI. Version-manager files and `packageManager` require compatible tooling to select versions automatically. Review any pin changes and document the decision. A Node.js major change requires explicit maintainer approval. The internal namespace establishes no public npm scope ownership. CI workflows are scheduled for M0.07. ADR-002 through ADR-012 and the proposed libraries remain subject to review.
+
+For compiler upgrades, verify Node.js and platform support, distribution dependencies and licenses, compiler option changes, declaration compatibility, and integration with the selected lint and test tools. Review the native distribution and tooling APIs explicitly before adopting TypeScript 7. [Microsoft TypeScript 6.0 announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/)
+
+## ADR-013 — Static code quality
+
+**Context**
+
+Workspace packages need consistent static checks for TypeScript safety and architectural boundaries, plus reproducible formatting as tooling becomes available. The toolchain must run on Node.js 22.
+
+**Decision on 2026-12-01**
+
+Pin ESLint 10.16.0, @eslint/js 10.0.1, typescript-eslint 8.74.0 and globals 17.15.0 as root development dependencies. The maintainer authorized these exact versions subject to review. Use flat configuration and the `recommendedTypeChecked` preset with TypeScript project service for production, supplemented by explicit module and promise rules. Require zero warnings and exercise negative diagnostics with the real config. Keep compile-time consumer fixtures syntax-linted with narrow exceptions and enforce their semantics with `tsc`. Apply static model boundaries using built-in checks, TypeScript rules and a local rule for relative source paths.
+
+**Maintainer scope decision on 2026-12-01**
+
+Retain type-aware ESLint, strict TypeScript, static model boundaries, EditorConfig and Git text conventions. Defer dedicated formatter selection, installation, configuration, commands and verification to M0.07. Prettier 3.10.1 was reviewed and left out of the installation after its bundled `minimatch@11.0.6` fell outside the exact BlueOak exception and two other bundled versions matched known advisories. Evaluate license coverage and advisory applicability for the exact distributions considered in M0.07. [Dependency findings](../THIRD_PARTY_NOTICES.md#deferred-prettier-candidate)
+
+**M0.07b amendment on 2026-12-01, accepted through the M0.07b task submission**
+
+Retain ESLint, EditorConfig and Git text conventions through M1–M3. Move the seven deferred M0.04 criteria for formatter selection, installation, scope and verification to the beginning of M4, before substantial React and UI component implementation. Review candidate compatibility, coverage, license and security evidence before approving an exact version. Prettier 3.10.1 and ESLint Stylistic 6.0.1 remain outside the installation. Keep the two existing BlueOak exceptions at their exact approved versions. This decision resolves M0.07 criterion 70. Formatter implementation and its checks remain deferred. [M4 formatter prerequisite](11-delivery.md#m4-formatter-prerequisite) · [Historical candidate review](../THIRD_PARTY_NOTICES.md#m007a-formatter-review)
+
+**Alternatives considered**
+
+Legacy ESLint configuration would add a second configuration approach. Syntax-only lint cannot identify unsafe TypeScript operations or promise misuse. Running a formatter through ESLint would couple formatting to correctness checks. A separate architecture plugin would add dependency overhead for the present package layout. ESLint flat configuration combines official presets with one local path check and keeps lint runnable before build output exists.
+
+**Consequences**
+
+The ESLint tooling expands the development graph. Recheck engine, peer, license, bundled component and advisory evidence when pins change. The static rules cover the model's current layout and explicit host access. Maintain representative negative tests as new Node.js and browser workspaces define their own environments. The maintainer accepted M0.04 in its revised scope through the M0.05 task submission.
+
+## ADR-014 — Testing foundation
+
+**Context**
+
+The foundation has runtime and quality regressions, one model package and a compile-time consumer fixture. Shared verification needs to work from a clean install with current dependencies and real local resources.
+
+**Decision on 2026-12-01**
+
+The maintainer authorized the Node.js Test Runner and `node:assert/strict` for M0.05. Keep model unit tests and strict `tsc` consumer fixtures alongside the model. Put cross-package and shared infrastructure integration tests at the root. Use unique owned filesystem resources, IPv4 loopback listeners on ephemeral ports, bounded subprocesses and requests, and explicit cleanup. Connect required checks in sequence through npm scripts. Build production once per aggregate invocation and stop at the first failure.
+
+**Alternatives considered**
+
+Vitest, Jest and Mocha would bring framework dependencies for behavior the built-in runner already supports. Coverage libraries would add a dependency for a small amount of executable code. A custom verification runner would duplicate npm script composition. Select React component and browser tools separately when those production entry points exist.
+
+**Consequences**
+
+Verification needs no external services after installation by design. Coverage uses experimental Node.js functionality and reports loaded compiled model JavaScript from unit tests. Use the compiled paths with remapping disabled to keep the metric aligned with the selected files. Coverage of type-only code and a numerical coverage gate are outside this baseline. Product contract, integration and end-to-end tests follow their matching milestones. [Test architecture](11-delivery.md#test-architecture)
+
+## ADR-015 — Foundation CI and supply-chain verification
+
+**Date and status**
+
+2026-12-01. Proposed and implemented locally in M0.07a. The maintainer accepted M0.07a on the submitted evidence. Hosted execution awaits separately authorized publication under M0.07b.
+
+**Context**
+
+The first Foundation packages need reproducible verification on the three supported operating systems. Development uses exact Node.js and npm pins, while the compiled model declares a lower runtime boundary.
+
+**Decision**
+
+Use the reviewed official Actions below on GitHub-hosted Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Run the existing root verification commands with Node.js selected from `.node-version` and its bundled npm 10.9.9. Keep an independent check for the compiled model on Ubuntu at Node.js 22.21.0. Use a single online audit and installed development SBOM job. Grant `contents: read`, disable checkout credential persistence and cache restoration, and keep only the SBOM artifact for seven days.
+
+| Action | Release and immutable commit | License |
+|---|---|---|
+| `actions/checkout` | [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1), [`3d3c42e5aac5ba805825da76410c181273ba90b1`](https://github.com/actions/checkout/commit/3d3c42e5aac5ba805825da76410c181273ba90b1) | MIT |
+| `actions/setup-node` | [v7.1.0](https://github.com/actions/setup-node/releases/tag/v7.1.0), [`949feb2413d6458794dcd2491c4babbbce0c15c1`](https://github.com/actions/setup-node/commit/949feb2413d6458794dcd2491c4babbbce0c15c1) | MIT |
+| `actions/upload-artifact` | [v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2), [`cf430e030ddbb5b0abf93d22962f4752f3646cd9`](https://github.com/actions/upload-artifact/commit/cf430e030ddbb5b0abf93d22962f4752f3646cd9) | MIT |
+
+GitHub tag refs resolve directly to those commits. The actions use internal Node.js 24 and require runners compatible with that action runtime. Checkout and setup-node document Actions Runner 2.327.1 or later. Artifact upload uses the GitHub.com artifact service.
+
+**Alternatives and rationale**
+
+A single-OS job would leave portability untested. Duplicating the audit on each platform adds registry calls for the same lockfile. Uncached installs give the initial hosted run a clean baseline. The built-in npm SBOM and audit cover the current installed graph without adding tooling.
+
+**Consequences**
+
+The workflow records separate hosted results for the development matrix and the compiled model at the minimum runtime. The online audit can fail on advisories or registry availability. Installed npm inventories can omit embedded code, packages for other platforms and action dependencies. Hosted results and final M0 acceptance remain pending. [Delivery gates](11-delivery.md#foundation-ci-and-supply-chain)
+
+## Checkout reference workspace
+
+The M0.06 checkout fixture includes a Catalog request before the two Payments requests to match the first user journey in the static design. The Catalog rule uses a literal `/products/1` path and response body. Fixed IDs, seed, logical time and original synthetic payloads make changes reviewable and comparisons deterministic. Static checks tie the product payload to the response and OpenAPI example without introducing fixture substitution.
+
+The contract stays standalone until manifest and service linkage is specified. The future importer will select it explicitly. The checks exercise maintained files and manifest references. General workspace validation, storage, HTTP and scenario execution, and OpenAPI parsing and import remain milestone work. [Checkout workspace](../examples/checkout/README.md)
+
+## Open decisions to resolve before release
+
+1. Product and package names: trademark and npm availability; domain optional. No clearance has been performed.
+2. Maintainer approval of license and precise copyright/NOTICE entries. Confirm authority for all sources before release.
+3. Exact versions and transitive licenses of dependencies; browser installation and offline availability. Runtime compatibility tests for project dependencies remain pending.
+4. Local control token bootstrap and browser launch UX: select a concrete secure flow and threat-test it.
+5. Atomic multi-file import journal design and crash recovery; choose simpler initial scope if needed.
+6. Whether to use Node HTTP or Fastify for mock listener: compare path normalization, raw targets and lifecycle behavior with tests.
+7. Accessibility implementation for graph editor; start with list and non-interactive graph.
+8. User validation of demand, competitive benchmark, distribution target. Claims of market leadership remain aspirational.
+
+Record subsequent ADRs with context, alternatives, decision, consequences and date. Resolve contradictions in specs explicitly rather than silently changing product invariants.
