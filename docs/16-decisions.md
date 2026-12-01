@@ -16,7 +16,8 @@
 | ADR-012 | Proposed | Redacted traces by default | Diagnostics without accidental payload exposure; cannot guarantee all secrets detected |
 | [ADR-013](#adr-013--static-code-quality) | Accepted | Type-aware ESLint and model boundary checks | Dedicated formatter deferred to the beginning of M4 by maintainer decision |
 | [ADR-014](#adr-014--testing-foundation) | Accepted within M0.05 scope | Node.js Test Runner and unified verification | No additional test dependencies for the current foundation |
-| [ADR-015](#adr-015--foundation-ci-and-supply-chain-verification) | Proposed, implemented locally | Hosted Foundation matrix, minimum runtime and supply-chain evidence | Hosted verification and maintainer acceptance pending |
+| [ADR-015](#adr-015--foundation-ci-and-supply-chain-verification) | Accepted | Hosted Foundation matrix, minimum runtime and supply-chain evidence | All five checks passed on the Foundation merge and are required on protected main |
+| [ADR-016](#adr-016--workspace-v1-domain-contracts) | Proposed, implemented in static types | Initial Workspace v1 domain contracts | Wire-format refinements await maintainer review |
 
 ## ADR-001 — Node.js 22 runtime
 
@@ -90,7 +91,7 @@ Verification needs no external services after installation by design. Coverage u
 
 **Date and status**
 
-2026-12-01. Proposed and implemented locally in M0.07a. The maintainer accepted M0.07a on the submitted evidence. Hosted execution awaits separately authorized publication under M0.07b.
+2026-12-01. Implemented locally in M0.07a, verified on GitHub in M0.07b and accepted by the maintainer through the M1.01 task submission.
 
 **Context**
 
@@ -114,7 +115,33 @@ A single-OS job would leave portability untested. Duplicating the audit on each 
 
 **Consequences**
 
-The workflow records separate hosted results for the development matrix and the compiled model at the minimum runtime. The online audit can fail on advisories or registry availability. Installed npm inventories can omit embedded code, packages for other platforms and action dependencies. Hosted results and final M0 acceptance remain pending. [Delivery gates](11-delivery.md#foundation-ci-and-supply-chain)
+Both Foundation runs completed all five jobs successfully. Main points to the reviewed squash merge `f7bac581bb5d29264ce2ffef6061ffac09690bce` and requires all five checks from GitHub Actions. Its audit and development SBOM job succeeded and retained the SBOM artifact. The online audit can fail on advisories or registry availability. Installed npm inventories can omit embedded code, packages for other platforms and action dependencies. [PR run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46734195630) · [Main run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Final acceptance](implementation-status.md#final-foundation-acceptance)
+
+## ADR-016 — Workspace v1 domain contracts
+
+**Date and status**
+
+2026-12-01. Implemented as static public types in M1.01. The proposed format refinements await maintainer review.
+
+**Context**
+
+The workspace specification and checkout example define v1 manifests, services with fixed rules and state effects, and ordered scenarios with status and JSON assertions. The format table previously required a fixed response even when a sequence was present. Other supported engine and runner concepts lacked a precise persisted shape.
+
+**Proposed decision**
+
+Publish readonly definition types from the dependency-free, platform-independent model package. Preserve the existing JSON type family, schema-version API and checkout representation. Require exactly one of `response` or `sequence` on a rule, using existing property names as the discriminator. A sequence contains a policy and ordered responses. Match predicates use source-specific selectors and operator-specific values. Declare repeated headers, text response semantics, state-effect variants, origin-form requests, header assertions, captures and explicit extension locations as described in the workspace format. [Field-level decisions](04-workspace-format.md#fields-and-semantics)
+
+**Alternatives**
+
+Requiring a fixed response as a sequence fallback adds precedence semantics absent from the engine specification. Adding a separate mode field would change existing fixed-response files. Coupling the model to a validation library would mix the static package boundary with an implementation choice reserved for M1.02.
+
+**Consequences**
+
+Typed consumers can check shape, required fields and union relationships using built declarations. Runtime validators receive untrusted values as `unknown` and must verify bounds, syntax, safe keys and unknown fields. Loading owns cross-file and filesystem checks. The runtime owns transport behavior, mutable state, sequence counters and run variables. [Runtime validation matrix](04-workspace-format.md#runtime-validation-requirements)
+
+**Unresolved questions**
+
+Settle connection close in M2, count/order journal assertions and response schema assertion scope in M3, and persisted contract linkage if M5 needs it. Confirm the schema dialect, diagnostic contract and the remaining syntax and policy details before their respective enforcement. [Open format decisions](04-workspace-format.md#open-format-decisions)
 
 ## Checkout reference workspace
 

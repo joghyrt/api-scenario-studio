@@ -1,5 +1,7 @@
 # 05 — HTTP simulation engine
 
+The engine described here is planned. M1.01 provides declarative TypeScript definitions for the proposed initial Workspace v1 subset. [Workspace format and open decisions](04-workspace-format.md#fields-and-semantics)
+
 ## Request lifecycle
 
 Normalize method to uppercase. Parse the raw request target once; preserve query duplicates as arrays, lowercase header names and preserve multiple values. Reject invalid escapes, encoded slashes in path segments, ambiguous duplicate separators and malformed JSON when a JSON predicate is needed. Match case-sensitive paths; `/a` and `/a/` are distinct unless a future explicit normalization option is enabled. Do not treat query order as significant. No implicit GET-to-HEAD fallback in v1; define it explicitly. Enforce body and header limits before evaluating rules.
@@ -16,13 +18,19 @@ Normalize method to uppercase. Parse the raw request target once; preserve query
 
 V1: method exact or ANY; path literal or segment variable `{id}`; typed JSON Pointer equality, exists, string contains, membership; header/query any value by default (explicit all support later). No coercion between numbers, booleans and strings. Missing is distinct from null. No arbitrary regular expressions in v1; add safe restricted engine only after complexity and security review. A match with no predicates for a source accepts that source. Duplicate variable names and empty template segments fail validation.
 
+The proposed predicate collections use `name` for header and query selectors and `pointer` for body and state selectors. `eq`, `contains` and `oneOf` use `value`, with an array for `oneOf`. `exists` excludes `value`. Equality and membership use strings for headers and queries and JSON values for body and state.
+
 ## Response behavior
 
 Support status, content type, safe headers, JSON/text response, bounded delay and an explicit response sequence. Sequence policy: `repeatLast`, `cycle` or `exhaust` (next matching rule is considered when exhausted). Counters scoped to service + rule + context. Exhaustion is traced. Header names and values must reject CR/LF; forbidden transport headers are controlled by runtime. Respect HEAD and empty-body status rules. No HTML rendering in the Studio inspector. V1 fault types: configured 4xx/5xx, latency, controlled connection close in the mock listener (after explicit selection). No network-wide fault injection or interception.
 
+The proposed rule shape selects exactly one of `response` and `sequence`. A sequence contains `policy` and an ordered `responses` array. The response body uses JSON values, with plain text represented by a string paired with a supported text content type in `headers`. Omission leaves the body absent. Controlled connection-close syntax remains open for M2.
+
 ## State and templates
 
 Initial state is JSON object per service, cloned on context creation. Operations: set, remove, increment numeric value. Reject missing increment target, incompatible type, dangerous key names and pointers outside allowed depth. V1 simple declarative template lookup with explicit namespaces `request.path`, `request.query`, `state`, `fixture`, `run`; missing lookup returns deterministic render error unless explicit default is provided. Whole-value substitution preserves types; interpolation in strings escapes via JSON serialization. No JS, shell, filesystem or arbitrary network lookup. Seeded synthetic IDs and sample selection use per-context deterministic generator with a versioned algorithm. Logical timestamp is injected; do not call current wall time from pure functions.
+
+Each persisted effect uses `op` and `pointer`. `set` carries a JSON `value`, `increment` a numeric `value`, and `remove` excludes `value`. The future engine checks that the increment result is finite and commits the ordered changes atomically.
 
 ## Explainable matching
 

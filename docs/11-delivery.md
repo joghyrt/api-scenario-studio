@@ -26,6 +26,21 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 
 0.1 release after M6. Later expand graph editing, schema conformance, migration adapters, run comparison and optional integration with actual local application. Keep work in small reviewable commits and update change log. Scope can be reduced if a feature is not release-ready, but docs and UI must explicitly reflect that.
 
+### M1 work breakdown
+
+| Task | Deliverable |
+|---|---|
+| M1.01 Workspace v1 Format & Domain Model | Static manifest, service and scenario definitions, consumer type tests and field-level validation requirements. |
+| M1.02 Runtime Schema Validation | Validate untrusted structures, enforce resource bounds and reject unsafe keys and invalid field combinations. |
+| M1.03 Workspace Loading & Diagnostics | Bounded loading, cross-file checks and actionable diagnostics at the confined filesystem boundary. |
+| M1.04 Canonical Serialization & Revision Hash | Canonical output and unambiguous digest inputs for definitions and referenced assets. |
+| M1.05 Workspace Save & Atomic Writes | Validated writes, atomic replacement and failure cleanup. |
+| M1.06 Revision Conflicts & Writer Coordination | Stale-revision detection and coordinated writes that preserve existing files and drafts. |
+| M1.07 Storage Security Verification | Dedicated regressions for path confinement, symlinks, resource limits, unsafe keys and filesystem failures. |
+| M1.08 Workspace Storage Integration & Acceptance | Portable checkout load and save, canonical round-trip, stale-edit rejection, cleanup and supported-platform integration. |
+
+Implement security controls in the first increment that handles the relevant input or operation. Apply unsafe-key and data bounds during validation, and implement path and symlink confinement with initial filesystem access. M1.07 extends verification of those controls. [Validation matrix](04-workspace-format.md#runtime-validation-requirements)
+
 ## M4 formatter prerequisite
 
 Complete dedicated formatter selection and integration at the beginning of M4, before substantial React and UI component implementation.

@@ -26,13 +26,13 @@ React + Vite browser UI, Fastify control server, Node HTTP mock listener or a se
 
 The Node.js Test Runner runs foundation checks and model unit tests. Package-adjacent type fixtures consume generated public declarations under the shared strict compiler configuration. Root integration tests exercise package resolution across a process boundary and scope filesystem and HTTP resources to each test. The test-only HTTP listener and temporary JSON round-trip establish capabilities for future runtime and storage suites.
 
-The local Foundation CI configuration uses the root `verify` command on three operating systems. A separate Ubuntu job builds the model with the development versions and checks its compiled public entry point and ESM consumption on Node.js 22.21.0. A supply-chain job runs the online npm audit and retains an installed development SBOM. Hosted execution remains an M0.07b gate. [CI decision](16-decisions.md#adr-015--foundation-ci-and-supply-chain-verification)
+Foundation CI uses the root `verify` command on three operating systems. A separate Ubuntu job builds the model with the development versions and checks its compiled public entry point and ESM consumption on Node.js 22.21.0. A supply-chain job runs the online npm audit and retains an installed development SBOM. All five jobs passed on the accepted Foundation revision. [CI decision](16-decisions.md#adr-015--foundation-ci-and-supply-chain-verification)
 
 As the packages arrive, keep pure behavior tests with each package and add integration tests around real adapters and composition roots. Contract tests will exercise the control API, CLI machine output, workspace-format compatibility and OpenAPI import. Browser end-to-end tests will exercise the Studio against the real application. Select browser and React component tooling when those entry points exist. [ADR-014](16-decisions.md#adr-014--testing-foundation)
 
 ## Workspace monorepo
 
-The only implemented workspace package is `@api-scenario-studio/model`. It exports recursive JSON types and a predicate for workspace schema version 1 through its compiled public entry point. It uses standard ECMAScript and has no external runtime dependencies. Workspace validation and storage are planned for M1.
+The only implemented workspace package is `@api-scenario-studio/model`. Its compiled entry point exports recursive JSON types, the schema version and predicate, and the static Workspace v1 contracts for the manifest, service, matching, response, state effects and scenario definitions. It is platform-independent and has no external runtime dependencies. M1.02 will validate untrusted data against these contracts. Storage will enforce filesystem and cross-file invariants. Engine, runtime, runner and contract integration will consume definitions through the package exports. Execution state, listeners and scenario variables belong to their owning layers. [Workspace v1 contracts](04-workspace-format.md#fields-and-semantics)
 
 The [checkout reference workspace](../examples/checkout/README.md) is a portable directory of synthetic definitions outside the npm workspace packages. Integration tests check its references and consistency and copy it to a renamed temporary directory. Product packages will use it in their respective milestone tests.
 
@@ -80,9 +80,9 @@ One local application process opens exactly one explicitly selected workspace ro
 ## Domain boundaries
 
 - **Workspace:** user-owned configuration with schema version and stable IDs.
-- **Service:** listener configuration, endpoint rules, optional contract reference.
-- **Rule:** matching predicates, response sequence, state guards and effects.
-- **Scenario definition:** sequence of requests/assertions, scoped variables and initial state.
+- **Service:** listener configuration, endpoint rules and optional initial state. Contract linkage is an open format decision.
+- **Rule:** matching predicates, a fixed response or response sequence, and optional state effects.
+- **Scenario definition:** ordered requests, assertions and capture declarations. Captured variables live in the run context.
 - **Run context:** isolated state, logical clock, PRNG, per-rule counters, bounded journal.
 - **Decision trace:** normalized request metadata, candidate outcomes, chosen rule and state mutation reason.
 - **Run manifest:** config fingerprint, seed, engine version, scenario and results; no raw secrets.

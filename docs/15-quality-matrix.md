@@ -8,7 +8,7 @@ Node.js 22 is mandatory for development, testing, builds, CI/CD and production r
 
 ## Foundation evidence
 
-M0.07b reconfirmed clean installation and full verification on Windows x64. This supplies Foundation evidence for Q01. Model unit coverage measures execution of the loaded JavaScript. The test listener exercises IPv4 HTTP transport and teardown, and the temporary JSON round-trip exercises filesystem I/O and cleanup. The maintainer approved the dedicated formatter prerequisite at the beginning of M4. Hosted Foundation verification remains pending. [M0.07b results](implementation-status.md#m007b-publication-and-hosted-acceptance) · [M4 formatter prerequisite](11-delivery.md#m4-formatter-prerequisite)
+M0.07b reconfirmed clean installation and full verification on Windows x64. This supplies Foundation evidence for Q01. Model unit coverage measures execution of the loaded JavaScript. The test listener exercises IPv4 HTTP transport and teardown, and the temporary JSON round-trip exercises filesystem I/O and cleanup. The maintainer approved the dedicated formatter prerequisite at the beginning of M4. All five hosted Foundation jobs passed on the merged revision. [Foundation acceptance](implementation-status.md#final-foundation-acceptance) · [M4 formatter prerequisite](11-delivery.md#m4-formatter-prerequisite)
 
 | Criteria | Current evidence and remaining verification |
 |---|---|
@@ -18,8 +18,12 @@ M0.07b reconfirmed clean installation and full verification on Windows x64. This
 | Q17–Q22 | The reference OpenAPI file has a static integrity check. Import, control API, templates, redaction and resource-limit behaviors remain product tests. |
 | Q23–Q24 | Static design references are available for review. Test keyboard interaction, focus, forms, themes, contrast and zoom in the application. |
 | Q25 | The current npm graph, limited license exceptions and development SBOM have been reviewed. The release needs its exact artifact inventory, font and asset review, notices and release SBOM. |
-| Q26–Q27 | Local test resources shut down cleanly on Windows x64. Hosted Foundation jobs and execution of the product on all supported platforms remain pending. |
+| Q26–Q27 | Local test resources shut down cleanly on Windows x64 and the hosted Foundation matrix passed. Execution of the product on supported platforms remains pending. |
 | Q28–Q32 | Performance, repeated lifecycle, migration fixtures, schema diagnostics and run comparison remain product work. |
+
+## M1.01 type-contract evidence
+
+Consumer fixtures compile against the built public declarations and cover the checkout manifest, services and scenario, along with the proposed response modes, predicates, effects, assertions, captures and extensions. The negative cases check statically invalid assignments. Workspace validation, storage, engine, runner and UI acceptance remain product work. [M1.01 verification](implementation-status.md#m101-workspace-v1-format-and-domain-model) · [Runtime validation matrix](04-workspace-format.md#runtime-validation-requirements)
 
 ## Product acceptance criteria
 

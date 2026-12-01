@@ -1,13 +1,13 @@
 # Implementation status
 
-- **Current phase** M0.07b Foundation publication and hosted verification
+- **Current phase** M1 File model and storage. M1.01 implemented and pending maintainer review. M1.02 unstarted.
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
 - **M0.04 status** Reviewed and accepted in the revised scope by the maintainer through the M0.05 task submission. The M0.07b scope decision moved the seven deferred formatting criteria to the beginning of M4.
 - **M0.05 status** Testing infrastructure accepted through the M0.06 task submission with the documented external verification-copy cleanup exception.
 - **M0.06 status** Checkout reference workspace accepted through the M0.07 task submission, based on the submitted verification record.
-- **M0.07 status** M0.07a accepted on submitted evidence. M0.07b local preparation and the formatter scope decision are recorded below. Publication approval, hosted execution and final M0 acceptance remain pending.
+- **M0.07 status** M0.07a accepted on submitted evidence. M0.07b and M0 Foundation accepted through the M1.01 task submission after publication, passing hosted verification and branch-protection confirmation.
 - **Development environment** Baseline verified on Windows x64
 
 ## Runtime baseline
@@ -20,8 +20,8 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 
 | Milestone | Deliverable | Status |
 |---|---|---|
-| M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | In progress. Local verification complete and formatter scope approved. Publication, hosted verification and maintainer acceptance pending. |
-| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Planned |
+| M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Started. [M1.01 pending review](#m101-workspace-v1-format-and-domain-model) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
@@ -42,7 +42,7 @@ See the [delivery plan](11-delivery.md) for milestone exit criteria.
 | M0.05 | Testing Infrastructure | Accepted through M0.06 with the documented cleanup exception |
 | M0.06 | Checkout Fixture | Accepted through the M0.07 task submission |
 | M0.07a | Local CI and Foundation Review | Accepted through the M0.07b task submission based on the submitted verification record |
-| M0.07b | Publication, Hosted CI and Final Foundation Acceptance | Local preparation recorded. The reviewed publication set awaits separate approval. |
+| M0.07b | Publication, Hosted CI and Final Foundation Acceptance | Published, hosted checks passed and accepted |
 
 ## M0.01a environment verification
 
@@ -290,7 +290,7 @@ HTTP matching and lifecycle belong to M2, runner isolation and deterministic rep
 
 ## M0.07b publication and hosted acceptance
 
-The maintainer accepted M0.07a based on the submitted verification report. Its historical result remains **62 PASS, 0 FAIL, 0 BLOCKED, seven NOT EXECUTED and one PENDING MAINTAINER DECISION**. The first 62 criteria retain that accepted evidence for their stated M0.07a scope. The current record below resolves criteria 63–70 individually.
+The maintainer accepted M0.07a based on the submitted verification report. Its historical result remains **62 PASS, 0 FAIL, 0 BLOCKED, seven NOT EXECUTED and one PENDING MAINTAINER DECISION**. The first 62 criteria retain that evidence for their stated M0.07a scope. The table below preserves the local M0.07b preparation snapshot. Later hosted and acceptance evidence appears in [final Foundation acceptance](#final-foundation-acceptance).
 
 | Area | Evidence on 2026-12-01 |
 |---|---|
@@ -314,7 +314,23 @@ The maintainer accepted M0.07a based on the submitted verification report. Its h
 | 69 | NOT EXECUTED | Hosted run and job IDs, URLs, actual tested SHA and log evidence |
 | 70 | PASS | Maintainer-approved and documented formatter scope. Formatter implementation is deferred. [ADR-013](16-decisions.md#adr-013--static-code-quality) |
 
-The current record totals **63 PASS (62 accepted M0.07a criteria and criterion 70), 0 FAIL, 0 BLOCKED and seven NOT EXECUTED**. The historical M0.05 external verification-copy cleanup remains BLOCKED in that task's record. Product gates including Q14 remain pending. Final M0 acceptance requires successful PR CI, a separately authorized merge, successful main-branch CI and maintainer acceptance.
+The local preparation snapshot totals **63 PASS (62 accepted M0.07a criteria and criterion 70), 0 FAIL, 0 BLOCKED and seven NOT EXECUTED**. The historical M0.05 external verification-copy cleanup remains BLOCKED in that task's record. Product gates including Q14 remain pending.
+
+### Final Foundation acceptance
+
+The maintainer accepted Foundation through the M1.01 task submission on 2026-12-01. PR #1 was squash merged into `main` at `f7bac581bb5d29264ce2ffef6061ffac09690bce` with reviewed tree `d98822ad27d7be7835aec2cec282eeacc6c14873`. Both pull-request and main-branch CI passed all five jobs. The main run retained CycloneDX development SBOM artifact `15536172617` with archive digest `sha256:0bf63cd33524c3de7dc99e0a6de8e05979120c44c1b4e73c2cbc6c4e2bf62a63`. The external post-merge record supplies detailed log and artifact validation. [Merged PR](https://github.com/joghyrt/api-scenario-studio/pull/1) · [PR CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/46734195630) · [Main CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015)
+
+| Required GitHub Actions check | Main job ID | Result |
+|---|---|---|
+| Verify (windows-2025) | 142963243028 | PASS |
+| Verify (ubuntu-24.04) | 142963243083 | PASS |
+| Verify (macos-15) | 142963243321 | PASS |
+| Model on Node.js 22.21.0 | 142963243272 | PASS |
+| Dependency audit and development SBOM | 142963242528 | PASS |
+
+GitHub authenticated REST reads confirmed that `main` requires all five checks from GitHub Actions, applies enforcement to everyone including administrators, requires pull requests, up-to-date branches, resolved conversations and linear history, and prohibits force-pushes and deletion. The independent approval count is zero for solo development. The active protection supersedes the earlier unprotected-branch observation in the external closure report. [Branch metadata](https://api.github.com/repos/joghyrt/api-scenario-studio/branches/main)
+
+Criteria 63–69 passed on both hosted runs and the approved Foundation scope closed with 70 PASS. The M0.05 cleanup exception remains historical. The seven formatter criteria remain deferred to the beginning of M4, ahead of substantial React and UI component implementation. [M4 prerequisite](11-delivery.md#m4-formatter-prerequisite)
 
 ### Formatter criteria carried to M4
 
@@ -330,22 +346,20 @@ All seven retain the historical results in the [M0.04 record](#current-scope-acc
 | 36 | Verify ESLint and formatter compatibility |
 | 37 | Check exclusions for the lockfile, generated files and static design references |
 
-### Proposed M1 roadmap
+## M1.01 Workspace v1 Format and Domain Model
 
-All M1 tasks are unstarted. Before the affected increments, agree on the v1 entities and unknown-key policy, schema dialect and validation approach, diagnostic contract and resource budgets, canonical bytes and revision inputs, portable path and symlink policy, atomic replacement guarantees, and writer coordination and recovery. Confirm the scope of ADR-003 and ADR-011 for M1.
+Implemented on `feat/m1-01-workspace-domain-model` and pending maintainer review. The [public model entry point](../packages/model/src/index.ts) exports 23 new domain types. `workspace.ts` defines the manifest and defaults. `service.ts` defines the service, listener and rule. `matching.ts` defines request matching and predicates. `response.ts` defines headers, responses and sequences. `state.ts` defines state effects. `scenario.ts` defines requests, steps, assertions, captures and scenarios. The existing JSON and schema-version API is preserved. [Workspace v1 proposal](16-decisions.md#adr-016--workspace-v1-domain-contracts)
 
-| Task | Proposed deliverable |
+| Verification on 2026-12-01 | Local result |
 |---|---|
-| M1.01 Workspace v1 Format & Domain Model | Define manifest, service and scenario contracts, stable IDs, path rules, supported versions and extensions. |
-| M1.02 Runtime Schema Validation | Validate untrusted structures, reject prototype-polluting keys, enforce resource bounds and check cross-field invariants. |
-| M1.03 Workspace Loading & Diagnostics | Read definitions through a confined storage boundary with bounded I/O, actionable diagnostics and no mutations on invalid input. |
-| M1.04 Canonical Serialization & Revision Hash | Specify deterministic serialization and unambiguous digest inputs for definitions and referenced assets. |
-| M1.05 Workspace Save & Atomic Writes | Validate before saving and verify same-directory atomic replacement and failure cleanup on supported platforms. |
-| M1.06 Revision Conflicts & Writer Coordination | Detect stale revisions, coordinate writers and preserve existing files and drafts during conflicts. |
-| M1.07 Storage Security Verification | Extend regression coverage for confined paths, symlinks, resource limits, unsafe keys and filesystem failure modes. |
-| M1.08 Workspace Storage Integration & Acceptance | Verify portable checkout load and save, canonical round-trip, stale-edit rejection, cleanup and supported-platform integration. |
+| Approved baseline | Windows x64, Node.js 22.23.5, npm 10.9.9, TypeScript 6.0.3 and ESLint 10.16.0. Both guards, `npm ls --all` and pre-change `npm run verify` exited 0. |
+| Compile-time consumer tests | Five new fixtures are discovered by the existing `*.types.ts` registration. Against freshly built public declarations, 30 positive cases and all documented negative cases compiled with exit 0. An isolated run with directives removed produced the intended 42 diagnostics: 7 original TS2322 and 35 new (24 TS2322, 1 TS2339, 3 TS2353, 2 TS2375 and 5 TS2741). No unrelated diagnostics appeared. Temporary inputs were removed. |
+| Example and runtime regressions | Four typed consumer literals equal their maintained checkout JSON counterparts. The eight reference files are byte-identical to Foundation. All 106 existing runtime tests passed with zero failures, cancellations or skips: 27 runtime guard, 11 toolchain guard, 14 model, 40 quality, nine checkout and five other integration tests. M1.01 adds static types and no runtime test cases. The official Node.js 22.21.0 Windows binary passed the runtime guard and the 16 compiled model/public ESM tests, which are a subset of the 106 cases. |
+| Commands and architecture | Standalone guards, lint, typecheck, build, `test:types`, `npm test` and `npm run verify` exited 0. ESLint reported 0 errors and 0 warnings. The runtime entry still exposes the same two values, and 16 checked internal module subpaths remain unexported. |
+| Clean install and graph | Both guards, root `npm ci --ignore-scripts --no-audit`, TypeScript build cleanup and a fresh `npm run verify` exited 0. Both manifests and the root lockfile kept their SHA-256 hashes. The installed dependency tree matched the baseline. All 98 external development distributions retained their versions, tarball URLs and integrity entries, with five direct and 93 transitive. Ajv 6.15.0 remains transitive through ESLint 10.16.0. External application and model runtime dependency counts are zero. |
+| Online audit | `npm audit` and the explicit online registry audit each exited 0 with zero known vulnerabilities reported. |
 
-Path confinement, unsafe path rejection, resource bounds and prototype-pollution protection apply from the first increment that handles the relevant inputs or filesystem operations. M1.07 adds dedicated hardening and verification.
+The [M1 work breakdown](11-delivery.md#m1-work-breakdown) starts with these contracts. M1.02 remains unstarted. The [validation matrix](04-workspace-format.md#runtime-validation-requirements) is ready as an input to maintainer review for M1.02. Confirm the refined wire forms, schema dialect and validation approach, diagnostic contract, version handling and applicable syntax and bounds before implementing validators. Later increments cover portable paths and symlink handling, canonical bytes, revision conflicts and writer coordination. Q14 still requires the real checkout scenario through the engine and runner. Hosted M1.01 checks await separately authorized publication.
 
 ## Open decisions and specification gaps
 
