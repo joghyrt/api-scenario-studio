@@ -16,13 +16,22 @@ The lockfile resolves TypeScript to the [npm distribution](https://registry.npmj
 
 ### Development dependency graph
 
-The development roots still reach 98 external distributions, including five direct and 93 transitive development distributions. License declarations for those 98 are MIT (71), Apache-2.0 (13), BSD-2-Clause (6), ISC (5), BSD-3-Clause (1) and BlueOak-1.0.0 (2). The full installed graph contains 102 distinct external distributions. Five are reachable from the validation runtime, including one shared with development.
+The development roots reach 100 external distributions, including six direct and 94 transitive development distributions. License declarations for those 100 are MIT (73), Apache-2.0 (13), BSD-2-Clause (6), ISC (5), BSD-3-Clause (1) and BlueOak-1.0.0 (2). The full installed graph contains 104 distinct external distributions. Five are runtime-reachable, including one shared with development.
 
 ESLint 10.16.0 requires `ajv@^6.14.0` and resolves Ajv 6.15.0. The installed MIT text is at `node_modules/ajv/LICENSE`. The two exact maintainer-approved BlueOak-1.0.0 exceptions are `minimatch@11.0.10` and `@isaacs/nonrecursive-glob-match@1.1.0`. ESLint, `@eslint/config-array` and `@typescript-eslint/typescript-estree` use minimatch, which depends on the glob matcher. Both official archives contain matching `LICENSE.md` texts and match the lockfile SHA-512 digests. Preserve the license text or link as required for redistribution. [Ajv upstream](https://github.com/ajv-validator/ajv) · [Blue Oak Model License 1.0.0](https://blueoakcouncil.org/license/1.0.0)
 
 To reproduce the inventory, enumerate external `packages` entries in `package-lock.json`, excluding links. For each exact package version, compare the entry with `npm view <package>@<version> engines license dist.integrity dist.tarball dependencies optionalDependencies peerDependencies peerDependenciesMeta scripts --json` on the official npm registry. Check installed manifests and licenses with `npm ls --all` and the lockfile paths. For distributions without a separate license file, inspect readme, source headers and the upstream license. `esrecurse`, `imurmurhash` and `natural-compare` identify their terms in the installed readme or source. `@humanfs/types` declares Apache-2.0 in the installed readme and manifest.
 
 Use `npm explain ajv` and `npm explain @isaacs/nonrecursive-glob-match` to verify the dependency paths. Compare package engine ranges against the project's stable Node.js range and record missing declarations separately. Inspect bundled notices in addition to the npm tree. Review advisories for both resolved and bundled versions. Audit results describe known advisories for the queried inventory at the time of review.
+
+### Storage Node declarations
+
+| Distribution | Version | License file | Copyright |
+|---|---|---|---|
+| [@types/node](https://registry.npmjs.org/@types%2fnode/22.20.7) | 22.20.7 | `node_modules/@types/node/LICENSE` (MIT) | Microsoft Corporation |
+| [undici-types](https://registry.npmjs.org/undici-types/6.21.0) | 6.21.0 | `node_modules/undici-types/LICENSE` (MIT) | Matteo Collina and Undici contributors |
+
+Storage declares the exact `@types/node` dev dependency. Its only child, `undici-types`, resolves from `~6.21.0` to 6.21.0. Both archive SHA-512 digests matched the registry and lockfile. The archives contain declarations and package metadata with notices. They have no lifecycle scripts or runtime code. Preserve their license and copyright notices in any redistribution. Strict TypeScript 6.0.3 and the isolated audit passed before approval was applied. Node platform APIs are verified separately on the supported runtime.
 
 ### Deferred Prettier candidate
 

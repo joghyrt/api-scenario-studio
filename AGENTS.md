@@ -45,6 +45,9 @@ Use strict TypeScript, ESM and npm workspaces. Maintain a single root `package-l
 
 ## Code quality and dependency review
 
+- Keep Storage's pure parser independently compilable with empty ambient types. Scope Node types to Storage host and consumer projects. Permit only the reviewed named read-only host imports in their owning Storage modules. Review absolute root selection and source-slot privacy at the public boundary. [Storage contract](docs/18-storage.md)
+- Publish a complete snapshot only from the private load after individual validation, cross-file checks and final filesystem verification within the same load budget. Keep public candidates separate from this publication path. [Snapshot contract](docs/18-storage.md#snapshot-ownership)
+
 - Start root verification with `npm run check:runtime` and `npm run check:toolchain` before `npm ci --ignore-scripts`. The ESLint workflow is mandatory. `npm run lint` must finish with zero errors and zero warnings, including unused ESLint directives. Use `npm run lint:fix` when applying automatic lint fixes. It modifies files.
 - Retain ESLint, `.editorconfig` and `.gitattributes` through M1–M3. Complete the approved dedicated formatter prerequisite at the beginning of M4, before substantial React and UI component implementation. Obtain maintainer approval of the exact distribution before installation. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
 - Keep production TypeScript under type-aware ESLint and preserve compiler strictness. Use static relative ESM within model source and keep that package independent of host APIs, environment globals, other packages and dynamic loading. Consume public workspace exports wherever cross-package dependencies are allowed.

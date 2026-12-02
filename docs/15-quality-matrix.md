@@ -27,6 +27,8 @@ Consumer fixtures compile against built public declarations and cover the checko
 
 ## Product acceptance criteria
 
+M1.03c exercises complete acceptance of the maintained checkout and a renamed copy through the public Storage API. Tests cover cross-file requirements, exact fixture keys, immutable snapshots, shared resource budgets and deterministically scheduled real filesystem changes. Q03–Q05, Q14 and product filesystem acceptance require their later real flows. [M1.03c evidence](implementation-status.md#m103c-complete-workspace-loading)
+
 The [checkout reference workspace](../examples/checkout/README.md) provides the maintained definitions for future acceptance tests. M0.06 verifies file references, static response and assertion consistency, and relocation to a renamed temporary directory. Q14 still requires real HTTP execution, evaluated assertions and observed state changes. The UI, storage, engine, replay, CLI parity and import gates remain pending. [M0.06 evidence](implementation-status.md#m006-checkout-reference-workspace-verification)
 
 | ID | Priority | Verification | Pass condition |

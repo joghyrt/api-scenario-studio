@@ -6,6 +6,8 @@ API Scenario Studio is a proposed open-source workbench for building reproducibl
 
 > M1.02 single-document Workspace v1 validation passed independent source review and is merged. All five required hosted checks passed after merge. [Implementation status](docs/implementation-status.md#m102-independent-review-and-hosted-acceptance) · [Validation API](docs/17-validation.md#diagnostics-and-public-api)
 
+M1.03c completes authorized read-only Workspace v1 loading with cross-file validation, a final filesystem consistency pass and immutable snapshots. Independent review and hosted checks are pending. [Storage specification](docs/18-storage.md)
+
 ## Development prerequisites
 
 Use Node.js **22.23.5** for development and CI and npm **10.9.9** for development. The application runtime and workspace packages support Node.js `>=22.21.0 <23.0.0`. `.node-version`, `.nvmrc` and the `packageManager` field record the exact toolchain versions. Automatic selection depends on the tools installed in your environment. The root lockfile pins **TypeScript 6.0.3**, **ESLint 10.16.0**, **@eslint/js 10.0.1**, **typescript-eslint 8.74.0** and **globals 17.15.0** as development dependencies.
@@ -31,27 +33,27 @@ In Windows PowerShell, `npm.cmd` also invokes the npm launcher. `check:runtime` 
 |---|---|
 | `npm run verify` | Runs the runtime and toolchain guards, lint and typecheck, then the complete test suite |
 | `npm test` | Forces a fresh production build, then runs foundation, quality, unit, integration and compile-time checks in that order |
-| `npm run lint` | Read-only lint with zero warnings. Checks Node.js scripts and tests, type-aware production TypeScript and both workspace package boundaries |
+| `npm run lint` | Read-only lint with zero warnings. Checks Node.js scripts and tests, type-aware production TypeScript and workspace package boundaries |
 | `npm run lint:fix` | Modifies files with applicable ESLint fixes and reports any remaining errors or warnings |
 | `npm run test:foundation` | Runtime guard and development toolchain regressions using Node.js's built-in test runner |
 | `npm run test:quality` | Checks ESLint diagnostics and file coverage with virtual fixtures |
-| `npm run typecheck` | Strict checking of both packages. Builds required model declarations before checking validation source |
-| `npm run build` | Builds model then validation and copies the four authoritative schemas byte-for-byte into the validation package |
-| `npm run test:unit` | Model version and validation safety, version, diagnostics and structure tests against the compiled packages |
-| `npm run test:integration` | Checks checkout reference integrity, complete single-document validation, package and schema exports, temporary filesystem I/O and loopback HTTP with test listeners |
-| `npm run test:types` | Compiles consumers of both packages' generated declarations, including documented negative cases |
+| `npm run typecheck` | Strict checking of all three packages. Builds required model declarations before checking validation and Storage source |
+| `npm run build` | Builds model, validation and Storage and copies the four authoritative schemas byte-for-byte into the validation package |
+| `npm run test:unit` | Model version, validation and bounded JSON parsing tests against the compiled packages |
+| `npm run test:integration` | Checks checkout integrity, parsing and validation, package and schema exports, temporary filesystem I/O and loopback HTTP with test listeners |
+| `npm run test:types` | Compiles consumers of generated public declarations, including documented negative cases |
 | `npm run test:model` | Forces a fresh build and runs the model unit and compile-time checks |
-| `npm run test:coverage` | Forces a fresh build and reports experimental Node.js coverage for loaded model and validation JavaScript during unit tests |
+| `npm run test:coverage` | Forces a fresh build and reports experimental Node.js coverage for loaded workspace JavaScript during unit tests and confined Storage integration tests |
 
 After installation, run `npm run verify`. For standalone `test:unit`, `test:integration` and `test:types`, first run `npm run build -- --force` to refresh the compiled packages and schema assets. Run these checks sequentially when they share build output.
 
 Use UTF-8, LF and two-space indentation for maintained source. Follow `.editorconfig` and `.gitattributes` for the documented exceptions. The maintainer approved retaining ESLint and these text conventions through M1–M3. Dedicated formatting is an M4 prerequisite before substantial React and UI component implementation. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
 
-The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. Workspace loading and storage, HTTP and scenario execution, template evaluation and the Studio remain planned. [Workspace format](docs/04-workspace-format.md) · [Package exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts)
+The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. In `@api-scenario-studio/storage`, call `authorizeWorkspaceRoot` with a canonical target approval callback, then pass the returned token to `loadWorkspace`. The package also exports `loadWorkspaceCandidate` for individually validated documents and `parseJsonText` for bounded JSON text. HTTP and scenario execution, template evaluation and the Studio remain planned. [Workspace format](docs/04-workspace-format.md) · [Validation exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts) · [Storage API](docs/18-storage.md#public-api-diagnostics-and-compatibility)
 
 ## Foundation CI and dependency checks
 
-The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises both built packages on Node.js 22.21.0 while retaining the existing check name. All five jobs passed on the merged Foundation, reviewed M1.01 and merged M1.02 revisions. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Merged M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46876454114)
+The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises all three built packages, including complete Storage loading, on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01 and final M1.02 revisions. The M1.03 workflow awaits hosted execution. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893)
 
 Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
 
@@ -92,6 +94,7 @@ Open a local workspace. Load the synthetic checkout example. Start the mock serv
 | [15 Quality matrix](docs/15-quality-matrix.md) | Traceable functional and non-functional acceptance criteria |
 | [16 Decisions](docs/16-decisions.md) | Architecture decisions, trade-offs and unresolved questions |
 | [17 Validation](docs/17-validation.md) | Workspace v1 safety, structure, diagnostics, semantics and dependency review |
+| [18 Storage](docs/18-storage.md) | Bounded JSON parsing, confined workspace loading and immutable snapshots |
 | [Implementation status](docs/implementation-status.md) | Milestones, verification evidence and current blockers |
 
 See [AGENTS.md](AGENTS.md) for implementation conventions, and [design/preview.html](design/preview.html) for a static visual concept. The copied specifications are the working technical reference. The external blueprint remains the original reference snapshot. The specifications remain subject to maintainer review before implementation, and publishing the copied blueprint content requires maintainer review. The repository contains the [Apache-2.0 license](LICENSE). See the [proposed licensing policy](docs/12-licensing.md) for publication and provenance requirements.
