@@ -18,6 +18,7 @@
 | [ADR-014](#adr-014--testing-foundation) | Accepted within M0.05 scope | Node.js Test Runner and unified verification | No additional test dependencies for the current foundation |
 | [ADR-015](#adr-015--foundation-ci-and-supply-chain-verification) | Accepted | Hosted Foundation matrix, minimum runtime and supply-chain evidence | All five checks passed on the Foundation merge and are required on protected main |
 | [ADR-016](#adr-016--workspace-v1-domain-contracts) | Accepted — initial static Workspace v1 contract scope | Initial Workspace v1 domain contracts | Validation, runtime semantics and additional format decisions remain open |
+| [ADR-017](#adr-017--workspace-v1-runtime-validation-architecture) | Accepted | Workspace v1 runtime validation | Bounded safety, Draft 2020-12, reviewed Ajv 8.20.0 graph, stable diagnostics and a separate semantic stage |
 
 ## ADR-001 — Node.js 22 runtime
 
@@ -151,7 +152,34 @@ Approval covers the initial static contracts. Validation behavior, runtime seman
 
 The independent reviewer recommends evaluating a hybrid approach. Use JSON Schema Draft 2020-12 as the candidate public dialect and review a modern Ajv version as the primary candidate for structural validation. Run explicit JSON safety and resource-bound checks before structural validation. Follow with dedicated semantic checks and report issues through stable application-owned diagnostics. Verify that validation leaves inputs intact, with implicit type coercion, automatic removal of unknown fields, automatic default insertion and remote schema fetching disabled.
 
-A dedicated `@api-scenario-studio/validation` package is a candidate boundary. It could share schemas, safety checks and diagnostics across loading and other consumers while keeping the model dependency-free and filesystem work in storage. Confirm this placement against its real consumers before adding a workspace package. Exact versions, package placement, licensing review, security configuration and the diagnostic contract remain unapproved. ESLint's existing transitive Ajv 6.15.0 remains in the development graph. M1.02 implementation is unstarted.
+A dedicated `@api-scenario-studio/validation` package is a candidate boundary. It could share schemas, safety checks and diagnostics across loading and other consumers while keeping the model dependency-free and filesystem work in storage. Confirm this placement against its real consumers before adding a workspace package. Exact versions, package placement, licensing review, security configuration and the diagnostic contract remain unapproved. ESLint's existing transitive Ajv 6.15.0 remains in the development graph. M1.02a records the evaluated proposal in [ADR-017](#adr-017--workspace-v1-runtime-validation-architecture).
+
+## ADR-017 — Workspace v1 runtime validation architecture
+
+**Date and status**
+
+2026-12-02. Accepted under the M1.02b maintainer authorization after reconciling the M1.02a specification and verifying attribution, the exact graph, registry integrity and candidate advisories.
+
+**Context**
+
+ADR-016 establishes the initial static model and literal checkout definitions. Workspace input needs a safe bounded JSON entry point, public schemas, local semantics and stable diagnostics that work across CLI and Studio.
+
+**Decision**
+
+- Add a dedicated validation workspace that consumes model and Ajv 8.20.0. Storage and future contract adapters consume validation. Read trusted Draft 2020-12 assets from the package and compile once in the local Node service. Studio can use that service under restrictive CSP. Keep browser-local standalone generation available for a future build decision.
+- Own parsed data after descriptor-based inspection and copy. Classify versions before v1 structure. Run explicit TypeScript semantics after structure. Return bounded application diagnostics with stable codes, safe instance paths and no engine-specific errors. Storage owns stable snapshots and compatibility bytes.
+- Maintain explicit schemas and hand-authored TypeScript together with runtime and declaration cases. Publish the exact schema assets through package subpaths. Draft 2020-12 is the Workspace v1 dialect. Future OpenAPI import requires dialect-specific rules.
+- Add opt-in tagged template fields for responses and scenario requests. Preserve literal JSON, enforce exclusive body modes and exactly one request target, and adopt the specified in-memory bounds. M1.02c covers HTTP and template semantics, including name collisions and lookup scope. [Validation contract](17-validation.md)
+
+**Alternatives and consequences**
+
+Validation inside model adds runtime dependencies to a platform-independent domain package. A schemas-only package creates another release boundary. Zod or handwritten structural checks require an independently maintained mapping to the public wire schemas. Compile-once Ajv adds startup work and a Node-only compiler. Build-time standalone validation adds generated provenance, helper linkage and distribution checks and remains a future browser option.
+
+**Evidence and remaining stages**
+
+The installed npm graph preserves ESLint's Ajv 6.15.0 and includes Ajv 8.20.0 with fast-deep-equal 3.1.3, fast-uri 3.1.9, json-schema-traverse 1.0.0 and require-from-string 2.0.2. Registry archive hashes and resolved pins match the review. The 17 embedded JSON Schema meta-schemas match exact historical snapshots and carry the retained BSD-3-Clause notice. Schema tests enforce scalar comparisons and exclude payload uniqueness keywords. [Dependency evidence](17-validation.md#exact-dependency-review) · [Attribution](../THIRD_PARTY_NOTICES.md#ajv-8200-embedded-json-schema-meta-schemas)
+
+M1.02b local acceptance is recorded. M1.02c retains the structural and generic JSON entry points and adds the complete single-document validators documented in the validation contract. The model, schemas, approved dependencies and attribution retain their accepted scope. M1.03 owns parsing, filesystem and cross-file checks. M2/M3 own transport, template rendering, runtime state and capture evaluation. The remaining Workspace v1 format and later milestone decisions retain their existing scope. [Delivery sequence](17-validation.md#m102b-and-m102c-implementation-sequence)
 
 ## Checkout reference workspace
 

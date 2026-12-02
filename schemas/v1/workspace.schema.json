@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:api-scenario-studio:schemas:workspace:v1:workspace",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "services",
+    "scenarios"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "fixtures": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "defaults": {
+      "$ref": "#/$defs/defaults"
+    },
+    "extensions": {
+      "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonObject"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "defaults": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "seed": {
+          "type": "integer"
+        },
+        "logicalStart": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

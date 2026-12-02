@@ -7,6 +7,10 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 const modelSource = join(import.meta.dirname, 'packages/model/src');
+const validationSource = join(import.meta.dirname, 'packages/validation/src');
+const schemaImports = new Set(
+  ['common', 'workspace', 'service', 'scenario'].map((name) => `../../../schemas/v1/${name}.schema.json`),
+);
 const modelImports = {
   meta: {
     type: 'problem',
@@ -84,6 +88,41 @@ const prohibitedModelGlobals = [
   'URL',
   'URLSearchParams',
 ];
+
+const validationImports = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: { boundary: 'The module "{{specifier}}" is outside the validation import allowlist.' },
+  },
+  create(context) {
+    return {
+      'ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration'(node) {
+        const { source } = node;
+        const specifier = source.value;
+        const registry = context.filename === join(validationSource, 'schema-registry.ts');
+        if (specifier === '@api-scenario-studio/model' ||
+          (node.type === 'ImportDeclaration' && specifier === 'ajv/dist/2020.js' &&
+            (registry || node.importKind === 'type')) ||
+          (node.type === 'ImportDeclaration' && registry && schemaImports.has(specifier))) return;
+
+        if ((specifier.startsWith('./') || specifier.startsWith('../')) &&
+          specifier.endsWith('.js') && !/[?#]/.test(specifier)) {
+          try {
+            const target = fileURLToPath(new URL(specifier, pathToFileURL(context.filename)));
+            const fromValidation = relative(validationSource, target);
+            if (!isAbsolute(fromValidation) && fromValidation !== '..' && !fromValidation.startsWith(`..${sep}`)) {
+              return;
+            }
+          } catch {
+            // Report invalid paths as boundary violations.
+          }
+        }
+        context.report({ node: source, messageId: 'boundary', data: { specifier } });
+      },
+    };
+  },
+};
 
 const nodeEsm = {
   extends: [js.configs.recommended],
@@ -183,6 +222,28 @@ export default defineConfig(
         { selector: 'ImportExpression', message: 'Use a static relative ESM import in model source.' },
         { selector: 'TSImportEqualsDeclaration', message: 'Use ESM import declarations in model source.' },
         { selector: 'TSImportType', message: 'Use a static import type declaration in model source.' },
+      ],
+      '@typescript-eslint/triple-slash-reference': [
+        'error',
+        { lib: 'never', path: 'never', types: 'never' },
+      ],
+    },
+  },
+  {
+    name: 'validation/trusted-schema-boundary',
+    files: ['packages/validation/src/**/*.{ts,tsx,mts,cts}'],
+    plugins: { 'validation-architecture': { rules: { imports: validationImports } } },
+    rules: {
+      'validation-architecture/imports': 'error',
+      'no-restricted-globals': ['error', {
+        globals: [...prohibitedModelGlobals, 'globalThis'],
+        checkGlobalObject: true,
+      }],
+      'no-restricted-syntax': [
+        'error',
+        { selector: 'ImportExpression', message: 'Use static ESM imports in validation source.' },
+        { selector: 'TSImportEqualsDeclaration', message: 'Use ESM import declarations in validation source.' },
+        { selector: 'TSImportType', message: 'Use a static import type declaration in validation source.' },
       ],
       '@typescript-eslint/triple-slash-reference': [
         'error',

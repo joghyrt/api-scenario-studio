@@ -20,7 +20,7 @@ These are static engineering checks. Path checking is lexical and does not resol
 
 ## Proposed stack
 
-React + Vite browser UI, Fastify control server, Node HTTP mock listener or a separately isolated Fastify instance with raw path semantics verified. Prefer Node built-ins for filesystem, crypto, HTTP and CLI parsing. Zod or equivalent for domain input validation, Ajv with the proper JSON Schema dialect for contracts and a maintained safe YAML parser for import. Playwright is planned for browser tests. Tailwind is optional. Use semantic CSS variables and components as the foundation. Select compatible versions through testing and license review. No required database, Docker, cloud service, native addon, browser download at runtime or CDN. Use JSON and a filesystem adapter in core.
+React + Vite browser UI, Fastify control server, Node HTTP mock listener or a separately isolated Fastify instance with raw path semantics verified. Prefer Node built-ins for filesystem, crypto, HTTP and CLI parsing. Workspace structural validation uses Ajv 8.20.0 after JSON safety checks. Explicit TypeScript semantic checks run after structural validation. Contract imports require a separately reviewed validator for each supported dialect and a maintained safe YAML parser. Playwright is planned for browser tests. Tailwind is optional. Use semantic CSS variables and components as the foundation. Select compatible versions through testing and license review. No required database, Docker, cloud service, native addon, browser download at runtime or CDN. Use JSON and a filesystem adapter in core.
 
 ## Testing foundation
 
@@ -32,7 +32,7 @@ As the packages arrive, keep pure behavior tests with each package and add integ
 
 ## Workspace monorepo
 
-The only implemented workspace package is `@api-scenario-studio/model`. Its compiled entry point exports recursive JSON types, the schema version and predicate, and the static Workspace v1 contracts for the manifest, service, matching, response, state effects and scenario definitions. It is platform-independent and has no external runtime dependencies. M1.02 will validate untrusted data against these contracts. Storage will enforce filesystem and cross-file invariants. Engine, runtime, runner and contract integration will consume definitions through the package exports. Execution state, listeners and scenario variables belong to their owning layers. [Workspace v1 contracts](04-workspace-format.md#fields-and-semantics)
+`@api-scenario-studio/model` exports recursive JSON types, the schema version and predicate, and the Workspace v1 domain contracts. It is platform-independent and has no external runtime dependencies. `@api-scenario-studio/validation` checks untrusted inert JSON and validates the structure and semantics of versioned single documents. Storage will enforce filesystem and cross-file invariants. Engine, runtime, runner and contract integration will consume definitions through the package exports. Execution state, listeners and scenario variables belong to their owning layers. [Workspace v1 contracts](04-workspace-format.md#fields-and-semantics)
 
 The [checkout reference workspace](../examples/checkout/README.md) is a portable directory of synthetic definitions outside the npm workspace packages. Integration tests check its references and consistency and copy it to a renamed temporary directory. Product packages will use it in their respective milestone tests.
 
@@ -44,7 +44,8 @@ apps/
   server/              loopback control API, static production UI, lifecycle
   cli/                 command entry points and report output
 packages/
-  model/               domain types, validators, schema migration
+  model/               platform-independent domain types
+  validation/          Workspace JSON safety, structure and single-document semantics
   engine/              normalized request, matchers, state, response planning
   runtime/             HTTP listener, lifecycle, scoped execution, journal
   runner/              scenario execution and assertions
@@ -53,7 +54,6 @@ packages/
   reporting/           run manifests, JSON/JUnit and static report generation
   ui/                  accessible components and tokens
 examples/checkout/     synthetic reference workspace
-schemas/               published versioned JSON Schemas
 ```
 
 Keep packages small in the initial implementation; merge modules until boundaries justify splitting. Do not create empty packages. `model` has no runtime or browser dependency. `engine` depends only on domain types, injected clock/random and pure helpers. `runtime` adapts HTTP and stores state. `runner` interacts with runtime through a typed transport interface. `storage` is the only layer with filesystem mutation authority. Server and CLI are composition roots; UI calls control API. Reporting reads normalized results, never mutates runtime. Contracts adapter translates validated spec into domain model and reports loss.
@@ -70,8 +70,14 @@ flowchart LR
   Runtime --> Engine[Pure match and response planner]
   Runtime --> State[Scoped state and journal]
   App --> Contracts[Contract adapters]
+  Storage --> Validation[Workspace validation]
+  Contracts --> Validation
   Runner --> Reports[Reports]
 ```
+
+## M1.02 validation boundary
+
+Storage and future contract adapters will consume `@api-scenario-studio/validation` through its public exports. Validation depends on the platform-independent model and Ajv 8.20.0. It inspects bounded JSON, makes one owned copy, classifies versions, applies packaged Draft 2020-12 schemas and runs local semantic checks. Storage owns parsing, filesystem confinement, cross-file identity and stable revision snapshots. The local Node service is the validation boundary for future CLI and Studio consumers. [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture) · [Validation contract](17-validation.md)
 
 ## Process and data flow
 

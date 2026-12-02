@@ -16,7 +16,7 @@ Bind UI/control and mock ports to loopback by default. Validate Host against exa
 
 ## Untrusted data
 
-The static Workspace v1 types describe inputs for future validators. The validation matrix assigns field and key checks, filesystem confinement and runtime enforcement to the layers that handle those inputs. [Workspace runtime validation requirements](04-workspace-format.md#runtime-validation-requirements)
+Workspace v1 validators check an inert JSON tree, versioned structure and single-document semantics in memory. The validation matrix assigns filesystem confinement and runtime enforcement to the layers that handle those inputs. [Workspace runtime validation requirements](04-workspace-format.md#runtime-validation-requirements)
 
 All workspace/import paths must resolve under selected root after realpath checks; reject traversal, symlink escape, unexpected absolute paths, invalid separators. Treat archives and specs as data. V1 import local JSON/YAML files only, no automatic remote fetch. If archive import added, reject zip slip, symlinks, archive bombs, excessive count/size and nested archives. Parse safe YAML without custom constructors; cap aliases and recursion. No eval, shell execution, arbitrary script, remote template includes or runtime plugin execution. Disallow prototype-polluting keys in all JSON paths and variable contexts. Escape text in UI and reports, use restrictive CSP, do not render untrusted HTML. Sanitize report filenames and JUnit XML values.
 
@@ -40,6 +40,10 @@ Examples and shared fixtures contain only fabricated identifiers and payloads, n
 | Listener | max 20 active services; connection/time limits |
 
 Measure and tune these limits before release. Fail closed on validation errors. Add cancellation for pending timers, graceful socket shutdown with hard timeout. Test memory growth and repeated start/stop. Make logs and failures distinguish simulated errors from app errors.
+
+## Validation controls
+
+M1.02b inspects own data descriptors and builds a defensive copy before fail-fast shape checks. It rejects reserved own keys at every JSON depth and returns bounded diagnostics that redact untrusted property names. Programmatic callers supply inert records and arrays, since Proxy reflection can execute code. Only trusted application-owned schemas compile. The semantic stage checks decoded lookup positions, namespace authorization and static HTTP requirements, and stops after discovering a 33rd issue. M1.03 enforces raw byte, depth and duplicate-key checks and file confinement. M2/M3 must validate rendered targets, headers, body size and applicable response body rules before use. [Input and resource controls](17-validation.md#input-domain-and-ownership) · [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture)
 
 ## Supply chain and disclosure
 

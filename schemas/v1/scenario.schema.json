@@ -1,0 +1,498 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:api-scenario-studio:schemas:workspace:v1:scenario",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "steps"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "continueOnFailure": {
+      "type": "boolean"
+    },
+    "extensions": {
+      "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonObject"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "step": {
+      "type": "object",
+      "required": [
+        "id",
+        "request",
+        "assertions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/request"
+        },
+        "assertions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assertion"
+          }
+        },
+        "captures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/capture"
+          }
+        },
+        "extensions": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonObject"
+        }
+      },
+      "additionalProperties": false
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "serviceId",
+        "method",
+        "timeoutMs"
+      ],
+      "properties": {
+        "serviceId": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "targetTemplate": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/targetTemplate"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30000
+        },
+        "headers": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/headers"
+        },
+        "headerTemplates": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/headerTemplates"
+        },
+        "body": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonValue"
+        },
+        "bodyTemplate": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/templateNode"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/targetMode"
+        },
+        {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/bodyMode"
+        }
+      ]
+    },
+    "targetMode": {
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "path": {}
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "targetTemplate"
+          ],
+          "properties": {
+            "targetTemplate": {}
+          }
+        }
+      ],
+      "not": {
+        "type": "object",
+        "required": [
+          "path",
+          "targetTemplate"
+        ],
+        "properties": {
+          "path": {},
+          "targetTemplate": {}
+        }
+      }
+    },
+    "assertion": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "status",
+            "json",
+            "header"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "status"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "kind",
+              "equals"
+            ],
+            "properties": {
+              "kind": {
+                "const": "status"
+              },
+              "equals": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 599
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "json"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "exists"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "eq"
+                    }
+                  }
+                },
+                "then": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "pointer",
+                    "op",
+                    "value"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "json"
+                    },
+                    "pointer": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "const": "eq"
+                    },
+                    "value": {
+                      "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonValue"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "exists"
+                    }
+                  }
+                },
+                "then": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "pointer",
+                    "op"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "json"
+                    },
+                    "pointer": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "const": "exists"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "header"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "exists",
+                  "contains",
+                  "oneOf"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "eq"
+                    }
+                  }
+                },
+                "then": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "name",
+                    "op",
+                    "value"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "header"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "const": "eq"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "exists"
+                    }
+                  }
+                },
+                "then": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "name",
+                    "op"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "header"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "const": "exists"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "contains"
+                    }
+                  }
+                },
+                "then": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "name",
+                    "op",
+                    "value"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "header"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "const": "contains"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "oneOf"
+                    }
+                  }
+                },
+                "then": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "name",
+                    "op",
+                    "value"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "header"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "const": "oneOf"
+                    },
+                    "value": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "capture": {
+      "type": "object",
+      "required": [
+        "name",
+        "pointer"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "pointer": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

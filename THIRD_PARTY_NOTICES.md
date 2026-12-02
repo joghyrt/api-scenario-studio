@@ -16,7 +16,7 @@ The lockfile resolves TypeScript to the [npm distribution](https://registry.npmj
 
 ### Development dependency graph
 
-The root lockfile resolves 98 external distributions, including five direct and 93 transitive development distributions. The Windows installation contains all 98. License declarations are MIT (71), Apache-2.0 (13), BSD-2-Clause (6), ISC (5), BSD-3-Clause (1) and BlueOak-1.0.0 (2). The model has zero external runtime dependencies.
+The development roots still reach 98 external distributions, including five direct and 93 transitive development distributions. License declarations for those 98 are MIT (71), Apache-2.0 (13), BSD-2-Clause (6), ISC (5), BSD-3-Clause (1) and BlueOak-1.0.0 (2). The full installed graph contains 102 distinct external distributions. Five are reachable from the validation runtime, including one shared with development.
 
 ESLint 10.16.0 requires `ajv@^6.14.0` and resolves Ajv 6.15.0. The installed MIT text is at `node_modules/ajv/LICENSE`. The two exact maintainer-approved BlueOak-1.0.0 exceptions are `minimatch@11.0.10` and `@isaacs/nonrecursive-glob-match@1.1.0`. ESLint, `@eslint/config-array` and `@typescript-eslint/typescript-estree` use minimatch, which depends on the glob matcher. Both official archives contain matching `LICENSE.md` texts and match the lockfile SHA-512 digests. Preserve the license text or link as required for redistribution. [Ajv upstream](https://github.com/ajv-validator/ajv) · [Blue Oak Model License 1.0.0](https://blueoakcouncil.org/license/1.0.0)
 
@@ -42,15 +42,75 @@ M0.07a proposed retaining ESLint, EditorConfig and Git text conventions through 
 
 The Foundation workflow references three official MIT-licensed GitHub Actions by commit. These are CI tooling outside the npm dependency graph and development SBOM. The reviewed versions and hashes are recorded in the CI decision. [ADR-015](docs/16-decisions.md#adr-015--foundation-ci-and-supply-chain-verification)
 
+## Application runtime
+
+| Distribution | Version | License | Installed notice |
+|---|---|---|---|
+| [Ajv](https://github.com/ajv-validator/ajv/releases/tag/v8.20.0) | 8.20.0 | MIT | `packages/validation/node_modules/ajv/LICENSE`. Copyright 2015–2021 Evgeny Poberezkin. See embedded notices below. |
+| [fast-deep-equal](https://registry.npmjs.org/fast-deep-equal/3.1.3) | 3.1.3 | MIT | `node_modules/fast-deep-equal/LICENSE`. Copyright 2017 Evgeny Poberezkin. |
+| [fast-uri](https://registry.npmjs.org/fast-uri/3.1.9) | 3.1.9 | BSD-3-Clause | `node_modules/fast-uri/LICENSE`. Copyright 2011–2021 Gary Court and 2021–present The Fastify team. |
+| [json-schema-traverse](https://registry.npmjs.org/json-schema-traverse/1.0.0) | 1.0.0 | MIT | `packages/validation/node_modules/json-schema-traverse/LICENSE`. Copyright 2017 Evgeny Poberezkin. |
+| [require-from-string](https://registry.npmjs.org/require-from-string/2.0.2) | 2.0.2 | MIT | `node_modules/require-from-string/license`. Copyright Vsevolod Strukchinsky. |
+
+Validation directly requires Ajv 8.20.0. The four other distributions are its declared npm dependencies. `fast-deep-equal` is shared with the development graph. `require-from-string` is part of the installed runtime dependency closure and is reached by Ajv's standalone helper, outside the selected 2020 validator entry point. The model has no external runtime dependencies. Retain the component license and copyright notices in source and packaged distributions as required. The exact tarballs matched the registry SHA-512 digests and the root lockfile. [Registry metadata](https://registry.npmjs.org/ajv/8.20.0) · [Verification record](docs/17-validation.md#exact-dependency-review)
+
+The full fast-uri archive includes a private ISC-declared benchmark manifest, benchmark sources and tests beyond its runtime code. Benchmark dependencies are uninstalled and outside the application graph. `test/uri-js.test.js` retains Gary Court's original 2011 BSD-2-Clause-style notice in the source header. Retain that header and reproduce its notice, conditions and disclaimer in accompanying distribution materials if redistributing the test in binary form. Preserve the benchmark manifest and applicable notices if redistributing the full archive. [fast-uri origin and license](https://github.com/fastify/fast-uri/tree/0def70338a0fa2f12a10c83ae8eafc2139ae9a07)
+
+### Ajv 8.20.0 embedded JSON Schema meta-schemas
+
+The archive contains 17 upstream meta-schema JSON files, with parallel copies under `dist/refs/` and `lib/refs/`. Compare parsed JSON against the indicated historical snapshots. The values match for every file. Whitespace and property order can differ.
+
+| Relative paths under each refs directory | Matching JSON Schema specification revision |
+|---|---|
+| `json-schema-draft-06.json` | [Draft 06 post-tag examples correction, aa20f0b](https://github.com/json-schema-org/json-schema-spec/blob/aa20f0b772e30a73244f7b20341074d01b054d33/schema.json) |
+| `json-schema-draft-07.json` | [Draft 07 release, 1afc34b](https://github.com/json-schema-org/json-schema-spec/blob/1afc34b65ead445ff363cfc870a28de0ca56e20f/schema.json) |
+| `json-schema-2019-09/schema.json` and `meta/{content,format,meta-data,validation}.json` under that dialect | [Draft 2019-09 core tag, 38e1606](https://github.com/json-schema-org/json-schema-spec/tree/38e1606d71ee848c6cf0490c3457681220c01663) |
+| `json-schema-2019-09/meta/applicator.json` | [Applicator revision, e28aeec](https://github.com/json-schema-org/json-schema-spec/blob/e28aeec3946eb436a2d095517f25d39e1a0e78e5/meta/applicator.json) |
+| `json-schema-2019-09/meta/core.json` | [Core revision, 8a6c590](https://github.com/json-schema-org/json-schema-spec/blob/8a6c59017791b90253873dedce9d878087f4f49a/meta/core.json) |
+| `json-schema-2020-12/schema.json` and `meta/{applicator,content,core,format-annotation,meta-data,unevaluated,validation}.json` under that dialect | [Draft 2020-12 core tag, 0e08f03](https://github.com/json-schema-org/json-schema-spec/tree/0e08f03573753bebe2841023dd6fcc822490ea07) |
+
+The historical README in each matching snapshot declares that repository source material is under AFL or BSD. The upstream July 2022 clarification specifies BSD-3-Clause or AFL-3.0 for historical contributions and documents the OpenJS Foundation counsel recommendation. We select BSD-3-Clause for these files. Today's served schemas differ in vocabulary declarations and Draft 06/07 details. The matching historical copies establish provenance. Keep this BSD notice with redistributed source or reproduce it in binary distribution materials. It does not permit endorsement. Ajv's `data.json`, `json-schema-secure.json`, compiled dialect loaders and JTD implementation are covered by Ajv's retained MIT notice. These embedded artifacts do not have their own npm SBOM component. [Upstream clarification](https://github.com/json-schema-org/json-schema-spec/commit/51326f80900357fe3069beb4f5f575db24c1b9a7) · [OpenJS attribution discussion](https://github.com/json-schema-org/json-schema-spec/issues/1160#issuecomment-1123583441) · [Published Ajv source refs](https://github.com/ajv-validator/ajv/tree/0fba0b8e649909613cfce0999b149cd08f4a4987/lib/refs)
+
+```text
+Copyright (c) 2022 JSON Schema Specification Authors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Planned assets and dependencies
 
-The existing design prototype uses system fallback fonts. The project currently bundles no third-party runtime libraries or font files. Update the inventory with final versions, copyright texts, license files and upstream URLs before distributing software.
+The existing design prototype uses system fallback fonts. Update the inventory with final versions, copyright texts, license files and upstream URLs before distributing software.
 
 | Asset/dependency | Proposed version | License status | Required action |
 |---|---|---|---|
 | Medeo Sans / Mono | 1.1.0 | OFL-1.1 verified upstream | Obtain original WOFF2 and copy upstream OFL.txt and credits; retain separately from software license |
 | React / Vite / Fastify | TBD | Audit exact versions and transitives | Record SPDX, source, notices and distributions |
-| Ajv / Zod / YAML parser / test tools | TBD | Audit exact versions and transitives | Record SPDX, source, notices and distributions |
+| Contract validator / YAML parser / test tools | TBD | Audit exact versions and transitives | Record SPDX, source, notices and distributions |
 | Icons | Original or vetted Lucide | Audit chosen assets | Preserve required license text |
 
 Source: https://github.com/DNFDEVS/medeo-font/blob/main/OFL.txt. Do not ship fonts under Apache-2.0. No copied competitor code in this package.

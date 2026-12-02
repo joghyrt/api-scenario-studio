@@ -31,7 +31,9 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | Task | Deliverable |
 |---|---|
 | M1.01 Workspace v1 Format & Domain Model | Static manifest, service and scenario definitions, consumer type tests and field-level validation requirements. |
-| M1.02 Runtime Schema Validation | Validate untrusted structures, enforce resource bounds and reject unsafe keys and invalid field combinations. |
+| M1.02a Validation Architecture & Dependency Review | Propose the format contract, validator boundary, dependency adoption and tests. Stop for maintainer review. |
+| M1.02b JSON Safety & Structural Validation | After approval, implement the validation package, schemas, own-data checks, version classification, structural checks and CI integration. |
+| M1.02c Semantic Validation & Acceptance | Complete local single-document semantic validation and verify all maintained JSON definitions. Publication, independent review and required hosted checks follow separately. |
 | M1.03 Workspace Loading & Diagnostics | Bounded loading, cross-file checks and actionable diagnostics at the confined filesystem boundary. |
 | M1.04 Canonical Serialization & Revision Hash | Canonical output and unambiguous digest inputs for definitions and referenced assets. |
 | M1.05 Workspace Save & Atomic Writes | Validated writes, atomic replacement and failure cleanup. |
@@ -40,6 +42,8 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | M1.08 Workspace Storage Integration & Acceptance | Portable checkout load and save, canonical round-trip, stale-edit rejection, cleanup and supported-platform integration. |
 
 Implement security controls in the first increment that handles the relevant input or operation. Apply unsafe-key and data bounds during validation, and implement path and symlink confinement with initial filesystem access. M1.07 extends verification of those controls. [Validation matrix](04-workspace-format.md#runtime-validation-requirements)
+
+Use `feat/m1-02-runtime-validation` for M1.02a–c. Prepare one PR after M1.02c with maintainer authorization. M1.02b preserves all five required CI names, extends minimum-runtime coverage to both compiled packages and checks both application and development paths in the full SBOM. [Validation verification and delivery plan](17-validation.md#m102b-and-m102c-implementation-sequence)
 
 ## M4 formatter prerequisite
 
@@ -56,14 +60,14 @@ Prettier 3.10.1 and ESLint Stylistic 6.0.1 remain outside the M0 installation. F
 
 | Category | Current coverage | Planned product coverage |
 |---|---|---|
-| Foundation and quality | Runtime and toolchain guards, ESLint diagnostics and model boundaries | Configuration and build-tool checks for new packages |
-| Unit | Public model schema-version constant and predicate | Matchers, validation, state transitions, deterministic values, transformations and report formatting |
-| Integration | Local workspace resolution, ESM consumer processes, isolated temporary files, checkout reference integrity and relocation, and real IPv4 loopback requests to a test listener | Storage recovery, runtime lifecycle, sequences, context isolation, timeouts, cancellation and control-plane access |
-| Compile-time | Valid and rejected model inputs against generated public declarations | Public TypeScript APIs of new workspaces |
+| Foundation and quality | Runtime and toolchain guards, ESLint diagnostics and both workspace package boundaries | Configuration and build-tool checks for later packages |
+| Unit | Public model version API, validation JSON safety, version classification, structure and diagnostic bounds | Semantic validation, matchers, state transitions, deterministic values, transformations and report formatting |
+| Integration | Local workspace resolution, isolated ESM consumer, schema identity and byte parity, checkout integrity and complete single-document validation, real IPv4 loopback with a test listener | Storage recovery, runtime lifecycle, sequences, context isolation, timeouts, cancellation and control-plane access |
+| Compile-time | Accepted and rejected model and validation inputs against generated public declarations | Public TypeScript APIs of later workspaces |
 | Contract | Planned | Control API, CLI machine output, workspace compatibility and OpenAPI import |
 | End-to-end | Planned | Playwright through the real Studio with the synthetic checkout journey, including keyboard, themes and local operation |
 
-Use `node:test` and `node:assert/strict`. Name cases for the behavior, condition and expected outcome. Keep guard tests in `scripts/**/check-runtime*.test.mjs` or `scripts/**/check-toolchain*.test.mjs` and quality policy tests in `scripts/**/check-quality*.test.mjs`. Model unit tests use `packages/model/tests/**/*.test.mjs`, integration tests use `tests/integration/**/*.test.mjs` and model type cases use `packages/model/tests/*.types.ts`. Register each runtime test file explicitly in its root npm script. Register new model unit files in the coverage command too. The quality suite checks those lists against the files on disk. Update registration when moving files or adding a package or category.
+Use `node:test` and `node:assert/strict`. Name cases for observable behavior. Keep guard tests in `scripts/**/check-runtime*.test.mjs` or `scripts/**/check-toolchain*.test.mjs` and quality tests in `scripts/**/check-quality*.test.mjs`. Workspace unit tests use `packages/{model,validation}/tests/**/*.test.mjs`, integration tests use `tests/integration/**/*.test.mjs`, and type cases use `*.types.ts` in each workspace's test directory. Register each runtime test file explicitly in its root script and register package unit files in the coverage command. The quality suite checks those lists against the files on disk.
 
 Keep tests independent. Use deterministic synthetic inputs, unique owned temporary paths, IPv4 loopback with OS-assigned ports, shell-free bounded subprocesses and explicit async deadlines. Register teardown upon acquisition and make cleanup failures visible. Keep concurrently running suites away from shared mutable fixtures and build output.
 
@@ -75,7 +79,7 @@ Verify the exact toolchain versions, then run `npm run check:runtime`, `npm run 
 
 `npm run verify` runs the runtime guard, toolchain guard, ESLint, TypeScript typecheck and `npm test` in order. `npm test` forces one production build, then runs `test:foundation`, `test:quality`, `test:unit`, `test:integration` and `test:types`. Each stage begins after the previous stage succeeds. Run `npm run build -- --force` before standalone unit, integration or type checks. `test:model` builds and runs model unit and type checks.
 
-`npm run test:coverage` uses experimental Node.js 22 coverage for JavaScript loaded by model unit tests. It reports lines, branches and functions with source-map remapping disabled. Declaration files, maps, test files, development tooling and dependencies lie outside this scope. The report covers loaded code. It has no repository-wide threshold. [Node.js coverage documentation](https://nodejs.org/download/release/latest-jod/docs/api/test.html#collecting-code-coverage)
+`npm run test:coverage` uses experimental Node.js 22 coverage for loaded compiled model and validation JavaScript in the unit suites. It reports lines, branches and functions with source-map remapping disabled. Declaration files, maps, schema assets, tests, development tooling and dependencies lie outside this scope. It has no repository-wide threshold. [Node.js coverage documentation](https://nodejs.org/download/release/latest-jod/docs/api/test.html#collecting-code-coverage)
 
 Registry audit is separate. Dedicated formatting checks are scheduled for the beginning of M4. Browser tests with locally provisioned Chromium and application development and startup commands are planned. [Current commands](../README.md#verification)
 
@@ -83,11 +87,11 @@ Registry audit is separate. Dedicated formatting checks are scheduled for the be
 
 The workflow runs on pushes to `main`, pull requests targeting `main` and manual dispatch. The primary matrix uses `ubuntu-24.04` (x64), `windows-2025` (x64) and `macos-15` (arm64). All jobs have a 15-minute timeout. A run in progress keeps its slot within its event, ref and SHA group. Distinct revisions can complete independently. [Workflow](../.github/workflows/ci.yml) · [GitHub runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 10.9.9. Both guards run before the uncached root install. The matrix runs `npm run verify` and checks tracked files with `git diff --exit-code HEAD --`. The minimum-runtime job installs and builds with the exact development toolchain, switches to 22.21.0, runs `node scripts/check-runtime.mjs`, and invokes the model unit and ESM consumer suites directly with `node --test`. This covers the compiled model and its package exports. Future packages need their own runtime evidence. [Node.js distribution index](https://nodejs.org/dist/index.json)
+Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 10.9.9. Both guards run before the uncached root install. The matrix runs `npm run verify` and checks tracked files with `git diff --exit-code HEAD --`. The job named `Model on Node.js 22.21.0` builds both packages with the development toolchain, switches to 22.21.0 and invokes the package unit suites, including semantics, and ESM/schema consumer suites directly with `node --test`. [Node.js distribution index](https://nodejs.org/dist/index.json)
 
 The Ubuntu supply-chain job runs `npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org`. Advisory findings appear in the vulnerability report. A registry or transport failure produces an npm error diagnostic. Either preserves the command's non-zero status and fails the job. The audit performs no remediation and reports only registry-known advisories at execution time. The ordinary `verify` pipeline has no registry audit. [npm audit documentation](https://docs.npmjs.com/cli/v10/commands/npm-audit/)
 
-After a successful install, the supply-chain job also generates the installed CycloneDX development SBOM, checks its JSON header and root identity, and retains only that file for seven days. The local review compares components to the installed lockfile graph. npm's development property identifies dev dependencies. The inventory can omit uninstalled optional or platform-specific packages and embedded code outside npm's installed package tree. Actions, runner tools and software shipped in future artifacts require separate review. [npm SBOM documentation](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
+After a successful install, the supply-chain job generates the full CycloneDX SBOM, checks its root, checks external lockfile components and both Ajv paths, and retains the file for seven days. The full graph covers shared runtime/development packages. The local review also checks a runtime-only install and audits runtime separately. Embedded meta-schemas, actions, runner tools and software shipped in future artifacts require separate inventory or notices. Hosted results for M1.02b are pending publication. [npm SBOM documentation](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
 
 Dependabot is a follow-up maintenance option. Consider periodic npm and Actions update pull requests after publication review and the first hosted baseline. Each update requires exact-version, compatibility, license and security review. Automatic merging is outside the proposed policy.
 

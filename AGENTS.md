@@ -40,6 +40,8 @@ Use strict TypeScript, ESM and npm workspaces. Maintain a single root `package-l
 - Keep persisted definitions declarative and independent of runtime state and platform APIs. Consumers import contracts through public package exports.
 - Type-checking applies to typed code. Treat untrusted inputs as `unknown` until validated and document runtime-only invariants in the [Workspace v1 specification](docs/04-workspace-format.md#runtime-validation-requirements).
 - Add meaningful public consumer type tests for new contracts, covering valid usage and invalid relationships the compiler can reject.
+- Keep the four canonical Workspace v1 schemas under `schemas/v1`. Build the validation package with the root build command so its public schema artifacts match the canonical bytes. Keep additions synchronized with model contracts and public consumer tests.
+- Validation may import the public model API, its own modules and the reviewed Ajv 2020 entry point. Register only the four project-owned schema files through static imports. Run JSON safety and ownership, version classification, structural checks and single-document semantics in that order. Keep parsing, filesystem access, cross-file checks and runtime evaluation in their owning layers. [Validation boundary](docs/17-validation.md#package-and-validation-pipeline)
 
 ## Code quality and dependency review
 

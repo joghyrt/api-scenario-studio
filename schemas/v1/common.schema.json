@@ -1,0 +1,755 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:api-scenario-studio:schemas:workspace:v1:common",
+  "$ref": "#/$defs/jsonValue",
+  "$defs": {
+    "jsonValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "$ref": "#/$defs/jsonObject"
+        }
+      ]
+    },
+    "jsonObject": {
+      "type": "object",
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "__proto__",
+            "constructor",
+            "prototype"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/jsonValue"
+      }
+    },
+    "headers": {
+      "type": "object",
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "__proto__",
+            "constructor",
+            "prototype"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "if": { "type": "array" },
+        "then": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "else": { "type": "string" }
+      }
+    },
+    "bodyMode": {
+      "type": "object",
+      "not": {
+        "type": "object",
+        "required": [
+          "body",
+          "bodyTemplate"
+        ],
+        "properties": {
+          "body": {},
+          "bodyTemplate": {}
+        }
+      }
+    },
+    "templateLookup": {
+      "type": "object",
+      "required": [
+        "kind",
+        "source",
+        "pointer"
+      ],
+      "properties": {
+        "kind": {
+          "const": "lookup"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "request.path",
+            "request.query",
+            "state",
+            "fixture",
+            "run"
+          ]
+        },
+        "pointer": {
+          "type": "string"
+        },
+        "default": {
+          "$ref": "#/$defs/jsonValue"
+        }
+      },
+      "additionalProperties": false
+    },
+    "stringLookup": {
+      "type": "object",
+      "required": [
+        "kind",
+        "source",
+        "pointer"
+      ],
+      "properties": {
+        "kind": {
+          "const": "lookup"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "request.path",
+            "request.query",
+            "state",
+            "fixture",
+            "run"
+          ]
+        },
+        "pointer": {
+          "type": "string"
+        },
+        "default": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "stringTemplate": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "if": {
+          "type": "object"
+        },
+        "then": {
+          "$ref": "#/$defs/stringLookup"
+        },
+        "else": {
+          "type": "string"
+        }
+      }
+    },
+    "templateNode": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "literal",
+            "lookup",
+            "string",
+            "array",
+            "object"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "literal"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "kind",
+              "value"
+            ],
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "value": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "lookup"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/templateLookup"
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "string"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "kind",
+              "parts"
+            ],
+            "properties": {
+              "kind": {
+                "const": "string"
+              },
+              "parts": {
+                "$ref": "#/$defs/stringTemplate"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "kind",
+              "items"
+            ],
+            "properties": {
+              "kind": {
+                "const": "array"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/templateNode"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "object"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "kind",
+              "fields"
+            ],
+            "properties": {
+              "kind": {
+                "const": "object"
+              },
+              "fields": {
+                "type": "object",
+                "propertyNames": {
+                  "not": {
+                    "enum": [
+                      "__proto__",
+                      "constructor",
+                      "prototype"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/templateNode"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "headerTemplates": {
+      "type": "object",
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "__proto__",
+            "constructor",
+            "prototype"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "single",
+              "repeat"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "single"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "required": [
+                "kind",
+                "parts"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "single"
+                },
+                "parts": {
+                  "$ref": "#/$defs/stringTemplate"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "repeat"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "required": [
+                "kind",
+                "values"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "repeat"
+                },
+                "values": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/stringTemplate"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        ]
+      }
+    },
+    "targetTemplate": {
+      "type": "object",
+      "required": [
+        "segments"
+      ],
+      "properties": {
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stringTemplate"
+          }
+        },
+        "trailingSlash": {
+          "type": "boolean"
+        },
+        "query": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/$defs/stringTemplate"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "namedPredicate": {
+      "type": "object",
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "eq",
+            "exists",
+            "contains",
+            "oneOf"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "eq"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "name",
+              "op",
+              "value"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "op": {
+                "const": "eq"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "exists"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "name",
+              "op"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "op": {
+                "const": "exists"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "contains"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "name",
+              "op",
+              "value"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "op": {
+                "const": "contains"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "oneOf"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "name",
+              "op",
+              "value"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "op": {
+                "const": "oneOf"
+              },
+              "value": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "pointerPredicate": {
+      "type": "object",
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "eq",
+            "exists",
+            "contains",
+            "oneOf"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "eq"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "pointer",
+              "op",
+              "value"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string"
+              },
+              "op": {
+                "const": "eq"
+              },
+              "value": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "exists"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "pointer",
+              "op"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string"
+              },
+              "op": {
+                "const": "exists"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "contains"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "pointer",
+              "op",
+              "value"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string"
+              },
+              "op": {
+                "const": "contains"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "oneOf"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "pointer",
+              "op",
+              "value"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string"
+              },
+              "op": {
+                "const": "oneOf"
+              },
+              "value": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  }
+}

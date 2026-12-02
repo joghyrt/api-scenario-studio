@@ -1,14 +1,14 @@
-import type { JsonValue } from './json.js';
+import type { BodyFields, HeaderTemplates } from './template.js';
 
 export type HeaderValue = string | readonly string[];
 export type HeaderMap = Readonly<Record<string, HeaderValue>>;
 
-export interface ResponseDefinition {
+export type ResponseDefinition = BodyFields & {
   readonly status: number;
   readonly headers?: HeaderMap;
-  readonly body?: JsonValue;
+  readonly headerTemplates?: HeaderTemplates;
   readonly delayMs?: number;
-}
+};
 
 export type SequencePolicy = 'repeatLast' | 'cycle' | 'exhaust';
 
