@@ -142,4 +142,13 @@ The 3,695-byte frame contains a 43-byte header, 153 bytes of paths and record fi
 
 The individual expansion test hashes a definition that emits 5,510,440 canonical bytes and exceeds the public serializer's limit. The aggregate expansion test starts with 26,347,050 source bytes and a fixed revision of `ce43a52d4eb65f59b4f2b721f2b62e25aec1291d0ec878c966f4c86c7f56ff1a`. Its three canonical definitions occupy 273, 4,331,445 and 4,331,445 bytes. All three fit individually. The five unchanged fixture bodies bring the temporary canonical workspace to 34,877,563 bytes, so the existing 33,554,432-byte raw budget rejects that representation.
 
-Independent production source review and hosted verification await publication. [Local M1.04 acceptance](implementation-status.md#m104c-deterministic-workspace-round-trip-and-local-acceptance) · [M1.05 and M1.06 requirements](11-delivery.md#m105-and-m106-persistence-requirements)
+### Independently reproduced primary revision vectors
+
+| Workspace | Source or canonical sizes | Frame bytes | SHA-256 |
+|---|---|---:|---|
+| Empty | 98 canonical manifest bytes | 161 | `96f815a0de537d75245372d58d4b9e81d03286dab77994c2128cbf639627ba7b` |
+| Reference checkout | 3,337 canonical definition bytes and 162 original fixture bytes | 3,695 | `42e759adeb64b72a09c4c31be48379b877bedbc7033479924e75dfbf0ecc52ed` |
+| Individual expansion | 5,510,440 canonical definition bytes | 5,510,503 | `5595da39c3bbe7e097e5be73442a69458e492d460a8d6aed1975d2213ee2aaa2` |
+| Aggregate expansion | 26,347,050 original source bytes and 34,877,563 canonical workspace bytes | 34,877,782 | `ce43a52d4eb65f59b4f2b721f2b62e25aec1291d0ec878c966f4c86c7f56ff1a` |
+
+The independent reviewer reproduced all four vectors. The original hosted PR run passed the checkout round trip and both expansion regressions on Windows, Ubuntu, macOS and the minimum Node.js runtime. [Hosted test results and durations](implementation-status.md#m104-final-implementation-acceptance) · [M1.05 and M1.06 requirements](11-delivery.md#m105-and-m106-persistence-requirements)

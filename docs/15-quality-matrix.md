@@ -31,9 +31,11 @@ Independent source review accepted the read-only Workspace v1 loading scope. The
 
 The public Storage API loads the maintained checkout and a renamed copy. Its tests cover cross-file requirements, exact fixture keys, immutable snapshots, shared resource budgets and deterministically scheduled real filesystem changes. Q03–Q05, Q14 and later product-level filesystem acceptance retain their established requirements. [Filesystem test evidence](18-storage.md#cross-platform-filesystem-verification)
 
-## M1.04 local canonical output and workspace revision evidence
+## M1.04 canonical output and workspace revision evidence
 
-Storage's public serializer has independent text and byte vectors, 512 seeded examples, public declaration checks and resource boundary cases. Complete production loads before and after a test-only canonical round trip verify equivalent definitions, unchanged fixture bytes, identical revisions and byte-idempotent canonical output. The suite also verifies a definition that expands beyond the five MiB file limit and a workspace whose canonical files individually fit but exceed the combined raw budget. Q03–Q05 retain their product gates for storage and conflict handling. Q14 still requires real checkout execution. [Local M1.04 acceptance](implementation-status.md#m104c-deterministic-workspace-round-trip-and-local-acceptance)
+Storage's public serializer has independent text and byte vectors, 512 seeded examples, public declaration checks and resource boundary cases. Complete production loads before and after a test-only canonical round trip verify equivalent definitions, unchanged fixture bytes, identical revisions and byte-idempotent canonical output. The suite also verifies a definition that expands beyond the five MiB file limit and a workspace whose canonical files individually fit but exceed the combined raw budget. [Round-trip and expansion evidence](19-canonical-revision.md#round-trip-and-expansion-evidence)
+
+Independent review accepted the implementation within M1.04 scope. Both the implementation PR and the merged revision passed all five required hosted checks. The original PR run passed 264 runtime tests on Windows and 263 each on Ubuntu and macOS. The Node.js 22.21.0 job passed 167 of 168 registered tests. The only skip on each non-Windows test job was the Windows junction test. All three primary jobs compiled public consumer declarations for Model, Validation and Storage, including 106 expected negative cases. Q03–Q05 retain their product gates for storage and conflict handling. Q14 still requires real checkout execution. [Final implementation acceptance](implementation-status.md#m104-final-implementation-acceptance)
 
 ## Product acceptance criteria
 

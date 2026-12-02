@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M0 and M1.01–M1.03 are accepted. M1.04 has reached local implementation acceptance. Independent source review and hosted checks await publication. [M1.03 acceptance record](#m103-final-implementation-acceptance) · [M1.04 local acceptance](#m104c-deterministic-workspace-round-trip-and-local-acceptance)
+- **Current phase** M1 File model and storage. M0 and M1.01–M1.03 are accepted. M1.04 implementation is accepted after independent engineering review and successful hosted verification before and after merge. M1.05 and workspace writes remain unstarted. [M1.03 acceptance record](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -21,7 +21,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
-| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.03 accepted within their approved scopes. M1.04 is locally accepted. M1.05 remains unstarted. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) · [M1.04 local acceptance](#m104c-deterministic-workspace-round-trip-and-local-acceptance) |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.04 implementations accepted within their approved scopes. M1.05 remains unstarted. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
@@ -547,7 +547,7 @@ Local work starts from the final M1.03 closure revision on `feat/m1-04-canonical
 
 On Windows, the Node.js 22.23.5 and npm 10.9.9 baseline passed before implementation. Final local verification passed all 241 registered cases, including 16 additions, with zero failures, skips or cancellations. All 94 negative declaration cases passed, including nine additions. The compiled-package suite passed all 146 cases on the official Windows Node.js 22.21.0 binary. Coverage executed 138 cases and reported 98.45% lines, 95.14% branches and 98.92% functions. The emitter recorded 100% lines, 96% branches and 100% functions. The serializer wrapper recorded 100% on all three measures. The full and runtime-only online npm audits both reported zero known findings, and the 107-component CycloneDX 1.5 SBOM was reconciled with the unchanged lockfile.
 
-The M1.04b task submission accepts the M1.04a local checkpoint and canonical output profile. The focused internal serializer review confirmed the existing admission, ordering, escaping and byte accounting behavior. The historical M1.04a execution policy blocked cleanup of its external verification directory. Independent source review and hosted verification of M1.04 await publication. [ADR-019](16-decisions.md#adr-019--canonical-json-serialization-and-workspace-revision-identity) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)
+The M1.04b task submission accepts the M1.04a local checkpoint and canonical output profile. The focused internal serializer review confirmed the existing admission, ordering, escaping and byte accounting behavior. The historical M1.04a execution policy blocked cleanup of its external verification directory. Independent source review and hosted verification were pending at this checkpoint. [ADR-019](16-decisions.md#adr-019--canonical-json-serialization-and-workspace-revision-identity) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)
 
 ### M1.04b versioned workspace revisions
 
@@ -557,7 +557,7 @@ The maintained checkout and a relocated copy each produced five records over a 3
 
 Local Windows verification passed 260 runtime tests including 19 additions, with zero failures, cancellations or skips. There are 106 negative declaration cases including 12 additions and two new positive revision expressions. The verified official Windows x64 Node.js 22.21.0 executable passed all 164 compiled-package tests with zero skips. Coverage executed 156 cases and reported 98.53% lines, 95.36% branches and 98.97% functions overall, and 100% in all three measures for the revision module. Full and runtime-only online npm audits each reported zero known findings. The full CycloneDX 1.5 SBOM reconciled 107 components against the unchanged lockfile.
 
-The M1.04c task submission accepts the M1.04b local checkpoint. An external reviewer independently reconstructed the checkout digest from the five maintained JSON sources. Independent review of the complete production source and all five hosted checks await publication. [ADR-019](16-decisions.md#adr-019--canonical-json-serialization-and-workspace-revision-identity)
+The M1.04c task submission accepts the M1.04b local checkpoint. An external reviewer independently reconstructed the checkout digest from the five maintained JSON sources. Independent review of the complete production source and all five hosted checks were pending at this checkpoint. [ADR-019](16-decisions.md#adr-019--canonical-json-serialization-and-workspace-revision-identity)
 
 ### M1.04c deterministic workspace round-trip and local acceptance
 
@@ -569,7 +569,61 @@ Scripts-disabled clean installation and unified verification passed on Windows x
 
 The full and runtime-only online npm audits each reported zero known findings. The development SBOM reconciled 107 components against the unchanged lockfile. The reference checkout, four schemas, Model and Validation sources, attribution and pinned CI configuration remain intact.
 
-M1.04 is locally accepted. Final acceptance awaits independent source review, publication authorization and hosted CI. M1.05 and M1.06 requirements cover per-file and aggregate preflight, preservation of original fixture bytes and revision preconditions for future writes. Q03–Q05 and Q14 retain their product acceptance requirements. [Future save and writer coordination](11-delivery.md#m105-and-m106-persistence-requirements) · [Product acceptance](15-quality-matrix.md#product-acceptance-criteria)
+Local M1.04 acceptance at this checkpoint preceded independent production source review, publication and hosted CI. M1.05 and M1.06 requirements cover per-file and aggregate preflight, preservation of original fixture bytes and revision preconditions for future writes. Q03–Q05 and Q14 retain their product acceptance requirements. [Future save and writer coordination](11-delivery.md#m105-and-m106-persistence-requirements) · [Product acceptance](15-quality-matrix.md#product-acceptance-criteria)
+
+### M1.04 final implementation acceptance
+
+The independent engineering source review accepted the published implementation within M1.04 scope. It found zero blocking implementation defects and required zero production corrections. The reviewer inspected published source, representative permanent tests and all five actual hosted PR job logs. The review relied on GitHub Actions for execution of the complete TypeScript build and test matrix.
+
+The review covered the public serializer, owned JSON admission through Validation, the pure emitter, recursive UTF-16 key ordering, negative zero, exact Unicode code units and UTF-8 output measurement. It covered version 1 binary framing and checked frame lengths, two-pass measurement and incremental SHA-256, exact original fixture bytes from the same authorized load, private retention and cleanup, cross-file acceptance before hashing, and final sampled filesystem verification before immutable revision-bearing snapshot publication. It also checked the separation of candidate, compatibility, error and cancellation outcomes, public declaration contracts, architecture and import restrictions, both runtime test inventories, and the unchanged dependency graph. ADR-011 retains its accepted strict UTF-8 input and canonical output scopes. ADR-019 retains its accepted canonical profile and revision framing. [Decision register](16-decisions.md) · [Canonical profile, framing and vectors](19-canonical-revision.md)
+
+#### Publication and CI recovery
+
+The original reviewed commit `56392688fd1c3e79f89624f1022f378597d64c77` had tree `6ea5c618250ccb632a2d8dd4ed378a4cf47db6ef`. It was published during the GitHub Actions incident and its expected `pull_request` workflow was never created. After recovery, the sole change in PR head `bda6aa0e7f484c0ed1489c6d9bf177d2cb780768` was one trailing ASCII space in the `## Vision and differentiation` heading in `docs/01-product.md`. This changed the complete Git tree. Production source, tests, workflow and the dependency graph matched the reviewed commit, so its independent engineering review remained applicable. [GitHub incident](https://www.githubstatus.com/incidents/121bhnw0ptrb) · [CI recovery commit](https://github.com/joghyrt/api-scenario-studio/commit/bda6aa0e7f484c0ed1489c6d9bf177d2cb780768)
+
+The recovery commit triggered the actual `pull_request` run on synthetic merge checkout `c85e43488693a8a29b98734b935546b7a1965953`. All five required checks passed on attempt 1. The maintainer squash-merged PR #7 at 2026-12-02T20:59:25Z into `f589719872108511839e3b489580c235ecaa87f7` and the remote implementation branch was deleted. The PR head, hosted PR checkout and merged commit share tree `17517def18c2d00c0654db99967c79c4db7bb4a2`. The post-merge `push` run checked out that squash commit. On attempt 1, GitHub cancelled the macOS job before assigning a hosted runner and reported constrained macOS arm64 capacity. The four other checks succeeded. Attempt 2 reran only macOS on the same commit, and the five checks finished successfully across both attempts. Main retained protection with all five checks enforced for everyone. [Implementation PR #7](https://github.com/joghyrt/api-scenario-studio/pull/7) · [Hosted PR run 46968113249](https://github.com/joghyrt/api-scenario-studio/actions/runs/46968113249) · [Post-merge attempt 1](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/attempts/1) · [Post-merge attempt 2](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/attempts/2)
+
+#### Original hosted PR verification
+
+| Required check | Registered | Passed | Expected skips | PR job | Post-merge job |
+|---|---:|---:|---:|---|---|
+| Verify (windows-2025) | 264 | 264 | 0 | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46968113249/job/143774736639) | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/job/143779535468) |
+| Verify (ubuntu-24.04) | 264 | 263 | 1 | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46968113249/job/143774736727) | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/job/143779535601) |
+| Verify (macos-15) | 264 | 263 | 1 | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46968113249/job/143774736758) | [Cancelled on attempt 1](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/job/143779535432). [Passed on attempt 2](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/job/143791304699) |
+| Model on Node.js 22.21.0 | 168 | 167 | 1 | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46968113249/job/143774736281) | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/job/143779534998) |
+| Dependency audit and development SBOM | — | — | — | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46968113249/job/143774735864) | [Passed](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/job/143779535683) |
+
+Each primary job registered 38 foundation, 46 quality, 125 unit and 55 integration tests, for 264 unique runtime tests. The three non-Windows test jobs each skipped one junction test with the reason `Junctions are Windows-specific`. The Windows job passed that test. There were zero failures, cancellations or unexpected skips. The primary jobs passed the toolchain guards for Node.js 22.23.5 and npm 10.9.9, scripts-disabled installation, zero-warning lint, strict type checking, production build with TypeScript 6.0.3 and all three public consumer declaration checks with 106 expected negative cases. The separate minimum-runtime job exercised the built packages on Node.js 22.21.0.
+
+All four test jobs passed the complete checkout round trip, including byte-identical fixture preservation, and both canonical expansion regressions. The durations below measure the full integration tests. No performance-related test failed. [Independently reproduced golden vectors](19-canonical-revision.md#independently-reproduced-primary-revision-vectors)
+
+| Platform | Individual expansion, ms | Aggregate expansion, ms |
+|---|---:|---:|
+| Windows | 154.9538 | 1125.6231 |
+| Ubuntu | 120.659081 | 597.112772 |
+| macOS | 145.868708 | 1278.540583 |
+| Node.js 22.21.0 on Ubuntu | 138.676809 | 616.657766 |
+
+#### Dependency evidence
+
+M1.04 introduced no external dependencies. The unchanged lockfile contains 104 external distributions, of which 99 are development-only and five are runtime-reachable, plus three internal workspace packages. Both hosted online npm audits reported zero known findings, and both full CycloneDX 1.5 SBOMs contained 107 components. Registry audit measures known dependency advisories at execution time. Historical attribution retains all 17 embedded meta-schema notices and the fast-uri resolution and filtered-SBOM evidence. [Attribution](../THIRD_PARTY_NOTICES.md#application-runtime) · [Historical dependency evidence](17-validation.md#historical-runtime-resolution-evidence)
+
+| Hosted artifact | ID | ZIP bytes | SHA-256 | Expires (UTC) |
+|---|---:|---:|---|---|
+| [Implementation PR SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/46968113249/artifacts/15652307691) | 15652307691 | 21,664 | `ebfed5cc478306a7665d585fedc0637dc4f8c9addc340e0bb1d21c7bdedc5437` | 2026-12-09T20:52:28Z |
+| [Post-merge SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089/artifacts/15654469275) | 15654469275 | 21,664 | `619c397cade19a63e7684a8b29fcfefd42982f5595c01bcb5fd2da7e6eed7fff` | 2026-12-09T20:59:51Z |
+
+The independent reviewer verified the original PR artifact metadata and upload log. Publication verification separately downloaded the ZIP, matched its SHA-256 and reconciled all 104 external component entries against the lockfile. The post-merge artifact evidence consists of GitHub metadata and the successful audit, generation and upload log.
+
+#### Security scope and future persistence
+
+Portable filesystem checks sample sequentially and retain TOCTOU windows. Their guarantee covers observed discrepancies on supported local filesystems. It provides no atomic filesystem snapshot or guarantee against hostile concurrent local writers, undetectable aliases or unsupported mount forms. Canonical emission bounds constrain logical bytes, and exact process memory remains engine-dependent. The two canonical passes repeat enumeration, sorting and quoting. Cancellation is cooperative. Synchronous hashing can observe an abort only after the event loop delivers it. [Filesystem threat model](18-storage.md#filesystem-threat-model-and-supported-scope) · [Canonical bounds and ownership](19-canonical-revision.md#input-and-output-budgets)
+
+A version 1 revision identifies content under the approved format. Filesystem authorization is separate, and structural snapshot typing cannot establish trusted provenance. Exact original fixture bytes cannot be reconstructed from their parsed JSON. The public serializer retains the 5,242,880-byte output limit and the loader retains the 33,554,432-byte aggregate raw workspace limit. The earlier temporary-resource cleanup exceptions remain part of the historical record.
+
+M1.05 must specify and verify authorized writes, definition and cross-file validation, canonical per-file and aggregate proposed workspace preflight, exact fixture-byte retention and read-only compatibility for newer versions. Its future save contract must address atomic replacement, temporary-file confinement, durability, cleanup and partial failure. M1.06 must specify revision preconditions and formatting-only external edits. Multi-file transaction and recovery guarantees require separate approval. Workspace writes and M1.05 remain unstarted. Q03–Q05 and Q14 retain their product acceptance gates. [Persistence requirements](11-delivery.md#m105-and-m106-persistence-requirements) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)
+
+This documentation change removes the one trailing ASCII space used to recover CI, restoring `docs/01-product.md` to the exact accepted M1.03 Git blob.
 
 ## Open decisions and specification gaps
 

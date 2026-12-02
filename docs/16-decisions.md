@@ -204,11 +204,11 @@ The local M1.03a baseline passed with 181 runtime tests and 62 negative declarat
 | Fixture keys | Use exact manifest-relative paths. Check the first decoded pointer token against the namespace for lookups without an explicit default. Runtime owns deeper lookup, defaults and rendered types. |
 | Declaration graph | Install exact dev-only `@types/node@22.20.7` with `undici-types@6.21.0` after registry, archive, TypeScript, attribution and audit checks. |
 
-Atomic disk state, write preconditions and stronger namespace isolation require separate design. Sampled metadata provides best-effort evidence for ordinary changes. Independent review and hosted checks await publication. The existing parser retains its platform-independent scope. [Storage and platform contract](18-storage.md) · [Dependency notices](../THIRD_PARTY_NOTICES.md#storage-node-declarations)
+Atomic disk state, write preconditions and stronger namespace isolation require separate design. Sampled metadata provides best-effort evidence for ordinary changes. Independent review and hosted checks were pending at local acceptance. The published implementation later completed both. The existing parser retains its platform-independent scope. [Storage and platform contract](18-storage.md) · [Dependency notices](../THIRD_PARTY_NOTICES.md#storage-node-declarations)
 
 ## ADR-019 — Canonical JSON serialization and workspace revision identity
 
-**Status** Canonical output and revision framing accepted under M1.04b authorization. M1.04c records local implementation acceptance of the same decisions. Independent source review and hosted verification await publication.
+**Status** Canonical output and version 1 revision framing remain accepted under M1.04b authorization. The implementation completed independent engineering review and passed all required hosted checks before and after merge. [Final implementation acceptance](implementation-status.md#m104-final-implementation-acceptance)
 
 **Context**
 
@@ -228,7 +228,7 @@ Workspace v1 has an accepted strict UTF-8 input profile and a read-only accepted
 - Measure and then emit canonical definitions through the same bounded emitter. Require matching byte counts. Derived bounds are 56,842,882 bytes for one definition and 291,554,945 for all definitions. Fixture records contain exact raw bytes retained privately from the same authorized reads under the existing aggregate raw budget.
 - Compute privately after cross-file acceptance. Release temporary fixture references and run final filesystem verification before constructing the frozen snapshot with its required readonly `revision`. Observe cancellation before publication. Candidates, compatibility and failures carry no ordinary revision. Revision failures use sanitized internal diagnostics. The digest identifies content and grants no authorization. Existing filesystem sampling and TOCTOU limits apply.
 
-M1.04c verifies workspace round-trip, revision determinism and both expansion boundaries through public Storage operations. Future operations that consume a snapshot as trusted input require their own provenance contract. Workspace writes, locking, transactions, migrations and revision conflict handling retain their later milestones. [Canonical profile and frame specification](19-canonical-revision.md) · [Local M1.04 acceptance](implementation-status.md#m104c-deterministic-workspace-round-trip-and-local-acceptance)
+M1.04c verifies workspace round-trip, revision determinism and both expansion boundaries through public Storage operations. Future operations that consume a snapshot as trusted input require their own provenance contract. Workspace writes, locking, transactions, migrations and revision conflict handling retain their later milestones. [Canonical profile and frame specification](19-canonical-revision.md) · [M1.04 acceptance](implementation-status.md#m104-final-implementation-acceptance)
 
 ## Checkout reference workspace
 
