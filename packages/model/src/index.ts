@@ -15,4 +15,14 @@ export { isSupportedWorkspaceSchemaVersion, WORKSPACE_SCHEMA_VERSION } from './s
 export type { WorkspaceSchemaVersion } from './schema-version.js';
 export type { ListenerConfiguration, RuleDefinition, ServiceDefinition } from './service.js';
 export type { StateEffect } from './state.js';
+export type {
+  HeaderTemplate,
+  HeaderTemplates,
+  StringTemplate,
+  StringTemplatePart,
+  TargetTemplate,
+  TemplateLookup,
+  TemplateNode,
+  TemplateSource,
+} from './template.js';
 export type { WorkspaceDefaults, WorkspaceManifest } from './workspace.js';

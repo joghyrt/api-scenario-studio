@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. The M1.01 static contracts are accepted. Merge and post-merge verification remain pending. M1.02 is unstarted.
+- **Current phase** M1 File model and storage. M1.01 is merged and verified. M1.02a architecture evaluation, M1.02b local structural validation and M1.02c local semantic acceptance are complete. Independent review and hosted CI are pending. M1.03 has not started.
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -373,7 +373,7 @@ The reviewed PR head `c387dae19a6af3e75ac7c0d0462054b1efce5fea` and the CI check
 | Model on Node.js 22.21.0 | 142990761551 | PASS, 16 compiled model and public ESM tests |
 | Dependency audit and development SBOM | 142990760980 | PASS, zero known vulnerabilities and CycloneDX 1.5 artifact 15539381989 |
 
-This run establishes the reviewed source baseline. The acceptance documentation has its own check run on [PR #2](https://github.com/joghyrt/api-scenario-studio/pull/2/checks). Merge and post-merge verification remain pending.
+This run establishes the reviewed source baseline. Subsequent PR and post-merge runs are recorded below. [PR #2 checks](https://github.com/joghyrt/api-scenario-studio/pull/2/checks)
 
 ### Review observations for later implementation
 
@@ -381,7 +381,57 @@ This run establishes the reviewed source baseline. The acceptance documentation 
 - TypeScript structural assignment can carry extra runtime properties. Numeric types do not guarantee finite or integer values or valid port, status or timeout ranges. Enforce those constraints, nonempty response sequences and valid JSON Pointer syntax during runtime validation.
 - Typed checkout examples provide compile-time evidence. M1.02 must also exercise production validators directly against the maintained checkout JSON files. Validation and execution must distinguish omitted fields, explicit JSON null and missing lookup results.
 
-M1.02 remains unstarted. The independent review recommends evaluating [hybrid validation](16-decisions.md#proposed-m102-validation-direction) against the [validation matrix](04-workspace-format.md#runtime-validation-requirements). Confirm the schema dialect, diagnostic contract, version handling, applicable grammar, resource bounds and stored template representation at the [documented milestone boundaries](04-workspace-format.md#open-format-decisions). Q14 still requires the real checkout scenario through the engine and runner.
+### Final M1.01 acceptance
+
+The maintainer accepted the static contracts, and PR #2 merged on 2026-12-01 at 22:47:28 Europe/Berlin. Local main and origin/main were verified at squash commit `babff5688df6fbeb6e33ed52b4ab9feafd18a48c` with tree `56b4d4792807f9d181885b760ae5f35078a5b215`, identical to the accepted PR head `118ff98773a5a7929038bbaac2f41c69fbd37f4b` by tree and content diff. [PR #2](https://github.com/joghyrt/api-scenario-studio/pull/2) · [Squash commit](https://github.com/joghyrt/api-scenario-studio/commit/babff5688df6fbeb6e33ed52b4ab9feafd18a48c)
+
+| Run | Evidence |
+|---|---|
+| PR 46747628946 attempt 1 | macOS job 143001679926 was cancelled before runner assignment. No macOS steps ran. GitHub reported hosted runner availability. |
+| PR 46747628946 attempt 2 | All five required checks passed on the accepted tree. |
+| main push 46752762279 attempt 1 | macOS job 143020057811 was cancelled before runner assignment. No macOS steps ran. The other four checks passed. |
+| main push 46752762279 attempt 2 | All five required checks passed on the squash commit, including Windows 143030582789, Linux 143030520963, macOS 143030518913, minimum runtime 143030615532 and audit/SBOM 143030601219. |
+
+The full hosted suite passed 106 runtime cases and all public consumer checks on each baseline OS. Minimum-runtime CI passed 16 compiled model/public ESM cases. Hosted audit reported zero known findings, and CycloneDX 1.5 SBOM artifact 15544755328 recorded model plus 98 external development distributions. The separate post-merge local Windows run passed both guards, lint with zero errors and warnings, strict typecheck, fresh build, 106 runtime cases and six type fixtures with 42 expected negative cases. The post-merge report verified the 38 preserved file hashes across the blueprint, checkout fixture, license, design and manifests/lockfile. [PR attempt 1](https://github.com/joghyrt/api-scenario-studio/actions/runs/46747628946/attempts/1) · [PR attempt 2](https://github.com/joghyrt/api-scenario-studio/actions/runs/46747628946/attempts/2) · [Main attempt 1](https://github.com/joghyrt/api-scenario-studio/actions/runs/46752762279/attempts/1) · [Main attempt 2](https://github.com/joghyrt/api-scenario-studio/actions/runs/46752762279/attempts/2) · [Hosted SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/46752762279/artifacts/15544755328)
+
+### M1.02a validation architecture review
+
+M1.02a used local branch `feat/m1-02-runtime-validation` from the verified M1.01 revision and reported 70/70 architecture review criteria. Windows x64 baseline verification passed with Node.js 22.23.5, npm 10.9.9, TypeScript 6.0.3 and ESLint 10.16.0. At that checkpoint, the maintained graph had five direct and 93 transitive development distributions and zero external application runtime dependencies. The root lockfile resolved Ajv 6.15.0 for ESLint.
+
+The isolated evaluation ran 21 proof cases on each of the two Node versions, strict NodeNext declaration checking and the candidate audit with zero reported findings. The review identified four additional distributions and one shared development distribution for eventual runtime use. The prior execution policy blocked cleanup of the M1.02a experimental directory. This historical limitation remains recorded. The M1.02b submission authorized adoption subject to review of the local specification and dependency gates. [Validation specification](17-validation.md)
+
+### M1.02b JSON safety and structural validation
+
+The work stayed on `feat/m1-02-runtime-validation` at the merged M1.01 base `babff5688df6fbeb6e33ed52b4ab9feafd18a48c`. Both guards passed and the pre-change baseline passed all 106 runtime tests. The local M1.02a specification and report matched the approved template surface and safety bounds. ADR-017 was accepted after verifying the exact archives, historical meta-schema provenance and candidate graph advisories. [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture) · [Installed inventory and attribution](../THIRD_PARTY_NOTICES.md#application-runtime)
+
+| Area | Local result on 2026-12-02 |
+|---|---|
+| Safety, version and structure | The private validation package checks bounded inert JSON, returns a fresh owned copy, classifies version before v1 shape and returns bounded application-owned diagnostics. The explicitly named structural APIs and four byte-verified schema exports passed. |
+| Template contract | Model and schemas enforce exclusive literal/template body modes and exactly one scenario request target. Header map shapes and declared AST variants are covered. Header-name overlap, scope and lookup grammar are M1.02c checks. |
+| Development verification | Both guards, scripts-disabled clean install, lint (0 errors, 0 warnings), strict typecheck, clean build, consumer declarations, tests and unified verification passed on Windows x64. The suite passed 143 runtime tests (106 existing and 37 new), with 0 failures and 0 skips. Eight type fixtures retain 42 existing negative cases and add 14 independently checked negative cases. |
+| Minimum Node.js | The official Node.js 22.21.0 Windows executable matched the published SHA-256. It ran 52 compiled unit, ESM and schema/checkout integration tests, with 0 failures and 0 skips. |
+| Supply chain | The installed lockfile has 102 external distributions, including five runtime-reachable. Both npm audits and the isolated runtime graph audit completed with zero known findings. The full CycloneDX 1.5 SBOM lists 102 external components plus both workspaces. The runtime closure contains five external components plus both workspaces. |
+| SBOM filter limitation | npm 10.9.9 omitted the shared fast-deep-equal component from its `--omit=dev` SBOM on the full installation. The same command on a runtime-only install reported missing development dependencies. The runtime evidence uses the checked full SBOM closure and a scripts-disabled runtime-only install that resolved all five distributions. |
+| Offline and checkout | `npm --offline run verify` passed. A separate process blocked common network modules, fetch and WebSocket while exercising the isolated built package and schema exports. The manifest, Catalog, Payments and checkout scenario passed structural validation. The product fixture passed generic JSON validation. All eight reference files were preserved. |
+| Hosted checks | All five required check names remain. The primary matrix, expanded minimum-runtime job and full graph SBOM checks await publication. Local process guards exercised offline behavior without OS-level network isolation. |
+
+The M1.02c submission records maintainer acceptance of the M1.02b local verification. The external reviewer considered its summary. The unpublished implementation still awaits independent inspection. The M1.02b cleanup exception remains historical.
+
+### M1.02c semantic validation and local acceptance
+
+The complete validators apply local semantics to the owned, versioned and structurally valid document. The package retains its explicitly named structural APIs and generic JSON validator. The semantic stage checks identifier and time grammars, scoped uniqueness, decoded references and pointers, HTTP and body rules, template namespace permissions, earlier capture declarations and applicable byte budgets. All four canonical schemas and the model contracts retain their M1.02b bytes.
+
+| Verification | Observed on Windows x64 on 2026-12-02 |
+|---|---|
+| Baseline and final suite | The M1.02b regression baseline passed. The final suite passed 166 runtime cases, including all 143 existing cases and 23 added cases, with zero failures, cancellations or skips. Eight application declaration fixtures preserve 56 existing negative cases and add two independently checked negative cases. |
+| Clean toolchain and build | Node.js 22.23.5 and npm 10.9.9 passed both guards and the scripts-disabled install. Lint, typecheck, clean build, test:types, verify and offline verify passed. ESLint reported no errors or warnings. |
+| Minimum runtime | The verified 22.21.0 Windows executable passed 75 compiled checks, including the 52 existing checks and 23 new cases. |
+| Coverage | Loaded project-owned JavaScript reached 97.78% lines, 93.62% branches and 97.50% functions. The unit coverage excludes declarations, schemas, tests and dependencies. |
+| Reference workspace | The manifest, Catalog, Payments and scenario passed complete single-document validation. The product fixture passed generic JSON validation. All eight reference files match the M1.02b fingerprints. |
+| Supply chain | The unchanged lockfile contains 102 external distributions. The full CycloneDX graph has 104 components, and the runtime closure has seven including both workspaces. Full and runtime-filtered online npm audits returned no known findings. The full graph confirms the shared fast-deep-equal edge omitted by the historical npm SBOM filter. |
+| Offline and CI | npm offline verification and the isolated ESM consumer with blocked network APIs passed. OS-level isolation was outside this verification. The five existing hosted check names are preserved. Hosted execution and independent review remain pending. |
+
+M1.03 will handle bounded parsing, original bytes for newer versions, filesystem authorization and cross-file checks. M2/M3 own runtime lookup, rendering, post-render validation, state mutation and HTTP/scenario execution. Q14 still requires the production checkout workflow. M1.03 begins after separate maintainer direction and final M1.02 acceptance.
 
 ## Open decisions and specification gaps
 

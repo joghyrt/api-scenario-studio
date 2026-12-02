@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:api-scenario-studio:schemas:workspace:v1:service",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "listen",
+    "rules"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "listen": {
+      "$ref": "#/$defs/listener"
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
+    },
+    "initialState": {
+      "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonObject"
+    },
+    "extensions": {
+      "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonObject"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "listener": {
+      "type": "object",
+      "required": [
+        "port"
+      ],
+      "properties": {
+        "port": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rule": {
+      "type": "object",
+      "required": [
+        "id",
+        "priority",
+        "match"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "match": {
+          "$ref": "#/$defs/match"
+        },
+        "response": {
+          "$ref": "#/$defs/response"
+        },
+        "sequence": {
+          "$ref": "#/$defs/sequence"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/effect"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "extensions": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonObject"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/responseMode"
+        }
+      ]
+    },
+    "responseMode": {
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "response"
+          ],
+          "properties": {
+            "response": {}
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "sequence"
+          ],
+          "properties": {
+            "sequence": {}
+          }
+        }
+      ],
+      "not": {
+        "type": "object",
+        "required": [
+          "response",
+          "sequence"
+        ],
+        "properties": {
+          "response": {},
+          "sequence": {}
+        }
+      }
+    },
+    "match": {
+      "type": "object",
+      "required": [
+        "method",
+        "path"
+      ],
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/namedPredicate"
+          }
+        },
+        "query": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/namedPredicate"
+          }
+        },
+        "body": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/pointerPredicate"
+          }
+        },
+        "state": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/pointerPredicate"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 599
+        },
+        "headers": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/headers"
+        },
+        "headerTemplates": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/headerTemplates"
+        },
+        "body": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonValue"
+        },
+        "bodyTemplate": {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/templateNode"
+        },
+        "delayMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/bodyMode"
+        }
+      ]
+    },
+    "sequence": {
+      "type": "object",
+      "required": [
+        "policy",
+        "responses"
+      ],
+      "properties": {
+        "policy": {
+          "type": "string",
+          "enum": [
+            "repeatLast",
+            "cycle",
+            "exhaust"
+          ]
+        },
+        "responses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/response"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "effect": {
+      "type": "object",
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "set",
+            "remove",
+            "increment"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "set"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "op",
+              "pointer",
+              "value"
+            ],
+            "properties": {
+              "op": {
+                "const": "set"
+              },
+              "pointer": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "urn:api-scenario-studio:schemas:workspace:v1:common#/$defs/jsonValue"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "remove"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "op",
+              "pointer"
+            ],
+            "properties": {
+              "op": {
+                "const": "remove"
+              },
+              "pointer": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "increment"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "op",
+              "pointer",
+              "value"
+            ],
+            "properties": {
+              "op": {
+                "const": "increment"
+              },
+              "pointer": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  }
+}

@@ -24,6 +24,10 @@ The accepted M1.01 static contracts define requests with `serviceId`, `method`, 
 
 Request count and order need journal selection and failure semantics defined in M3. Response schema assertions need a representation and scope decision in M3 aligned with M5 import and the later schema validation roadmap. Runner execution remains planned. [Workspace format and open decisions](04-workspace-format.md#open-format-decisions)
 
+## Proposed request templates
+
+The M1.02b request model and schema support `bodyTemplate`, `headerTemplates` and `targetTemplate`. The latter replaces literal `path` and only describes path and query components. The complete scenario validator checks namespace rules and earlier capture declarations, including declarations referenced by lookups with defaults. The M3 runner will encode components separately, resolve the service ID to its run-owned loopback origin and validate the full rendered target, headers and body budgets before dispatch. [Persisted templates](17-validation.md#persisted-templates) · [Target grammar](17-validation.md#http-methods-and-targets)
+
 ## Execution semantics
 
 Validate workspace and scenario before starting. Pin workspace revision, seed, logical start and engine version. Allocate context and start service listeners at available ports (port 0 when run-owned); never overwrite an active listener. Resolve captured variables, send bounded request with cancellation signal, normalize response, evaluate assertions, write trace. Default fail-fast; optional continue-on-failure records skipped dependent steps and avoids unsafe substitutions. No implicit retries. Timeouts and cancelled runs are distinct from assertion failure. At end, stop owned listeners and release context in finally. A run cannot be reset while active. Run limits: 200 steps, 30 s per request max, 10 min total by default; configurable within documented hard caps.

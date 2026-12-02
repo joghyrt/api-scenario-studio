@@ -73,12 +73,20 @@ jobs:
         with:
           node-version: '22.21.0'
           package-manager-cache: false
-      - name: Exercise the built model through its public API
+      - name: Exercise both built packages through their public APIs
         run: |
           node --version
           test "$(node -p 'process.versions.node')" = '22.21.0'
           node scripts/check-runtime.mjs
-          node --test packages/model/tests/schema-version.test.mjs tests/integration/model-package.integration.test.mjs
+          node --test \
+            packages/model/tests/schema-version.test.mjs \
+            packages/validation/tests/diagnostics.test.mjs \
+            packages/validation/tests/json-safety.test.mjs \
+            packages/validation/tests/schema-version.test.mjs \
+            packages/validation/tests/semantic.test.mjs \
+            packages/validation/tests/structural.test.mjs \
+            tests/integration/model-package.integration.test.mjs \
+            tests/integration/validation-package.integration.test.mjs
       - name: Check tracked files
         run: git diff --exit-code HEAD --
 
@@ -102,7 +110,7 @@ jobs:
           npm ci --ignore-scripts --no-audit
       - name: Audit the full npm graph online
         run: npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org
-      - name: Generate the installed development SBOM
+      - name: Generate the installed development and runtime SBOM
         id: sbom
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
@@ -113,10 +121,24 @@ jobs:
           const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
           const sbom = readJson(process.argv[2]);
           const root = readJson('package.json');
+          const lock = readJson('package-lock.json');
           assert.equal(sbom.bomFormat, 'CycloneDX');
           assert.equal(sbom.metadata.component.name, root.name);
           assert.equal(sbom.metadata.component.version, root.version);
-          assert.ok(sbom.components.length > 0);
+          const components = new Set(sbom.components.map((component) => component['bom-ref']));
+          for (const [path, entry] of Object.entries(lock.packages)) {
+            if (!entry.integrity) continue;
+            const name = path.split('node_modules/').at(-1);
+            assert.ok(components.has(`${name}@${entry.version}`), path);
+          }
+          const graph = new Map(sbom.dependencies.map(({ ref, dependsOn }) => [ref, dependsOn]));
+          assert.deepEqual(graph.get('@api-scenario-studio/model@0.1.0'), []);
+          assert.deepEqual(graph.get('@api-scenario-studio/validation@0.1.0'),
+            ['@api-scenario-studio/model@0.1.0', 'ajv@8.20.0']);
+          assert.ok(graph.get('eslint@10.16.0').includes('ajv@6.15.0'));
+          assert.deepEqual([...graph.get('ajv@8.20.0')].sort(), [
+            'fast-deep-equal@3.1.3', 'fast-uri@3.1.9', 'json-schema-traverse@1.0.0', 'require-from-string@2.0.2',
+          ]);
           console.log(`CycloneDX ${sbom.specVersion}: ${sbom.components.length} components`);
           NODE
       - name: Retain the development SBOM

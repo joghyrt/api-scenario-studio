@@ -159,12 +159,13 @@ test('maintained sources, type tests, generated output and design have the inten
 test('npm test commands register every maintained runtime test in their scopes', async () => {
   const { scripts } = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
   const modelTests = 'packages/model/tests/**/*.test.mjs';
+  const validationTests = 'packages/validation/tests/**/*.test.mjs';
   for (const [command, patterns] of [
     ['test:foundation', ['scripts/**/check-runtime*.test.mjs', 'scripts/**/check-toolchain*.test.mjs']],
     ['test:quality', ['scripts/**/check-quality*.test.mjs']],
-    ['test:unit', [modelTests]],
+    ['test:unit', [modelTests, validationTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
-    ['test:coverage', [modelTests]],
+    ['test:coverage', [modelTests, validationTests]],
   ]) {
     const files = [];
     for await (const file of glob(patterns, { cwd })) {
@@ -173,5 +174,38 @@ test('npm test commands register every maintained runtime test in their scopes',
     assert.ok(files.length > 0, `No tests found for ${command}`);
     const registered = scripts[command].split(' --test ')[1].split(' ');
     assert.deepEqual(registered.sort(), files.sort(), `Update the registered test paths in ${command}`);
+  }
+});
+
+test('validation lint permits the public model and trusted Ajv entry while enforcing its boundary', { timeout: 15_000 }, async () => {
+  const positiveSource = [
+    'export { WORKSPACE_SCHEMA_VERSION } from "@api-scenario-studio/model";',
+    'export type { JsonValue } from "@api-scenario-studio/model";',
+    'import type { ErrorObject } from "ajv/dist/2020.js";',
+    'export { validateJsonValue } from "./json-safety.js";',
+    'export type Diagnostic = ErrorObject;',
+  ].join('\n');
+  const filePath = 'packages/validation/src/index.ts';
+  const [positive] = await eslint.lintText(positiveSource, { filePath });
+  assert.deepEqual(positive.messages, []);
+
+  const negativeSources = [
+    ['import "@api-scenario-studio/model/dist/index.js";', 'validation-architecture/imports'],
+    ['import "../../model/src/json.js";', 'validation-architecture/imports'],
+    ['import "@api-scenario-studio/runner";', 'validation-architecture/imports'],
+    ['import "node:fs";', 'validation-architecture/imports'],
+    ['import "ajv";', 'validation-architecture/imports'],
+    ['import "ajv/dist/2020.js";', 'validation-architecture/imports'],
+    ['import "ajv/dist/standalone/instance.js";', 'validation-architecture/imports'],
+    ['import "fast-uri";', 'validation-architecture/imports'],
+    ['export const load = import("node:http");', syntaxRule],
+    ['export const env = process.env;', globalRule],
+    ['export const network = globalThis.fetch;', globalRule],
+  ];
+  const [negative] = await eslint.lintText(negativeSources.map(([source]) => source).join('\n'), { filePath });
+  assert.equal(negative.fatalErrorCount, 0, JSON.stringify(negative.messages));
+  for (const [index, [, rule]] of negativeSources.entries()) {
+    assert.ok(negative.messages.some(({ line, ruleId, severity }) =>
+      line === index + 1 && ruleId === rule && severity === 2), `Expected ${rule} on line ${index + 1}`);
   }
 });

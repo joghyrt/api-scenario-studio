@@ -4,7 +4,7 @@
 
 API Scenario Studio is a proposed open-source workbench for building reproducible HTTP service simulations and verifying integration behavior. It combines a local visual editor, a deterministic stateful mock engine, a scenario runner, request-level explanations and Git-friendly artifacts. No account or cloud service is required for the core experience.
 
-> The maintainer accepted the initial static Workspace v1 contracts after independent review. The M1.01 pull request still awaits merge and post-merge verification. M1.02 runtime validation remains unstarted. [Implementation status](docs/implementation-status.md#m101-workspace-v1-format-and-domain-model)
+> M1.02 implements local single-document Workspace v1 validation. Independent review is pending. Hosted CI follows authorized publication. [Implementation status](docs/implementation-status.md) · [Validation API](docs/17-validation.md#diagnostics-and-public-api)
 
 ## Development prerequisites
 
@@ -31,27 +31,27 @@ In Windows PowerShell, `npm.cmd` also invokes the npm launcher. `check:runtime` 
 |---|---|
 | `npm run verify` | Runs the runtime and toolchain guards, lint and typecheck, then the complete test suite |
 | `npm test` | Forces a fresh production build, then runs foundation, quality, unit, integration and compile-time checks in that order |
-| `npm run lint` | Read-only lint with zero warnings. Checks Node.js scripts and tests, type-aware production TypeScript and model boundaries without a prior build |
+| `npm run lint` | Read-only lint with zero warnings. Checks Node.js scripts and tests, type-aware production TypeScript and both workspace package boundaries |
 | `npm run lint:fix` | Modifies files with applicable ESLint fixes and reports any remaining errors or warnings |
 | `npm run test:foundation` | Runtime guard and development toolchain regressions using Node.js's built-in test runner |
 | `npm run test:quality` | Checks ESLint diagnostics and file coverage with virtual fixtures |
-| `npm run typecheck` | Strict checking of model source without emitting JavaScript or requiring a prior build |
-| `npm run build` | Builds the referenced model project and emits ESM, declarations and maps into `packages/model/dist` |
-| `npm run test:unit` | Model behavior tests against the compiled public ESM API |
-| `npm run test:integration` | Checks checkout reference integrity and relocation, package consumption in child processes, temporary filesystem I/O and real loopback HTTP with test listeners |
-| `npm run test:types` | Compiles a consumer of the model's generated declarations, including documented negative cases |
+| `npm run typecheck` | Strict checking of both packages. Builds required model declarations before checking validation source |
+| `npm run build` | Builds model then validation and copies the four authoritative schemas byte-for-byte into the validation package |
+| `npm run test:unit` | Model version and validation safety, version, diagnostics and structure tests against the compiled packages |
+| `npm run test:integration` | Checks checkout reference integrity, complete single-document validation, package and schema exports, temporary filesystem I/O and loopback HTTP with test listeners |
+| `npm run test:types` | Compiles consumers of both packages' generated declarations, including documented negative cases |
 | `npm run test:model` | Forces a fresh build and runs the model unit and compile-time checks |
-| `npm run test:coverage` | Forces a fresh build and reports experimental Node.js line, branch and function coverage for loaded model JavaScript during unit tests |
+| `npm run test:coverage` | Forces a fresh build and reports experimental Node.js coverage for loaded model and validation JavaScript during unit tests |
 
-After installation, run `npm run verify`. For standalone `test:unit`, `test:integration` and `test:types`, first run `npm run build -- --force` to refresh the model's JavaScript and declarations. Run these checks sequentially when they share build output.
+After installation, run `npm run verify`. For standalone `test:unit`, `test:integration` and `test:types`, first run `npm run build -- --force` to refresh the compiled packages and schema assets. Run these checks sequentially when they share build output.
 
 Use UTF-8, LF and two-space indentation for maintained source. Follow `.editorconfig` and `.gitattributes` for the documented exceptions. The maintainer approved retaining ESLint and these text conventions through M1–M3. Dedicated formatting is an M4 prerequisite before substantial React and UI component implementation. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
 
-The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and TypeScript contracts for the manifest, services, listener settings, rule matching, responses, response sequences, state effects, and scenario requests, steps, assertions and captures. The model has zero external runtime dependencies. Runtime validation, workspace loading and storage, HTTP and scenario execution, and the Studio remain planned. ESLint uses Ajv 6.15.0 as a reviewed transitive development dependency. [Workspace format](docs/04-workspace-format.md) · [Test architecture](docs/11-delivery.md#test-architecture)
+The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. Workspace loading and storage, HTTP and scenario execution, template evaluation and the Studio remain planned. [Workspace format](docs/04-workspace-format.md) · [Package exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts)
 
 ## Foundation CI and dependency checks
 
-The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. A separate Ubuntu job checks the compiled model on Node.js 22.21.0. All five jobs passed on the merged Foundation revision and on the independently reviewed M1.01 source revision, including the dependency audit and development SBOM job. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978)
+The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises both built packages on Node.js 22.21.0 while retaining the existing check name. All five jobs passed on the merged Foundation and reviewed M1.01 revisions. Hosted execution of the expanded checks is pending publication. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978)
 
 Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
 
@@ -61,7 +61,7 @@ node -e "require('node:fs').mkdirSync('.cache', { recursive: true })"
 npm sbom --sbom-format=cyclonedx --include=dev > .cache/development-sbom.cdx.json
 ```
 
-In Windows PowerShell, use `cmd.exe /d /c 'npm.cmd sbom --sbom-format=cyclonedx --include=dev > .cache\development-sbom.cdx.json'` for byte-preserving redirection. The SBOM describes the installed npm development graph. Release artifacts and CI tool dependencies need their own inventories. [Audit and SBOM policy](docs/11-delivery.md#foundation-ci-and-supply-chain)
+In Windows PowerShell, use `cmd.exe /d /c 'npm.cmd sbom --sbom-format=cyclonedx --include=dev > .cache\development-sbom.cdx.json'` for byte-preserving redirection. The SBOM covers the installed development and runtime dependency graph, including both Ajv versions. Release artifacts, bundled meta-schemas and CI tool dependencies have separate attribution or inventory requirements. [Audit and SBOM policy](docs/11-delivery.md#foundation-ci-and-supply-chain)
 
 ## Checkout reference workspace
 
@@ -91,6 +91,7 @@ Open a local workspace. Load the synthetic checkout example. Start the mock serv
 | [14 API and CLI](docs/14-api-cli.md) | Control API, CLI contracts, error model |
 | [15 Quality matrix](docs/15-quality-matrix.md) | Traceable functional and non-functional acceptance criteria |
 | [16 Decisions](docs/16-decisions.md) | Architecture decisions, trade-offs and unresolved questions |
+| [17 Validation](docs/17-validation.md) | Workspace v1 safety, structure, diagnostics, semantics and dependency review |
 | [Implementation status](docs/implementation-status.md) | Milestones, verification evidence and current blockers |
 
 See [AGENTS.md](AGENTS.md) for implementation conventions, and [design/preview.html](design/preview.html) for a static visual concept. The copied specifications are the working technical reference. The external blueprint remains the original reference snapshot. The specifications remain subject to maintainer review before implementation, and publishing the copied blueprint content requires maintainer review. The repository contains the [Apache-2.0 license](LICENSE). See the [proposed licensing policy](docs/12-licensing.md) for publication and provenance requirements.

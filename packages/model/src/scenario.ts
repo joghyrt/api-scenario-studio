@@ -1,16 +1,19 @@
-import type { JsonObject, JsonValue } from './json.js';
+import type { JsonObject } from './json.js';
 import type { NamedPredicate, PointerPredicate } from './matching.js';
 import type { HeaderMap } from './response.js';
 import type { WorkspaceSchemaVersion } from './schema-version.js';
+import type { BodyFields, HeaderTemplates, TargetTemplate } from './template.js';
 
-export interface ScenarioRequest {
+export type ScenarioRequest = BodyFields & {
   readonly serviceId: string;
   readonly method: string;
-  readonly path: string;
   readonly timeoutMs: number;
   readonly headers?: HeaderMap;
-  readonly body?: JsonValue;
-}
+  readonly headerTemplates?: HeaderTemplates;
+} & (
+  | { readonly path: string; readonly targetTemplate?: never }
+  | { readonly path?: never; readonly targetTemplate: TargetTemplate }
+);
 
 export interface StatusAssertion {
   readonly kind: 'status';
