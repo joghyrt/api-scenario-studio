@@ -1,5 +1,9 @@
 export { JsonParserInternalError, parseJsonText } from './json/parser.js';
 export type { JsonParseDiagnostic, JsonParseDiagnosticCode, JsonParseResult } from './json/diagnostics.js';
+export { serializeCanonicalJson } from './canonical/serializer.js';
+export type {
+  CanonicalSerializationDiagnostic, CanonicalSerializationDiagnosticCode, CanonicalSerializationResult,
+} from './canonical/serializer.js';
 export { authorizeWorkspaceRoot } from './fs/root.js';
 export type { AuthorizedWorkspaceRoot, RootAuthorizationResult, WorkspaceLoadOptions } from './fs/root.js';
 export { loadWorkspace, loadWorkspaceCandidate } from './load.js';

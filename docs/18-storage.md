@@ -2,9 +2,9 @@
 
 ## Status and package boundary
 
-M1.03 is accepted for authorized read-only loading with cross-file acceptance, sampled final consistency verification and immutable workspace snapshots. The implementation passed independent engineering source review and all five required hosted checks before and after merge. Canonical serialization and revision hashing belong to M1.04, which has yet to start. [Final implementation acceptance](implementation-status.md#m103-final-implementation-acceptance) · [ADR-018](16-decisions.md#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement)
+M1.03 is accepted for authorized read-only loading with cross-file acceptance, sampled final consistency verification and immutable workspace snapshots. The implementation passed independent engineering source review and all five required hosted checks before and after merge. M1.04a implements bounded canonical output for individual JSON values. M1.04b implements version 1 revisions in the complete loader under the accepted ADR-019. [M1.03 acceptance](implementation-status.md#m103-final-implementation-acceptance) · [ADR-018](16-decisions.md#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement) · [Canonical output and revision](19-canonical-revision.md)
 
-Storage consumes the public Model and Validation packages. Validation owns individual document checks and uses the reviewed Ajv entry point. The pure parser has an independent ES2023 compilation check with empty ambient types. Storage host modules use named, file-scoped imports for read-only file and path access, strict decoding and compact byte measurement. Descriptor, reader and final verification test operations remain private to the package.
+Storage consumes the public Model and Validation packages. Validation owns individual document checks and uses the reviewed Ajv entry point. The pure parser and canonical emitter have an independent ES2023 compilation check with empty ambient types. Storage host modules use named, file-scoped imports for read-only file and path access, strict decoding, byte measurement and SHA-256. Descriptor, reader, framing and final verification test operations remain private to the package.
 
 ## Implemented decoded-text parser
 
@@ -19,7 +19,7 @@ The preflight scans monotonically, tests depth before entering each value's cont
 | Approved raw byte limit | M1.03b reader counts up to 5,242,880 bytes plus one EOF probe byte. The decoder accepts only admitted bytes. |
 | Depth and document size | Root depth 0, child depth plus one, maximum 64. One root plus up to 200,000 property values or array elements yields 200,001 values and 200,000 edges. Keys add no values or edges. |
 | String and key length | Preflight permits 1,048,576 decoded UTF-16 code units each. A literal supplementary character counts as two units. Each escape contributes one unit. |
-| Number | Valid number tokens must convert to finite IEEE 754 binary64. Native rounding, underflow and negative zero are preserved. Finite unsafe integers in arbitrary payloads can round. Field-specific integer rules still come from validation. M1.04 owns canonical number serialization. |
+| Number | Valid number tokens must convert to finite IEEE 754 binary64. Native rounding, underflow and negative zero are preserved. Finite unsafe integers in arbitrary payloads can round. Field-specific integer rules still come from Validation. Canonical output preserves the binary64 value and the sign of zero. |
 | Compact JSON size | Existing validation enforces 5,242,880 compact UTF-8 bytes after parse, including any compact expansion of escaped lone surrogate units. |
 
 With the required caller bound, scanner work is proportional to the text length, including failure-coordinate calculation and decoding of disjoint key and number tokens. Set entries are bounded by member counts and input size. These logical bounds constrain work and data volume. Engine representation, temporary allocations and native parsing still affect memory and CPU.
@@ -81,11 +81,11 @@ Deterministic adapter tests separately supplied descriptor and device metadata, 
 4. Allocate the admitted starting size. Read positioned chunks of at most 64 KiB, count actual positive short reads and detect an early EOF. Request a single probe byte after the expected size. A positive probe indicates a change or an exceeded byte budget. An exact boundary with EOF is accepted.
 5. Compare the descriptor's metadata after reading and take a third path sample. Verify `dev`, `ino`, mode, `nlink`, size, `mtimeNs` and `ctimeNs` where relevant. Ignore `atime`. Close every acquired handle in `finally`. A reported close failure takes precedence over an earlier failure on that handle.
 
-Abort checkpoints cover resolution, authorization, path sampling, opening, chunk boundaries, documents, cross-file checks, final verification and publication. Cleanup is awaited before a cancellation result. In-flight filesystem operations and the trusted authorization callback may delay cancellation. Synchronous decoding, validation and freezing complete before the next checkpoint. Cancellation is cooperative and has no hard wall-clock deadline. A signal cancelled after publication leaves the accepted snapshot usable.
+Abort checkpoints cover resolution, authorization, path sampling, opening, chunk boundaries, documents, cross-file checks, revision records and chunks, final verification and publication. Cleanup is awaited before a cancellation result. In-flight filesystem operations and the trusted authorization callback may delay cancellation. Synchronous decoding, validation, hashing and freezing can delay delivery of abort callbacks. Cancellation is cooperative and has no hard wall-clock deadline. A signal cancelled after publication leaves the accepted snapshot usable.
 
 ### Final filesystem consistency
 
-Complete loading records each successful read's path sample and safe source slot once its handle is closed. After cross-file acceptance, it inspects the manifest and referenced sources in load order. Each inspection verifies the selected root, link and object policies, same-device components and canonical containment. It compares every in-root ancestor by device and inode, and the leaf by canonical path, `dev`, `ino`, mode, link count, size, `mtimeNs` and `ctimeNs`. A final root check follows. Files are inspected by metadata without reopening or rereading contents. A vanished, replaced or observably modified source reports `WORKSPACE_CHANGED_DURING_LOAD` with a safe slot. Other failures follow the ordinary error policy.
+Complete loading records each successful read's path sample and safe source slot once its handle is closed. After cross-file acceptance and any supported-workspace revision computation, it inspects the manifest and referenced sources in load order. Each inspection verifies the selected root, link and object policies, same-device components and canonical containment. It compares every in-root ancestor by device and inode, and the leaf by canonical path, `dev`, `ino`, mode, link count, size, `mtimeNs` and `ctimeNs`. A final root check follows. Files are inspected by metadata without reopening or rereading contents. A vanished, replaced or observably modified source reports `WORKSPACE_CHANGED_DURING_LOAD` with a safe slot and discards any computed revision. Other failures follow the ordinary error policy.
 
 `realpath`, `lstat` and descriptor checks are separate samples. Standard Node lacks portable descriptor-relative traversal. Coverage extends to malicious static layouts and ordinary changes that remain observable at a sample. Restored changes, changes after a source's last sample, undetectable bind mounts and hostile concurrent writers remain outside the guarantee. The supported scope assumes a trusted local user and an ordinary stable local filesystem. Snapshot ownership covers the in-memory data after publication.
 
@@ -116,11 +116,16 @@ if (authorized.status === 'authorized') {
   const result = await loadWorkspace(authorized.root, { signal });
   if (result.status === 'loaded') {
     const catalog = result.snapshot.getService('catalog');
+    const revision = result.snapshot.revision;
   }
 }
 ```
 
 The package exports `authorizeWorkspaceRoot`, `loadWorkspace`, `loadWorkspaceCandidate`, `parseJsonText` and `JsonParserInternalError`. `authorizeWorkspaceRoot` returns `authorized` after canonical target approval and identity verification. Both load operations require the genuine opaque token and accept `{ signal }`. `WorkspaceLoadResult` has `loaded` with a `WorkspaceSnapshot`, `compatibility` with original-byte copy access, or a failure (`invalid`, `filesystem-error`, `aborted` or `internal-error`). Resource rejections are `invalid`. Expected failures and unexpected internal errors carry sanitized diagnostics.
+
+`serializeCanonicalJson` admits and owns generic JSON through Validation, emits the Storage output profile and returns text plus its exact UTF-8 length. The 5 MiB file limit applies independently of input admission and loading. [Serializer API](19-canonical-revision.md#public-storage-api)
+
+Successful read-only loading also permits inputs whose combined canonical representations exceed the 32 MiB raw-source limit. If a separate canonicalized workspace exceeds that limit, the same loader rejects it through the existing raw-byte policy. Test-only round trips cover this boundary without adding persistence operations. [Round-trip and expansion evidence](19-canonical-revision.md#round-trip-and-expansion-evidence)
 
 `loadWorkspaceCandidate` uses the same individual-document pipeline and returns `candidate` with owned ordered document entries on supported input. Candidate values retain the established Model mutability where applicable. This operation's guarantees end at document validation and per-read checks. The complete loader creates its own private candidate and exposes no finalization operation to callers.
 
@@ -151,7 +156,9 @@ Cross-file diagnostics follow a deterministic order after individual validation:
 
 `WorkspaceSnapshot` exposes a deep-readonly manifest, ordered service and scenario arrays, the fixture namespace and a frozen source list. Each source carries its kind, logical manifest slot when applicable, and relative path. `getService`, `getScenario` and `getFixture` provide exact lookup with `undefined` for an absent entry. `getFixture` returns `null` for a present JSON null. Private maps hold service and scenario indexes. Returned definitions are the same frozen objects exposed through the public collections.
 
-The complete loader never publishes its intermediate data. Validation already supplied fresh inert JSON trees, so the snapshot freezes them in place within the admitted depth and value bounds. The snapshot owns data independently of callers, previous candidates and future loads. The public source list omits host paths, filesystem handles and metadata. The final-pass observations stay private and are released when the load finishes. Supported source bytes are released after validation. M1.04 must separately define its canonical representation and the acquisition and meaning of exact fixture or contract bytes for revision hashing. Compact size measurement cannot recover original bytes.
+The complete loader never publishes its intermediate data. Validation supplies fresh inert JSON trees, so the snapshot freezes them in place within the admitted depth and value bounds. It also freezes the required readonly `revision`, a 64-digit lowercase SHA-256 content identity. Consumers constructing snapshot-shaped values must supply that field. Such structural values carry only the type's shape. The authorized complete loader establishes provenance through private revision computation, final verification and cancellation checks.
+
+The snapshot owns data independently of callers, previous candidates and future loads. The source list omits host paths, filesystem handles and sampled metadata. Exact fixture bytes come from the original confined reads and stay private until hashing finishes. Ordinary fixture bytes, revision records and final-pass observations are absent from returned results. Compatibility preserves only each newer source's owned bytes through defensive copy access. Candidate, compatibility and failure results carry no ordinary accepted revision. [Revision ownership and provenance](19-canonical-revision.md#same-load-ownership-and-snapshot-provenance)
 
 ## Node declaration dependencies
 

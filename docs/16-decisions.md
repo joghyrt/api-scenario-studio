@@ -12,7 +12,7 @@
 | ADR-008 | Proposed | Apache-2.0 source and separate OFL fonts | Permissive reuse and patent terms; requires maintainer authorization and notices |
 | ADR-009 | Proposed | Medeo Sans/Mono, no remote font loading | Consistent multilingual UI and code readability; pinned assets need license check |
 | ADR-010 | Proposed | No telemetry or account for local core | Trust and offline operation; adoption measurement must be opt-in |
-| ADR-011 | Accepted for the input profile | Strict UTF-8 JSON, explicit BOM and decoded duplicate-key rejection, safe JSON policy | Key order, number spelling and revision hashing belong to M1.04 |
+| ADR-011 | Accepted for strict input and M1.04a canonical output | Strict UTF-8 JSON, explicit BOM and decoded duplicate-key rejection, safe JSON policy, and bounded canonical output | Output uses the exact key order, number and Unicode profile specified by ADR-019. |
 | ADR-012 | Proposed | Redacted traces by default | Diagnostics without accidental payload exposure; cannot guarantee all secrets detected |
 | [ADR-013](#adr-013--static-code-quality) | Accepted | Type-aware ESLint and model boundary checks | Dedicated formatter deferred to the beginning of M4 by maintainer decision |
 | [ADR-014](#adr-014--testing-foundation) | Accepted within M0.05 scope | Node.js Test Runner and unified verification | No additional test dependencies for the current foundation |
@@ -20,6 +20,7 @@
 | [ADR-016](#adr-016--workspace-v1-domain-contracts) | Accepted — initial static Workspace v1 contract scope | Initial Workspace v1 domain contracts | Validation, runtime semantics and additional format decisions remain open |
 | [ADR-017](#adr-017--workspace-v1-runtime-validation-architecture) | Accepted | Workspace v1 runtime validation | Bounded safety, Draft 2020-12, reviewed Ajv 8.20.0 graph, stable diagnostics and a separate semantic stage |
 | [ADR-018](#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement) | Accepted within M1.03c scope | Workspace storage architecture, bounded parsing and filesystem confinement | Authorized local root, bounded cross-file acceptance and immutable snapshots |
+| [ADR-019](#adr-019--canonical-json-serialization-and-workspace-revision-identity) | Accepted within M1.04a–b scope | Canonical JSON serialization and version 1 workspace revision identity | Bounded public output, same-load fixture bytes and revision-bearing immutable snapshots. |
 
 ## ADR-001 — Node.js 22 runtime
 
@@ -204,6 +205,30 @@ The local M1.03a baseline passed with 181 runtime tests and 62 negative declarat
 | Declaration graph | Install exact dev-only `@types/node@22.20.7` with `undici-types@6.21.0` after registry, archive, TypeScript, attribution and audit checks. |
 
 Atomic disk state, write preconditions and stronger namespace isolation require separate design. Sampled metadata provides best-effort evidence for ordinary changes. Independent review and hosted checks await publication. The existing parser retains its platform-independent scope. [Storage and platform contract](18-storage.md) · [Dependency notices](../THIRD_PARTY_NOTICES.md#storage-node-declarations)
+
+## ADR-019 — Canonical JSON serialization and workspace revision identity
+
+**Status** Canonical output and revision framing accepted under M1.04b authorization. M1.04c records local implementation acceptance of the same decisions. Independent source review and hosted verification await publication.
+
+**Context**
+
+Workspace v1 has an accepted strict UTF-8 input profile and a read-only accepted snapshot model. M1.04 needs deterministic bytes for individual definitions and a versioned identity for the accepted workspace. Approved input can expand during pretty printing. Raw fixture bytes and accepted JSON data carry different identity semantics.
+
+**Implemented under M1.04a authorization**
+
+- Storage exposes `serializeCanonicalJson`, admits `unknown` through the public generic Validation API and emits its owned tree through a private, ambient-free ECMAScript emitter. The wrapper measures UTF-8 chunks through its scoped `Buffer.byteLength` permission. Results contain canonical text and exact byte length or a stable, private diagnostic for invalid input, input resource limits, output size or internal failure.
+- The project profile uses UTF-8, no BOM, two ASCII spaces per indentation level, one ASCII space after each property colon and exactly one final LF. Object keys sort recursively by decoded UTF-16 code units, including numeric-looking keys. Arrays preserve order. ECMAScript tokens preserve finite binary64 values, with explicit `-0`. Native primitive quoting preserves exact string units through lowercase escapes for lone surrogates and retains valid supplementary characters.
+- The dedicated emitter avoids special JavaScript index-property enumeration order, `toJSON` hooks and unbounded whole-output stringification. A fully custom number and string serializer would duplicate standardized algorithms. RFC 8785's compact layout, loss of the sign of zero and rejection of lone surrogates differ from this profile.
+- Both the inherited compact admission budget and the independent canonical output budget are 5,242,880 UTF-8 bytes. Closing whitespace and the final LF count. Admitted content that expands beyond this limit remains loadable and participates in the revision. Existing Proxy reflection and filesystem threat model limits continue to apply. Byte and traversal limits constrain logical work and allow engine-dependent temporary allocations and comparison-sort costs.
+- Strict reparsing and re-emission preserve membership, array order, exact string units, finite numeric values and the sign of zero. Permanent evidence includes literal byte vectors, resource boundaries, 512 seeded examples and the four maintained checkout definitions loaded through production Storage and revalidated.
+
+**Accepted and implemented in M1.04b**
+
+- Use Node.js SHA-256 over the version 1 frame. The 39-byte domain consists of ASCII `API Scenario Studio workspace revision` and one terminating NUL. The version and document count follow as unsigned 16-bit big-endian integers. Each record contains one kind byte, unsigned 32-bit big-endian path length, exact UTF-8 path, unsigned 32-bit big-endian content length and content. Kind codes 01–04 identify manifest, service, scenario and fixture. Reserve 05 for M5 linked contracts. Sort exact logical paths globally in UTF-8 byte order. Publish 64 lowercase hex characters.
+- Measure and then emit canonical definitions through the same bounded emitter. Require matching byte counts. Derived bounds are 56,842,882 bytes for one definition and 291,554,945 for all definitions. Fixture records contain exact raw bytes retained privately from the same authorized reads under the existing aggregate raw budget.
+- Compute privately after cross-file acceptance. Release temporary fixture references and run final filesystem verification before constructing the frozen snapshot with its required readonly `revision`. Observe cancellation before publication. Candidates, compatibility and failures carry no ordinary revision. Revision failures use sanitized internal diagnostics. The digest identifies content and grants no authorization. Existing filesystem sampling and TOCTOU limits apply.
+
+M1.04c verifies workspace round-trip, revision determinism and both expansion boundaries through public Storage operations. Future operations that consume a snapshot as trusted input require their own provenance contract. Workspace writes, locking, transactions, migrations and revision conflict handling retain their later milestones. [Canonical profile and frame specification](19-canonical-revision.md) · [Local M1.04 acceptance](implementation-status.md#m104c-deterministic-workspace-round-trip-and-local-acceptance)
 
 ## Checkout reference workspace
 

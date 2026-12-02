@@ -125,4 +125,10 @@ The [fields table](#fields-and-semantics) gives the presence and type rules. Inp
 
 ## Revision and validation
 
-Compute SHA-256 over sorted relative paths and canonical serialized definitions plus referenced fixture/contract bytes. Include length delimiters to avoid ambiguity. Exclude runtime artifacts, preferences and reports. Schema references are local, bounded and confined to root. Check path traversal, symlinks, duplicate IDs, missing references, unsupported syntax and size limits. Use JSON Schema for public format, validate semantic invariants separately. Migrations are pure transformations plus an explicit transactional save. Never reuse IDs to refer to deleted entities.
+M1.04a implements the [canonical output profile](19-canonical-revision.md#canonical-output-profile) for individual JSON definitions and retains the established strict input profile. A loaded definition can expand beyond the existing raw-file limit during canonical serialization. The serializer exposes that condition separately from input admission.
+
+M1.04b computes a SHA-256 revision over the version 1 binary frame of exact sorted relative paths, canonical serialized definitions and referenced fixtures' original bytes. Runtime artifacts, preferences and reports are outside the hash. Linked contracts remain M5 work. Revisions are read-time snapshot data and add no persisted fields. [Approved revision framing](19-canonical-revision.md#revision-framing-version-1) · [ADR-019](16-decisions.md#adr-019--canonical-json-serialization-and-workspace-revision-identity)
+
+Canonical output can exceed either the per-file raw limit or the complete workspace raw limit even when the input loads successfully. A future save must preflight the complete proposed workspace, including unchanged fixture bytes. The local round-trip tests check both expansion boundaries. [Expansion evidence and follow-up](19-canonical-revision.md#round-trip-and-expansion-evidence)
+
+Schema references are local, bounded and confined to root. Check path traversal, symlinks, duplicate IDs, missing references, unsupported syntax and size limits. Use JSON Schema for public format and validate semantic invariants separately. Migrations are pure transformations plus an explicit transactional save. Never reuse IDs to refer to deleted entities.

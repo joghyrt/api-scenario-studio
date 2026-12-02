@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Hash } from 'node:crypto';
 import { link, lstat, mkdir, mkdtemp, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,6 +44,7 @@ function diagnose(result, status, code, source) {
   assert.equal(issue.code, code);
   assert.deepEqual(issue.source, source);
   assert.equal('snapshot' in result, false);
+  assert.equal('revision' in result, false);
   return issue;
 }
 
@@ -123,7 +125,10 @@ test('final checks preserve newer-manifest traversal rules and recheck all compa
     await verifyConfinedSource(...args);
   });
   assert.equal(compatible.status, 'compatibility');
+  assert.equal('revision' in compatible, false);
+  assert.equal('snapshot' in compatible, false);
   assert.deepEqual(visited, ['studio.json', 'studio.json']);
+  compatible.sources[0].copyOriginalBytes().fill(0);
   assert.equal(new TextDecoder().decode(compatible.sources[0].copyOriginalBytes()), original);
   const stale = await mutateAfter(token, 'studio.json', () => write(root, 'studio.json', { schemaVersion: 3 }));
   diagnose(stale, 'filesystem-error', 'WORKSPACE_CHANGED_DURING_LOAD', { kind: 'manifest' });
@@ -131,6 +136,96 @@ test('final checks preserve newer-manifest traversal rules and recheck all compa
   const mixed = await planned(t, 2);
   const staleNewer = await mutateAfter(mixed.token, 'tail.json', () => write(mixed.root, 'svc.json', { schemaVersion: 3 }));
   diagnose(staleNewer, 'filesystem-error', 'WORKSPACE_CHANGED_DURING_LOAD', { kind: 'service', index: 0 });
+});
+
+test('fixture bytes enter the revision once from the confined read, before final verification', { timeout: 5000 }, async (t) => {
+  const { root, token } = await planned(t);
+  await writeFile(join(root, 'assets/data.json'), ' 1e0\r\n');
+  const expected = await loadWorkspace(token);
+  assert.equal(expected.status, 'loaded');
+  const readPaths = [];
+  const phases = [];
+  class ObservedBytes extends Uint8Array {
+    get byteLength() {
+      phases.push('frame fixture');
+      return super.byteLength;
+    }
+  }
+  async function read(...args) {
+    readPaths.push(args[1]);
+    const observed = await readConfinedFile(...args);
+    if (args[1] !== 'assets/data.json') return observed;
+    return { ...observed, bytes: new ObservedBytes(observed.bytes) };
+  }
+  const loaded = await readWorkspace(token, {}, read, async (...args) => {
+    phases.push('verify ' + args[1].path);
+    await verifyConfinedSource(...args);
+  });
+  assert.equal(loaded.status, 'loaded');
+  assert.equal(loaded.snapshot.revision, expected.snapshot.revision);
+  assert.equal(loaded.snapshot.getFixture('assets/data.json'), 1);
+  assert.deepEqual(readPaths, ['studio.json', 'svc.json', 'assets/data.json', 'tail.json']);
+  assert.deepEqual(phases, ['frame fixture', 'verify studio.json', 'verify svc.json', 'verify assets/data.json', 'verify tail.json']);
+  assert.deepEqual(Object.keys(loaded.snapshot.sources[2]).sort(), ['index', 'kind', 'path']);
+  assert.equal('bytes' in loaded.snapshot, false);
+
+  const candidate = await loadWorkspaceCandidate(token);
+  assert.equal(candidate.status, 'candidate');
+  assert.deepEqual(Object.keys(candidate.candidate.fixtures[0]).sort(), ['path', 'value']);
+});
+
+test('a change at entry to final verification discards the computed revision', { timeout: 5000 }, async (t) => {
+  const { root, token } = await planned(t);
+  const previous = await loadWorkspace(token);
+  assert.equal(previous.status, 'loaded');
+  const previousRevision = previous.snapshot.revision;
+  const failed = await readWorkspace(token, {}, readConfinedFile, async (...args) => {
+    if (args[1].path === 'studio.json') {
+      await writeFile(join(root, 'assets/data.json'), '17');
+    }
+    await verifyConfinedSource(...args);
+  });
+  diagnose(failed, 'filesystem-error', 'WORKSPACE_CHANGED_DURING_LOAD', { kind: 'fixture', index: 0 });
+  const next = await loadWorkspace(token);
+  assert.equal(next.status, 'loaded');
+  assert.notEqual(next.snapshot.revision, previousRevision);
+  assert.equal(next.snapshot.getFixture('assets/data.json'), 17);
+  assert.equal(previous.snapshot.getFixture('assets/data.json'), 1);
+  assert.equal(previous.snapshot.revision, previousRevision);
+});
+
+test('a broken private source association produces a sanitized internal error', { timeout: 5000 }, async (t) => {
+  const { root, token } = await planned(t);
+  const result = await readWorkspace(token, {}, async (...args) => {
+    const observed = await readConfinedFile(...args);
+    if (args[1] !== 'assets/data.json') return observed;
+    return { ...observed, evidence: { ...observed.evidence, path: root + '/secret.json' } };
+  }, () => { assert.fail('Unexpected final verification'); });
+  diagnose(result, 'internal-error', 'STORAGE_INTERNAL_ERROR', { kind: 'fixture', index: 0 });
+  assert.equal(JSON.stringify(result).includes(root), false);
+  assert.equal(JSON.stringify(result).includes('secret'), false);
+});
+
+test('revision failures are sanitized and hashing starts only after cross-file acceptance', { timeout: 5000 }, async (t) => {
+  const { root, token } = await planned(t);
+  await write(root, 'duplicate.json', service());
+  const hash = t.mock.method(Hash.prototype, 'update', () => { throw new Error(root + ' private crypto detail'); });
+  let finalChecks = 0;
+  const load = () => readWorkspace(token, {}, readConfinedFile, async (...args) => {
+    finalChecks += 1;
+    await verifyConfinedSource(...args);
+  });
+  await write(root, 'studio.json', manifest({ services: ['svc.json', 'duplicate.json'] }));
+  diagnose(await load(), 'invalid', 'DUPLICATE_SERVICE_ID', { kind: 'service', index: 1 });
+  assert.equal(hash.mock.callCount(), 0);
+
+  await write(root, 'studio.json', manifest({ services: ['svc.json'] }));
+  const failed = await load();
+  diagnose(failed, 'internal-error', 'STORAGE_INTERNAL_ERROR', { kind: 'manifest' });
+  assert.equal(hash.mock.callCount(), 1);
+  assert.equal(finalChecks, 0);
+  assert.equal(JSON.stringify(failed).includes(root), false);
+  assert.equal(JSON.stringify(failed).includes('private crypto detail'), false);
 });
 
 test('final verification shares the inclusive 8192 component budget with the three read inspections', { timeout: 25000 }, async (t) => {

@@ -99,7 +99,7 @@ At M1.03 reject duplicate keys when parsing original input, including names with
 
 ## Resource limits and enforcement
 
-Limits are inclusive. MiB and KiB are binary units. Count the root as depth 0, each property value or array element one edge deeper. Depth 64 is accepted and 65 fails. Bounds apply to unknown versions as well. Compact JSON UTF-8 sizes count the escaped serialization of safe own data, or an equivalent streaming count without invoking user methods. Use exact safe compact JSON measurements for nested subjects and stop once the limit is exceeded. Preserve type and value without Unicode normalization. Finite negative zero is valid JSON data at the in-memory boundary. Compact JSON's number serialization may encode it as zero, which must be addressed with canonical revision semantics in M1.04.
+Limits are inclusive. MiB and KiB are binary units. Count the root as depth 0, each property value or array element one edge deeper. Depth 64 is accepted and 65 fails. Bounds apply to unknown versions as well. Compact JSON UTF-8 sizes count the escaped serialization of safe own data, or an equivalent streaming count without invoking user methods. Use exact safe compact JSON measurements for nested subjects and stop once the limit is exceeded. Preserve type and value without Unicode normalization. Finite negative zero is valid JSON data at the in-memory boundary. Compact JSON accounting charges one byte for either sign of zero. Storage's independent canonical output preserves negative zero as `-0`. [Canonical resource accounting](19-canonical-revision.md#input-and-output-budgets)
 
 | Existing limit | Enforcement |
 |---|---|

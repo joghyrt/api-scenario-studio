@@ -47,6 +47,10 @@ M1.02b inspects own data descriptors and builds a defensive copy before fail-fas
 
 M1.03c resamples the root, in-root directory identities and source metadata with the original load budget. It rejects observed discrepancies and publishes owned, frozen definitions only after this pass. OS path and metadata operations are sampled sequentially, so the accepted data is immutable in memory while the on-disk files remain independently mutable. [Final verification](18-storage.md#final-filesystem-consistency)
 
+M1.04b hashes accepted definitions and the original fixture bytes from the same authorized reads before resampling. A discrepancy or cancellation discards the revision. The digest identifies snapshot content. It grants no authorization and provides no additional filesystem isolation. [Same-load ownership](19-canonical-revision.md#same-load-ownership-and-snapshot-provenance)
+
+Formatting-only definition changes can preserve the revision. M1.06 must define how to handle these external edits when coordinating writers and revalidate authorization and ownership for writes. Synchronous hashing cannot observe an abort callback until the event loop delivers it. [Future save and writer coordination](11-delivery.md#m105-and-m106-persistence-requirements)
+
 ## Supply chain and disclosure
 
 Pin npm lockfile, inspect transitive dependencies, avoid install scripts where feasible (test `npm ci --ignore-scripts`; explicitly approve required scripts and explain). Automated audit and SBOM with online CI; offline core stays functional. Pin CI actions to reviewed immutable SHAs. No secrets for untrusted PR workflows. Publish security policy and private disclosure path before release. Track vulnerabilities and update responsibly. Do not claim production-grade security until independently assessed.
