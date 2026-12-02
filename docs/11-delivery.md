@@ -33,7 +33,7 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | M1.01 Workspace v1 Format & Domain Model | Static manifest, service and scenario definitions, consumer type tests and field-level validation requirements. |
 | M1.02a Validation Architecture & Dependency Review | Propose the format contract, validator boundary, dependency adoption and tests. Stop for maintainer review. |
 | M1.02b JSON Safety & Structural Validation | After approval, implement the validation package, schemas, own-data checks, version classification, structural checks and CI integration. |
-| M1.02c Semantic Validation & Acceptance | Complete local single-document semantic validation and verify all maintained JSON definitions. Publication, independent review and required hosted checks follow separately. |
+| M1.02c Semantic Validation & Acceptance | Complete single-document semantic validation and verify all maintained JSON definitions. Independent review, merge and hosted verification are recorded in the [M1.02 acceptance record](implementation-status.md#m102-independent-review-and-hosted-acceptance). |
 | M1.03 Workspace Loading & Diagnostics | Bounded loading, cross-file checks and actionable diagnostics at the confined filesystem boundary. |
 | M1.04 Canonical Serialization & Revision Hash | Canonical output and unambiguous digest inputs for definitions and referenced assets. |
 | M1.05 Workspace Save & Atomic Writes | Validated writes, atomic replacement and failure cleanup. |
@@ -43,7 +43,14 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 
 Implement security controls in the first increment that handles the relevant input or operation. Apply unsafe-key and data bounds during validation, and implement path and symlink confinement with initial filesystem access. M1.07 extends verification of those controls. [Validation matrix](04-workspace-format.md#runtime-validation-requirements)
 
-Use `feat/m1-02-runtime-validation` for M1.02a–c. Prepare one PR after M1.02c with maintainer authorization. M1.02b preserves all five required CI names, extends minimum-runtime coverage to both compiled packages and checks both application and development paths in the full SBOM. [Validation verification and delivery plan](17-validation.md#m102b-and-m102c-implementation-sequence)
+M1.02a–c used `feat/m1-02-runtime-validation` and shipped together in [PR #3](https://github.com/joghyrt/api-scenario-studio/pull/3). M1.02b preserves all five required CI names, extends minimum-runtime coverage to both compiled packages and checks both application and development paths in the full SBOM. [Validation verification and delivery plan](17-validation.md#m102b-and-m102c-implementation-sequence)
+
+### M1.03 storage requirements
+
+- Bound raw reads before JSON parsing. Decode UTF-8 strictly, reject duplicate keys including escaped equivalent names, and protect parsing depth. Set aggregate workspace budgets for bytes and memory alongside the aggregate rule limit.
+- Specify the filesystem trust and threat model and the allowed filesystem object types and hard-link policy. Apply portable lexical checks and actual filesystem confinement. Address symlinks and path replacement on each supported operating system.
+- Validate cross-file service and scenario identity uniqueness and resolve request `serviceId` references, fixture namespaces and aliases. Establish stable snapshot ownership and sanitize file-context diagnostics.
+- Preserve original bytes for unsupported newer versions and support read-only compatibility. M1.04 owns canonical serialization and revision hashing. M1.05 and later tasks retain writes and transactional mutation. New wire formats and numerical limits remain decisions for the relevant storage task.
 
 ## M4 formatter prerequisite
 
@@ -91,7 +98,7 @@ Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 
 
 The Ubuntu supply-chain job runs `npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org`. Advisory findings appear in the vulnerability report. A registry or transport failure produces an npm error diagnostic. Either preserves the command's non-zero status and fails the job. The audit performs no remediation and reports only registry-known advisories at execution time. The ordinary `verify` pipeline has no registry audit. [npm audit documentation](https://docs.npmjs.com/cli/v10/commands/npm-audit/)
 
-After a successful install, the supply-chain job generates the full CycloneDX SBOM, checks its root, checks external lockfile components and both Ajv paths, and retains the file for seven days. The full graph covers shared runtime/development packages. The local review also checks a runtime-only install and audits runtime separately. Embedded meta-schemas, actions, runner tools and software shipped in future artifacts require separate inventory or notices. Hosted results for M1.02b are pending publication. [npm SBOM documentation](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
+After a successful install, the supply-chain job generates the full CycloneDX SBOM, checks its root, checks external lockfile components and both Ajv paths, and retains the file for seven days. The full graph covers shared runtime/development packages. The local review also checks a runtime-only install and audits runtime separately. Embedded meta-schemas, actions, runner tools and software shipped in future artifacts require separate inventory or notices. The full hosted M1.02 audit and SBOM evidence is recorded for both the implementation PR and the merged revision. [M1.02 hosted evidence](implementation-status.md#m102-independent-review-and-hosted-acceptance) · [npm SBOM documentation](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
 
 Dependabot is a follow-up maintenance option. Consider periodic npm and Actions update pull requests after publication review and the first hosted baseline. Each update requires exact-version, compatibility, license and security review. Automatic merging is outside the proposed policy.
 
