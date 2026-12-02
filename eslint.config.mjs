@@ -8,6 +8,7 @@ import tseslint from 'typescript-eslint';
 
 const modelSource = join(import.meta.dirname, 'packages/model/src');
 const validationSource = join(import.meta.dirname, 'packages/validation/src');
+const storageSource = join(import.meta.dirname, 'packages/storage/src');
 const schemaImports = new Set(
   ['common', 'workspace', 'service', 'scenario'].map((name) => `../../../schemas/v1/${name}.schema.json`),
 );
@@ -89,6 +90,18 @@ const prohibitedModelGlobals = [
   'URLSearchParams',
 ];
 
+function isLocalSource(filename, specifier, directory) {
+  if ((!specifier.startsWith('./') && !specifier.startsWith('../')) ||
+      !specifier.endsWith('.js') || /[?#]/.test(specifier)) return false;
+  try {
+    const target = fileURLToPath(new URL(specifier, pathToFileURL(filename)));
+    const fromSource = relative(directory, target);
+    return !isAbsolute(fromSource) && fromSource !== '..' && !fromSource.startsWith(`..${sep}`);
+  } catch {
+    return false;
+  }
+}
+
 const validationImports = {
   meta: {
     type: 'problem',
@@ -106,18 +119,58 @@ const validationImports = {
             (registry || node.importKind === 'type')) ||
           (node.type === 'ImportDeclaration' && registry && schemaImports.has(specifier))) return;
 
-        if ((specifier.startsWith('./') || specifier.startsWith('../')) &&
-          specifier.endsWith('.js') && !/[?#]/.test(specifier)) {
-          try {
-            const target = fileURLToPath(new URL(specifier, pathToFileURL(context.filename)));
-            const fromValidation = relative(validationSource, target);
-            if (!isAbsolute(fromValidation) && fromValidation !== '..' && !fromValidation.startsWith(`..${sep}`)) {
-              return;
-            }
-          } catch {
-            // Report invalid paths as boundary violations.
-          }
+        if (isLocalSource(context.filename, specifier, validationSource)) return;
+        context.report({ node: source, messageId: 'boundary', data: { specifier } });
+      },
+    };
+  },
+};
+
+const storageJson = join(storageSource, 'json');
+const pureStorageFiles = new Set(['diagnostics.ts', 'limits.ts', 'parser.ts'].map((file) => join(storageJson, file)));
+const storageBuiltins = new Map([
+  ['budget.ts', { 'node:buffer': ['Buffer'] }],
+  ['json/decode.ts', { 'node:util': ['TextDecoder'] }],
+  ['fs/root.ts', {
+    'node:fs': ['BigIntStats'],
+    'node:fs/promises': ['lstat', 'realpath', 'statfs'],
+    'node:path': ['isAbsolute', 'relative', 'resolve', 'sep'],
+    'node:process': ['platform'],
+  }],
+  ['fs/confined.ts', {
+    'node:fs': ['BigIntStats', 'constants'],
+    'node:fs/promises': ['FileHandle', 'lstat', 'open', 'realpath'],
+    'node:path': ['join', 'relative'],
+  }],
+  ['fs/identity.ts', { 'node:fs': ['BigIntStats'] }],
+  ['fs/reader.ts', { 'node:fs/promises': ['FileHandle'] }],
+].map(([file, imports]) => [join(storageSource, file), imports]));
+
+const storageImports = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: { boundary: 'The module "{{specifier}}" is outside this Storage module’s import allowlist.' },
+  },
+  create(context) {
+    return {
+      'ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration'(node) {
+        const { source } = node;
+        const specifier = source.value;
+        const filename = context.filename;
+        if (specifier === '@api-scenario-studio/model') return;
+
+        if (isLocalSource(filename, specifier, storageSource)) {
+          const target = fileURLToPath(new URL(specifier, pathToFileURL(filename))).slice(0, -3) + '.ts';
+          if (!pureStorageFiles.has(filename) || pureStorageFiles.has(target)) return;
         }
+
+        if (specifier === '@api-scenario-studio/validation' &&
+          (filename === join(storageSource, 'load.ts') || filename === join(storageSource, 'diagnostics.ts'))) return;
+        const names = storageBuiltins.get(filename)?.[specifier];
+        if (node.type === 'ImportDeclaration' && names && node.specifiers.length > 0 &&
+          node.specifiers.every((item) => item.type === 'ImportSpecifier' && names.includes(item.imported.name))) return;
+
         context.report({ node: source, messageId: 'boundary', data: { specifier } });
       },
     };
@@ -244,6 +297,28 @@ export default defineConfig(
         { selector: 'ImportExpression', message: 'Use static ESM imports in validation source.' },
         { selector: 'TSImportEqualsDeclaration', message: 'Use ESM import declarations in validation source.' },
         { selector: 'TSImportType', message: 'Use a static import type declaration in validation source.' },
+      ],
+      '@typescript-eslint/triple-slash-reference': [
+        'error',
+        { lib: 'never', path: 'never', types: 'never' },
+      ],
+    },
+  },
+  {
+    name: 'storage/read-only-boundary',
+    files: ['packages/storage/src/**/*.{ts,tsx,mts,cts}'],
+    plugins: { 'storage-architecture': { rules: { imports: storageImports } } },
+    rules: {
+      'storage-architecture/imports': 'error',
+      'no-restricted-globals': ['error', {
+        globals: [...prohibitedModelGlobals, 'globalThis', 'TextDecoder', 'TextEncoder'],
+        checkGlobalObject: true,
+      }],
+      'no-restricted-syntax': [
+        'error',
+        { selector: 'ImportExpression', message: 'Use static ESM imports in Storage source.' },
+        { selector: 'TSImportEqualsDeclaration', message: 'Use ESM import declarations in Storage source.' },
+        { selector: 'TSImportType', message: 'Use a static import type declaration in Storage source.' },
       ],
       '@typescript-eslint/triple-slash-reference': [
         'error',

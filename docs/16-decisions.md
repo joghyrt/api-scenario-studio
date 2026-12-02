@@ -4,7 +4,7 @@
 |---|---|---|---|
 | [ADR-001](#adr-001--nodejs-22-runtime) | Accepted | Node.js 22, npm workspaces, strict TypeScript, ESM and repository text conventions | One pinned toolchain and one root lockfile |
 | ADR-002 | Proposed | Local browser UI + Node server | Avoid heavy desktop wrapper initially; need robust local control authentication |
-| ADR-003 | Proposed | Declarative filesystem source of truth | Git diffs, portability; need atomicity, revision checks and migrations |
+| ADR-003 | Accepted for the source of truth | Declarative filesystem-owned workspace definitions | Transactional writes, locking and migrations remain pending |
 | ADR-004 | Proposed | Pure engine + adapters | Shared UI/CLI behavior, easy tests; boundaries should remain pragmatic |
 | ADR-005 | Proposed | Per-run state and listeners | Avoid shared test contamination; resource caps and cleanup essential |
 | ADR-006 | Proposed | No arbitrary scripts / proxy in 0.1 | Reduces attack surface; some imports cannot be faithfully represented |
@@ -12,13 +12,14 @@
 | ADR-008 | Proposed | Apache-2.0 source and separate OFL fonts | Permissive reuse and patent terms; requires maintainer authorization and notices |
 | ADR-009 | Proposed | Medeo Sans/Mono, no remote font loading | Consistent multilingual UI and code readability; pinned assets need license check |
 | ADR-010 | Proposed | No telemetry or account for local core | Trust and offline operation; adoption measurement must be opt-in |
-| ADR-011 | Proposed | JSON canonical format | Familiar parsers, stable diff; YAML importer later; separate human authoring ergonomics |
+| ADR-011 | Accepted for the input profile | Strict UTF-8 JSON, explicit BOM and decoded duplicate-key rejection, safe JSON policy | Key order, number spelling and revision hashing belong to M1.04 |
 | ADR-012 | Proposed | Redacted traces by default | Diagnostics without accidental payload exposure; cannot guarantee all secrets detected |
 | [ADR-013](#adr-013--static-code-quality) | Accepted | Type-aware ESLint and model boundary checks | Dedicated formatter deferred to the beginning of M4 by maintainer decision |
 | [ADR-014](#adr-014--testing-foundation) | Accepted within M0.05 scope | Node.js Test Runner and unified verification | No additional test dependencies for the current foundation |
 | [ADR-015](#adr-015--foundation-ci-and-supply-chain-verification) | Accepted | Hosted Foundation matrix, minimum runtime and supply-chain evidence | All five checks passed on the Foundation merge and are required on protected main |
 | [ADR-016](#adr-016--workspace-v1-domain-contracts) | Accepted — initial static Workspace v1 contract scope | Initial Workspace v1 domain contracts | Validation, runtime semantics and additional format decisions remain open |
 | [ADR-017](#adr-017--workspace-v1-runtime-validation-architecture) | Accepted | Workspace v1 runtime validation | Bounded safety, Draft 2020-12, reviewed Ajv 8.20.0 graph, stable diagnostics and a separate semantic stage |
+| [ADR-018](#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement) | Accepted within M1.03c scope | Workspace storage architecture, bounded parsing and filesystem confinement | Authorized local root, bounded cross-file acceptance and immutable snapshots |
 
 ## ADR-001 — Node.js 22 runtime
 
@@ -180,6 +181,29 @@ Validation inside model adds runtime dependencies to a platform-independent doma
 The installed npm graph preserves ESLint's Ajv 6.15.0 and includes Ajv 8.20.0 with fast-deep-equal 3.1.3, fast-uri 3.1.9, json-schema-traverse 1.0.0 and require-from-string 2.0.2. Registry archive hashes and resolved pins match the review. The 17 embedded JSON Schema meta-schemas match exact historical snapshots and carry the retained BSD-3-Clause notice. Schema tests enforce scalar comparisons and exclude payload uniqueness keywords. [Dependency evidence](17-validation.md#exact-dependency-review) · [Attribution](../THIRD_PARTY_NOTICES.md#ajv-8200-embedded-json-schema-meta-schemas)
 
 M1.02b local acceptance is recorded. M1.02c retains the structural and generic JSON entry points and adds the complete single-document validators documented in the validation contract. The model, schemas, approved dependencies and attribution retain their accepted scope. M1.03 owns parsing, filesystem and cross-file checks. M2/M3 own transport, template rendering, runtime state and capture evaluation. The remaining Workspace v1 format and later milestone decisions retain their existing scope. [Delivery sequence](17-validation.md#m102b-and-m102c-implementation-sequence)
+
+## ADR-018 — Workspace storage architecture, bounded parsing and filesystem confinement
+
+**Status** Accepted within the M1.03c authorization.
+
+**Context and accepted scope**
+
+The local M1.03a baseline passed with 181 runtime tests and 62 negative declaration cases. M1.03b accepts the dedicated Storage boundary and the established safe JSON profile. ADR-003 accepts declarative filesystem-owned definitions as the source of truth. ADR-011 accepts strict UTF-8 JSON with explicit rejection of a leading BOM, duplicate decoded keys and unsafe JSON. Transactional writes, locking and migrations remain later work. Canonical key ordering, number spelling and revision hashing belong to M1.04.
+
+**Implemented decision ledger**
+
+| Decision | Accepted implementation or deferral |
+|---|---|
+| Parser and file ingress | Keep bounded syntax preflight plus native parsing and the existing result shape. Add the derived direct-text ceiling and independent byte checks. Preserve numbers and escaped Unicode. |
+| Root, links and scope | Authorize the canonical target in a trusted callback and bind an opaque capability to its identity. Check static layout, regular single-link documents and supported filesystem evidence. Refuse observed changes. Hostile local writers and undetectable mounts or aliases are outside the portable guarantees. |
+| Reads and budgets | One handle at a time, available protective flags, explicit position and one overflow byte. Charge the final path sample to the original inspection budget. Count up to 10,000 rules across all supported services. |
+| Cross-file acceptance | Use distinct service and scenario ID indexes and resolve requests by exact service ID. Reject duplicate physical sources and preserve manifest order. |
+| Public API | Require a genuine authorized root token for complete loading. Deep-freeze the loader's privately owned definitions and source metadata with private lookup indexes. Preserve the individual-document candidate API for its established use. |
+| Compatibility | Retain exact original bytes for each newer source and resample all read sources before complete compatibility publication. A newer manifest supplies no traversal plan. Definite errors take precedence. An unknown newer service can make an otherwise missing service ID indeterminate. |
+| Fixture keys | Use exact manifest-relative paths. Check the first decoded pointer token against the namespace for lookups without an explicit default. Runtime owns deeper lookup, defaults and rendered types. |
+| Declaration graph | Install exact dev-only `@types/node@22.20.7` with `undici-types@6.21.0` after registry, archive, TypeScript, attribution and audit checks. |
+
+Atomic disk state, write preconditions and stronger namespace isolation require separate design. Sampled metadata provides best-effort evidence for ordinary changes. Independent review and hosted checks await publication. The existing parser retains its platform-independent scope. [Storage and platform contract](18-storage.md) · [Dependency notices](../THIRD_PARTY_NOTICES.md#storage-node-declarations)
 
 ## Checkout reference workspace
 

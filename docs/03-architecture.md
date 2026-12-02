@@ -32,7 +32,7 @@ As the packages arrive, keep pure behavior tests with each package and add integ
 
 ## Workspace monorepo
 
-`@api-scenario-studio/model` exports recursive JSON types, the schema version and predicate, and the Workspace v1 domain contracts. It is platform-independent and has no external runtime dependencies. `@api-scenario-studio/validation` checks untrusted inert JSON and validates the structure and semantics of versioned single documents. Storage will enforce filesystem and cross-file invariants. Engine, runtime, runner and contract integration will consume definitions through the package exports. Execution state, listeners and scenario variables belong to their owning layers. [Workspace v1 contracts](04-workspace-format.md#fields-and-semantics)
+`@api-scenario-studio/model` exports recursive JSON types, the schema version and predicate, and the Workspace v1 domain contracts. It is platform-independent and has no external runtime dependencies. `@api-scenario-studio/validation` checks untrusted inert JSON and validates the structure and semantics of versioned single documents. Storage owns filesystem authorization, confined reads and cross-file acceptance. Engine, runtime, runner and contract integration will consume definitions through the package exports. Execution state, listeners and scenario variables belong to their owning layers. [Workspace v1 contracts](04-workspace-format.md#fields-and-semantics)
 
 The [checkout reference workspace](../examples/checkout/README.md) is a portable directory of synthetic definitions outside the npm workspace packages. Integration tests check its references and consistency and copy it to a renamed temporary directory. Product packages will use it in their respective milestone tests.
 
@@ -77,7 +77,11 @@ flowchart LR
 
 ## M1.02 validation boundary
 
-Storage and future contract adapters will consume `@api-scenario-studio/validation` through its public exports. Validation depends on the platform-independent model and Ajv 8.20.0. It inspects bounded JSON, makes one owned copy, classifies versions, applies packaged Draft 2020-12 schemas and runs local semantic checks. Storage owns parsing, filesystem confinement, cross-file identity and stable revision snapshots. The local Node service is the validation boundary for future CLI and Studio consumers. [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture) · [Validation contract](17-validation.md)
+Storage and future contract adapters will consume `@api-scenario-studio/validation` through its public exports. Validation depends on the platform-independent model and Ajv 8.20.0. It inspects bounded JSON, makes one owned copy, classifies versions, applies packaged Draft 2020-12 schemas and runs local semantic checks. M1.03 Storage owns parsing, filesystem confinement, cross-file identity and stable loaded snapshots. Revision hashing follows in M1.04. The local Node service is the validation boundary for future CLI and Studio consumers. [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture) · [Validation contract](17-validation.md)
+
+## M1.03 Storage boundary
+
+The Storage workspace exposes an ES2023-only bounded text parser, an authorized document candidate API and a complete workspace API. Its host modules consume public Model and Validation and narrow Node filesystem, path and decoding APIs. Complete loading checks cross-file requirements, resamples source metadata and publishes immutable owned data. [Storage specification](18-storage.md)
 
 ## Process and data flow
 

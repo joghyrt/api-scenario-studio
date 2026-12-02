@@ -35,6 +35,9 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | M1.02b JSON Safety & Structural Validation | After approval, implement the validation package, schemas, own-data checks, version classification, structural checks and CI integration. |
 | M1.02c Semantic Validation & Acceptance | Complete single-document semantic validation and verify all maintained JSON definitions. Independent review, merge and hosted verification are recorded in the [M1.02 acceptance record](implementation-status.md#m102-independent-review-and-hosted-acceptance). |
 | M1.03 Workspace Loading & Diagnostics | Bounded loading, cross-file checks and actionable diagnostics at the confined filesystem boundary. |
+| M1.03a Storage Architecture & Bounded JSON Parsing | Propose the filesystem contract, evaluate platform capabilities and integrate the pure parser. |
+| M1.03b Confined Filesystem Loading | After approval, implement root authorization, bounded reads, decoding, referenced files and compatibility diagnostics. |
+| M1.03c Cross-file Validation & Snapshot Acceptance | After approval, implement aggregate rule and cross-file checks, final consistency, immutable snapshots and complete workspace acceptance. |
 | M1.04 Canonical Serialization & Revision Hash | Canonical output and unambiguous digest inputs for definitions and referenced assets. |
 | M1.05 Workspace Save & Atomic Writes | Validated writes, atomic replacement and failure cleanup. |
 | M1.06 Revision Conflicts & Writer Coordination | Stale-revision detection and coordinated writes that preserve existing files and drafts. |
@@ -47,9 +50,11 @@ M1.02a–c used `feat/m1-02-runtime-validation` and shipped together in [PR #3](
 
 ### M1.03 storage requirements
 
+Use one local branch for M1.03a–c. Architecture review follows M1.03a. One implementation PR may follow local M1.03c acceptance and publication approval. [Storage specification and delivery gates](18-storage.md#delivery-and-approval-gates)
+
 - Bound raw reads before JSON parsing. Decode UTF-8 strictly, reject duplicate keys including escaped equivalent names, and protect parsing depth. Set aggregate workspace budgets for bytes and memory alongside the aggregate rule limit.
 - Specify the filesystem trust and threat model and the allowed filesystem object types and hard-link policy. Apply portable lexical checks and actual filesystem confinement. Address symlinks and path replacement on each supported operating system.
-- Validate cross-file service and scenario identity uniqueness and resolve request `serviceId` references, fixture namespaces and aliases. Establish stable snapshot ownership and sanitize file-context diagnostics.
+- Validate cross-file service and scenario identity uniqueness, every request `serviceId` and fixture key prerequisites using exact manifest-relative paths. Resample source metadata with the existing budget before publishing an owned immutable snapshot. Sanitize file-context diagnostics.
 - Preserve original bytes for unsupported newer versions and support read-only compatibility. M1.04 owns canonical serialization and revision hashing. M1.05 and later tasks retain writes and transactional mutation. New wire formats and numerical limits remain decisions for the relevant storage task.
 
 ## M4 formatter prerequisite
@@ -67,18 +72,18 @@ Prettier 3.10.1 and ESLint Stylistic 6.0.1 remain outside the M0 installation. F
 
 | Category | Current coverage | Planned product coverage |
 |---|---|---|
-| Foundation and quality | Runtime and toolchain guards, ESLint diagnostics and both workspace package boundaries | Configuration and build-tool checks for later packages |
-| Unit | Public model version API, validation JSON safety, version classification, structure and diagnostic bounds | Semantic validation, matchers, state transitions, deterministic values, transformations and report formatting |
-| Integration | Local workspace resolution, isolated ESM consumer, schema identity and byte parity, checkout integrity and complete single-document validation, real IPv4 loopback with a test listener | Storage recovery, runtime lifecycle, sequences, context isolation, timeouts, cancellation and control-plane access |
-| Compile-time | Accepted and rejected model and validation inputs against generated public declarations | Public TypeScript APIs of later workspaces |
+| Foundation and quality | Runtime and toolchain guards, ESLint diagnostics and workspace package boundaries | Configuration and build-tool checks for later packages |
+| Unit | Public model version API, validation JSON safety, version classification, structure and diagnostic bounds, and bounded JSON parsing | Semantic validation, matchers, state transitions, deterministic values, transformations and report formatting |
+| Integration | Local workspace resolution, isolated ESM consumer, schema identity and byte parity, complete checkout loading and snapshot acceptance, real IPv4 loopback with a test listener | Storage recovery, runtime lifecycle, sequences, context isolation, timeouts, cancellation and control-plane access |
+| Compile-time | Accepted and rejected model, validation and parser inputs against generated public declarations | Public TypeScript APIs of later workspaces |
 | Contract | Planned | Control API, CLI machine output, workspace compatibility and OpenAPI import |
 | End-to-end | Planned | Playwright through the real Studio with the synthetic checkout journey, including keyboard, themes and local operation |
 
-Use `node:test` and `node:assert/strict`. Name cases for observable behavior. Keep guard tests in `scripts/**/check-runtime*.test.mjs` or `scripts/**/check-toolchain*.test.mjs` and quality tests in `scripts/**/check-quality*.test.mjs`. Workspace unit tests use `packages/{model,validation}/tests/**/*.test.mjs`, integration tests use `tests/integration/**/*.test.mjs`, and type cases use `*.types.ts` in each workspace's test directory. Register each runtime test file explicitly in its root script and register package unit files in the coverage command. The quality suite checks those lists against the files on disk.
+Use `node:test` and `node:assert/strict`. Name cases for observable behavior. Keep guard tests in `scripts/**/check-runtime*.test.mjs` or `scripts/**/check-toolchain*.test.mjs` and quality tests in `scripts/**/check-quality*.test.mjs`. Workspace unit tests use `packages/{model,validation,storage}/tests/**/*.test.mjs`, integration tests use `tests/integration/**/*.test.mjs`, and type cases use `*.types.ts` in each workspace's test directory. Register each runtime test file explicitly in its root script and register package unit files in the coverage command. The quality suite checks those lists against the files on disk.
 
 Keep tests independent. Use deterministic synthetic inputs, unique owned temporary paths, IPv4 loopback with OS-assigned ports, shell-free bounded subprocesses and explicit async deadlines. Register teardown upon acquisition and make cleanup failures visible. Keep concurrently running suites away from shared mutable fixtures and build output.
 
-Future test work includes property tests for serialization and bounded parsing, visual checks for clipping and contrast, and performance measurements on documented hardware.
+Future test work includes property tests for serialization and cross-platform confined loading, visual checks for clipping and contrast, and performance measurements on documented hardware.
 
 ## Developer commands
 
@@ -86,7 +91,7 @@ Verify the exact toolchain versions, then run `npm run check:runtime`, `npm run 
 
 `npm run verify` runs the runtime guard, toolchain guard, ESLint, TypeScript typecheck and `npm test` in order. `npm test` forces one production build, then runs `test:foundation`, `test:quality`, `test:unit`, `test:integration` and `test:types`. Each stage begins after the previous stage succeeds. Run `npm run build -- --force` before standalone unit, integration or type checks. `test:model` builds and runs model unit and type checks.
 
-`npm run test:coverage` uses experimental Node.js 22 coverage for loaded compiled model and validation JavaScript in the unit suites. It reports lines, branches and functions with source-map remapping disabled. Declaration files, maps, schema assets, tests, development tooling and dependencies lie outside this scope. It has no repository-wide threshold. [Node.js coverage documentation](https://nodejs.org/download/release/latest-jod/docs/api/test.html#collecting-code-coverage)
+`npm run test:coverage` uses experimental Node.js 22 coverage for loaded compiled model, validation and Storage JavaScript in unit suites and confined Storage integration cases. It reports lines, branches and functions with source-map remapping disabled. Declaration files, maps, schema assets, tests, development tooling and dependencies lie outside this scope. It has no repository-wide threshold. [Node.js coverage documentation](https://nodejs.org/download/release/latest-jod/docs/api/test.html#collecting-code-coverage)
 
 Registry audit is separate. Dedicated formatting checks are scheduled for the beginning of M4. Browser tests with locally provisioned Chromium and application development and startup commands are planned. [Current commands](../README.md#verification)
 
@@ -94,7 +99,7 @@ Registry audit is separate. Dedicated formatting checks are scheduled for the be
 
 The workflow runs on pushes to `main`, pull requests targeting `main` and manual dispatch. The primary matrix uses `ubuntu-24.04` (x64), `windows-2025` (x64) and `macos-15` (arm64). All jobs have a 15-minute timeout. A run in progress keeps its slot within its event, ref and SHA group. Distinct revisions can complete independently. [Workflow](../.github/workflows/ci.yml) · [GitHub runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 10.9.9. Both guards run before the uncached root install. The matrix runs `npm run verify` and checks tracked files with `git diff --exit-code HEAD --`. The job named `Model on Node.js 22.21.0` builds both packages with the development toolchain, switches to 22.21.0 and invokes the package unit suites, including semantics, and ESM/schema consumer suites directly with `node --test`. [Node.js distribution index](https://nodejs.org/dist/index.json)
+Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 10.9.9. Both guards run before the uncached root install. The matrix runs `npm run verify` and checks tracked files with `git diff --exit-code HEAD --`. The job named `Model on Node.js 22.21.0` builds the workspace packages with the development toolchain, switches to 22.21.0 and invokes the package unit suites and ESM, schema and checkout parsing integration suites directly with `node --test`. [Node.js distribution index](https://nodejs.org/dist/index.json)
 
 The Ubuntu supply-chain job runs `npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org`. Advisory findings appear in the vulnerability report. A registry or transport failure produces an npm error diagnostic. Either preserves the command's non-zero status and fails the job. The audit performs no remediation and reports only registry-known advisories at execution time. The ordinary `verify` pipeline has no registry audit. [npm audit documentation](https://docs.npmjs.com/cli/v10/commands/npm-audit/)
 

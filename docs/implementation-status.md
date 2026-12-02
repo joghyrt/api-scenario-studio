@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M1.01 is merged and verified. M1.02 single-document validation passed independent source review, merged and passed all five post-merge checks. M1.03 has not started.
+- **Current phase** M1 File model and storage. M1.01 is merged and verified. M1.02 single-document validation passed independent source review, merged and passed all five post-merge checks. The M1.03a and M1.03b local checkpoints are accepted. M1.03c complete workspace loading passed local verification and awaits independent review and hosted checks.
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -451,7 +451,45 @@ The independent reviewer checked PR SBOM artifact metadata. The publication veri
 
 The review covers bounded inert inputs and the maintained schema catalog. Object reflection can allocate before key counts are known and can invoke traps on out-of-contract Proxies. Callers own the copied result and can mutate it where types permit. Diagnostic bounds cap returned output. Synchronous execution has no hard deadline. Offline evidence uses process-level guards. The Ajv issue #2624 mitigation applies to this schema set and entry point. Public consumers must account for the response and request unions and the added `ValidationInternalError` `semantics` phase.
 
-M1.03 remains unstarted and requires separate maintainer direction. It owns filesystem access, cross-file checks and stable snapshots. Runtime template evaluation, post-render validation, HTTP and scenario execution, OpenAPI import and Q14 production checkout acceptance remain future work. [M1.03 storage requirements](11-delivery.md#m103-storage-requirements)
+The M1.02 review documentation merged in PR #4. The final accepted main revision is `e84e105c287f4657fe29dc76b3bc5c11ef42c70a`, tree `8c95b69e0c541ca0e8a702aa082d617a8edfcc2c`. Final main run 46878908893 passed on all three primary platforms, the Node.js 22.21.0 job and audit/SBOM. The main branch protection API also confirmed the five required check names. The historical closure environment restriction on loopback and temporary Ajv links remains a limitation of that run. It is separate from the successful hosted checks and the later unrestricted M1.03a baseline. [Review documentation PR](https://github.com/joghyrt/api-scenario-studio/pull/4) · [Final main CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893)
+
+### M1.03a Storage architecture and bounded JSON parsing
+
+The local `feat/m1-03-workspace-loading` branch introduced the pure Storage JSON text parser and proposed the confinement, diagnostic, version and snapshot contracts. ADR-018 was proposed at this checkpoint. The maintainer later accepted the local M1.03a results and approved the precise M1.03b scope. Cross-file validation and snapshots belong to M1.03c. Runtime template evaluation, HTTP and scenario execution, OpenAPI import and Q14 production checkout acceptance remain future work. [Storage specification](18-storage.md) · [ADR-018](16-decisions.md#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement)
+
+| Verification | Observed on Windows x64 |
+|---|---|
+| Starting and final baseline | Both guards and scripts-disabled clean install passed with Node.js 22.23.5 and npm 10.9.9. Starting `verify` passed. Final `test` and `verify` passed 181 unique runtime cases (38 foundation, 43 quality, 80 unit and 20 integration), with zero failures, cancellations or skips. |
+| Build and declarations | Root lint (zero errors and warnings), typecheck, build and `test:types` passed. The compiled consumer fixtures retain 58 prior negative cases and add four. Test-only reads parsed and validated all five maintained checkout JSON files. |
+| Minimum Node | SHA-256 verified official Windows x64 Node.js 22.21.0 binary passed the runtime guard and 88 applicable compiled tests. This subset adds 13 tests to the prior 75. |
+| Unit coverage | 80 tests. Combined loaded JavaScript coverage is 97.87% lines, 94.13% branches and 98.06% functions. Differential testing compares 512 generated synthetic inputs within one unit test. |
+| Supply chain | The full online audit returned no known vulnerabilities. The CycloneDX 1.5 SBOM lists 105 components (102 external and three internal workspaces). The graph has five runtime-reachable external components. The historical filtered-SBOM limitation still applies. The lockfile adds only Storage metadata and its workspace link. |
+| Platform and hosted status | The isolated Windows NTFS probe confirmed link, identity, change and decoder behavior on 22.21.0. Linux and macOS filesystem probes were unavailable locally. All required job names and action pins are preserved. M1.03a hosted execution awaits publication. |
+
+### M1.03b confined workspace candidate loading
+
+Storage implements two-phase canonical root authorization, bounded read-only handle operations, strict UTF-8 without a leading BOM, approved aggregate input limits, sanitized diagnostics and individually validated ordered document candidates. Newer definitions preserve their own original bytes, available through a copy operation. The maintainer accepted this local checkpoint based on the submitted summary. Independent inspection of the complete unpublished source and external verification report remains pending. [Scope and decision ledger](16-decisions.md#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement)
+
+| Verification | Observed on Windows x64 |
+|---|---|
+| Baseline and final | The starting 181 runtime and 62 negative type cases were preserved. Node.js 22.23.5 and npm 10.9.9 passed the guards and scripts-disabled clean install. Final `test` and `verify` passed 209 runtime cases, including 28 new cases, with zero failures, cancellations or skips. |
+| Build and declarations | Root lint (zero errors and warnings), typecheck, build and `test:types` passed. Five negative consumer checks bring the total to 67. Storage's parser also typechecks with empty ambient types. |
+| Coverage and minimum runtime | Coverage ran 107 tests across configured units and Storage loading integration. Loaded JavaScript reached 97.89% lines, 94.52% branches and 98.69% functions. The SHA-256 verified Node.js 22.21.0 Windows executable passed 115 compiled checks. |
+| Checkout and platform | Production Storage loaded five JSON documents from the maintained checkout and a renamed copy. Windows NTFS tests exercised links, junctions and ordinary file identity. Deterministic test operations covered read sequencing, protection before content access, failure and cancellation cleanup. Linux and macOS were unavailable locally. Hosted execution awaits publication. |
+| Supply chain | Both online audits returned zero known findings. CycloneDX 1.5 contains 107 components, including 104 external and three internal packages. Five external packages are runtime-reachable. The two new MIT declaration distributions are development-only. All 102 existing external lock entries are preserved. |
+
+### M1.03c complete workspace loading
+
+`loadWorkspace` accepts a genuine authorized root token and performs cross-file checks and a bounded final filesystem pass. It publishes an immutable `WorkspaceSnapshot` or a separate compatibility or failure result. The maintained checkout and a renamed copy returned two services, one scenario, one fixture and three aggregate rules. All three checkout requests resolved through the service index. Template evaluation and HTTP or scenario execution remain future work. [Storage API and guarantees](18-storage.md)
+
+| Verification | Observed result |
+|---|---|
+| Windows x64 | Scripts-disabled clean install and `npm run verify` passed under Node.js 22.23.5 and npm 10.9.9. The 225 runtime cases include all 209 prior cases, with zero failures, cancellations or skips. Lint had zero errors and warnings. Public declaration checks contain 85 expected negative cases, including all 67 previous cases. |
+| Coverage | 123 cases executed with Node.js coverage. The loaded project-owned JavaScript reached 98.39% lines, 95.14% branches and 98.89% functions. Snapshot construction, cross-file checks and final inspection were exercised. |
+| Minimum runtime | The official SHA-256 verified Node.js 22.21.0 Windows executable passed all 131 registered compiled cases. The original 115-case set also passed separately. |
+| Linux x64 and macOS | The Debian 12.15 Docker container on a WSL2 Linux kernel passed 224 runtime cases and skipped the Windows-only junction case. The official Node.js 22.21.0 Linux binary passed 130 compiled cases with the same skip. macOS was unavailable locally. |
+| Supply chain | The online full and production audits each returned zero known vulnerabilities. The full SBOM contains 107 components. The installed runtime closure has five external distributions. The npm production-filtered SBOM still omits the shared `fast-deep-equal` package. The M1.03b lockfile and attribution are unchanged. |
+| Gates | Independent source review, publication authorization and hosted verification are pending. Q14 requires future HTTP and scenario execution. M1.04 retains canonical serialization and revision hashing. |
 
 ## Open decisions and specification gaps
 

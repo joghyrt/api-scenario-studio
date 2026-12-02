@@ -160,12 +160,16 @@ test('npm test commands register every maintained runtime test in their scopes',
   const { scripts } = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
   const modelTests = 'packages/model/tests/**/*.test.mjs';
   const validationTests = 'packages/validation/tests/**/*.test.mjs';
+  const storageTests = 'packages/storage/tests/**/*.test.mjs';
+  const storageIntegration = [
+    'tests/integration/storage-loading.integration.test.mjs', 'tests/integration/storage-acceptance.integration.test.mjs',
+  ];
   for (const [command, patterns] of [
     ['test:foundation', ['scripts/**/check-runtime*.test.mjs', 'scripts/**/check-toolchain*.test.mjs']],
     ['test:quality', ['scripts/**/check-quality*.test.mjs']],
-    ['test:unit', [modelTests, validationTests]],
+    ['test:unit', [modelTests, validationTests, storageTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
-    ['test:coverage', [modelTests, validationTests]],
+    ['test:coverage', [modelTests, validationTests, storageTests, ...storageIntegration]],
   ]) {
     const files = [];
     for await (const file of glob(patterns, { cwd })) {
@@ -174,6 +178,78 @@ test('npm test commands register every maintained runtime test in their scopes',
     assert.ok(files.length > 0, `No tests found for ${command}`);
     const registered = scripts[command].split(' --test ')[1].split(' ');
     assert.deepEqual(registered.sort(), files.sort(), `Update the registered test paths in ${command}`);
+  }
+});
+
+test('Storage parser participates in the build, public checks and minimum-runtime job', async () => {
+  const read = (file) => readFile(join(cwd, file), 'utf8');
+  const [{ scripts }, { references }, workflow] = await Promise.all([
+    read('package.json').then(JSON.parse),
+    read('tsconfig.json').then(JSON.parse),
+    read('.github/workflows/ci.yml'),
+  ]);
+  assert.ok(references.some(({ path }) => path === './packages/storage'));
+  assert.match(scripts.typecheck, /tsc -p packages\/storage\/tsconfig\.json/);
+  assert.match(scripts['test:types'], /tsc -p packages\/storage\/tests\/tsconfig\.json/);
+  assert.ok(scripts['test:coverage'].includes('packages/storage/dist/**/*.js'));
+  const minimumJob = workflow.split('  minimum-runtime:\n')[1]?.split('  supply-chain:\n')[0];
+  assert.ok(minimumJob, 'Expected the maintained minimum-runtime job');
+  const registered = new Set(minimumJob.match(/(?:packages|tests)\/[^\s]+\.test\.mjs/g));
+  assert.ok(registered.has('tests/integration/storage-package.integration.test.mjs'));
+  assert.ok(registered.has('tests/integration/storage-loading.integration.test.mjs'));
+  assert.ok(registered.has('tests/integration/storage-acceptance.integration.test.mjs'));
+  assert.ok(scripts.typecheck.includes('packages/storage/tsconfig.parser.json'));
+  let unitCount = 0;
+  for await (const file of glob('packages/storage/tests/**/*.test.mjs', { cwd })) {
+    assert.ok(registered.has(file.replaceAll('\\', '/')), file);
+    unitCount += 1;
+  }
+  assert.ok(unitCount > 0, 'Expected Storage unit tests');
+});
+
+test('Storage lint limits the parser to its own modules, the public model and ECMAScript', { timeout: 15_000 }, async () => {
+  const filePath = 'packages/storage/src/index.ts';
+  const [positive] = await eslint.lintText([
+    'export type { JsonValue } from "@api-scenario-studio/model";',
+    'export { parseJsonText } from "./json/parser.js";',
+  ].join('\n'), { filePath });
+  assert.deepEqual(positive.messages, []);
+
+  const importRule = 'storage-architecture/imports';
+  const negativeSources = [
+    ['import "@api-scenario-studio/model/dist/index.js";', importRule],
+    ['import "../../model/src/json.js";', importRule],
+    ['import "@api-scenario-studio/validation";', importRule],
+    ['import "node:fs/promises";', importRule],
+    ['import "node:child_process";', importRule],
+    ['import "node:http";', importRule],
+    ['export const load = import("node:module");', syntaxRule],
+    ['export const network = globalThis.fetch;', globalRule],
+    ['export const decoder = new TextDecoder();', globalRule],
+  ];
+  const [negative] = await eslint.lintText(negativeSources.map(([source]) => source).join('\n'), { filePath });
+  assert.equal(negative.fatalErrorCount, 0, JSON.stringify(negative.messages));
+  for (const [index, [, rule]] of negativeSources.entries()) {
+    assert.ok(negative.messages.some(({ line, ruleId, severity }) =>
+      line === index + 1 && ruleId === rule && severity === 2), `Expected ${rule} on line ${index + 1}`);
+  }
+});
+
+test('Storage permits only owning modules and named read-only host imports', { timeout: 15_000 }, async () => {
+  const [yes] = await eslint.lintText(
+    'export { open, lstat } from "node:fs/promises";\nimport { realpath } from "node:fs/promises";\nexport { realpath };',
+    { filePath: 'packages/storage/src/fs/confined.ts' },
+  );
+  assert.deepEqual(yes.messages.map(({ ruleId, line }) => [ruleId, line]), [['storage-architecture/imports', 1]]);
+  for (const [filePath, source] of [
+    ['packages/storage/src/json/parser.ts', 'import "./decode.js";'],
+    ['packages/storage/src/json/parser.ts', 'import { open } from "node:fs/promises";'],
+    ['packages/storage/src/fs/confined.ts', 'import { writeFile } from "node:fs/promises";'],
+    ['packages/storage/src/fs/root.ts', 'import { exec } from "node:child_process";'],
+    ['packages/storage/src/fs/root.ts', 'import { request } from "node:http";'],
+  ]) {
+    const [no] = await eslint.lintText(source, { filePath });
+    assert.ok(no.messages.some(({ ruleId }) => ruleId === 'storage-architecture/imports'), source);
   }
 });
 
