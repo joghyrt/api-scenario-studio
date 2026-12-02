@@ -34,7 +34,7 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | M1.02a Validation Architecture & Dependency Review | Propose the format contract, validator boundary, dependency adoption and tests. Stop for maintainer review. |
 | M1.02b JSON Safety & Structural Validation | After approval, implement the validation package, schemas, own-data checks, version classification, structural checks and CI integration. |
 | M1.02c Semantic Validation & Acceptance | Complete single-document semantic validation and verify all maintained JSON definitions. Independent review, merge and hosted verification are recorded in the [M1.02 acceptance record](implementation-status.md#m102-independent-review-and-hosted-acceptance). |
-| M1.03 Workspace Loading & Diagnostics | Bounded loading, cross-file checks and actionable diagnostics at the confined filesystem boundary. |
+| M1.03 Workspace Loading & Diagnostics | Bounded loading, cross-file checks and actionable diagnostics at the confined filesystem boundary. Implementation accepted after independent source review and post-merge CI. [Acceptance record](implementation-status.md#m103-final-implementation-acceptance) |
 | M1.03a Storage Architecture & Bounded JSON Parsing | Propose the filesystem contract, evaluate platform capabilities and integrate the pure parser. |
 | M1.03b Confined Filesystem Loading | After approval, implement root authorization, bounded reads, decoding, referenced files and compatibility diagnostics. |
 | M1.03c Cross-file Validation & Snapshot Acceptance | After approval, implement aggregate rule and cross-file checks, final consistency, immutable snapshots and complete workspace acceptance. |
@@ -50,12 +50,24 @@ M1.02a–c used `feat/m1-02-runtime-validation` and shipped together in [PR #3](
 
 ### M1.03 storage requirements
 
-Use one local branch for M1.03a–c. Architecture review follows M1.03a. One implementation PR may follow local M1.03c acceptance and publication approval. [Storage specification and delivery gates](18-storage.md#delivery-and-approval-gates)
+M1.03a–c used a single local implementation branch and shipped together after local acceptance and publication approval. PR #5 merged after the original hosted checks passed. Independent engineering source review and successful verification on main support final acceptance of the approved implementation. [Implementation PR](https://github.com/joghyrt/api-scenario-studio/pull/5) · [Storage specification and delivery gates](18-storage.md#delivery-and-approval-gates)
 
 - Bound raw reads before JSON parsing. Decode UTF-8 strictly, reject duplicate keys including escaped equivalent names, and protect parsing depth. Set aggregate workspace budgets for bytes and memory alongside the aggregate rule limit.
 - Specify the filesystem trust and threat model and the allowed filesystem object types and hard-link policy. Apply portable lexical checks and actual filesystem confinement. Address symlinks and path replacement on each supported operating system.
 - Validate cross-file service and scenario identity uniqueness, every request `serviceId` and fixture key prerequisites using exact manifest-relative paths. Resample source metadata with the existing budget before publishing an owned immutable snapshot. Sanitize file-context diagnostics.
 - Preserve original bytes for unsupported newer versions and support read-only compatibility. M1.04 owns canonical serialization and revision hashing. M1.05 and later tasks retain writes and transactional mutation. New wire formats and numerical limits remain decisions for the relevant storage task.
+
+### M1.04 canonical serialization and revision hashing requirements
+
+M1.04 awaits architecture approval, including approval of any proposed ADR-019. Specify the canonical output profile separately from the accepted strict UTF-8 JSON input profile. Define deterministic object key ordering, including numeric-looking property names, preserved array order, two-space indentation, UTF-8 encoding, LF line endings, a trailing newline, exact string escaping, Unicode and unpaired surrogate handling, finite binary64 number representation and the negative-zero policy. [Accepted input profile](18-storage.md#implemented-decoded-text-parser)
+
+Use SHA-256 with versioned, unambiguous digest framing, exact relative-path ordering and length-delimited inputs. Specify canonical versioned definition bytes, exact original fixture bytes and how future referenced contract bytes enter the digest. Define trusted snapshot provenance, unsupported-version behavior and revision stability across permitted definition formatting changes.
+
+M1.03 releases supported source bytes after validation. M1.04 must acquire revision inputs in the same confined loading operation that establishes the accepted snapshot, within its consistency guarantees. An independent fixture reread after publication could pair later bytes with earlier validated data and requires a formally justified consistency mechanism. Keep retained bytes bounded and privately owned, with no mutable buffer exposed to callers. An incomplete compatibility result is ineligible for an ordinary accepted workspace revision.
+
+### M1.07 filesystem security regression requirements
+
+Exercise real POSIX FIFOs and Unix-domain sockets where supported. Bound test execution, clean up owned resources deterministically and verify explicitly that the special-file checks prevent blocking content reads. Add detectable mount-transition tests where supported and report platform capabilities. Report actual mount experiments separately from deterministic adapter tests that supply mocked device metadata. Preserve the same-device bind-mount limitation and continue regression coverage for symlinks, junctions, hard links, cancellation and observable filesystem changes. The additional real special-file and mount experiments remain future work. [Filesystem scope and evidence](18-storage.md#filesystem-threat-model-and-supported-scope)
 
 ## M4 formatter prerequisite
 
@@ -103,7 +115,7 @@ Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 
 
 The Ubuntu supply-chain job runs `npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org`. Advisory findings appear in the vulnerability report. A registry or transport failure produces an npm error diagnostic. Either preserves the command's non-zero status and fails the job. The audit performs no remediation and reports only registry-known advisories at execution time. The ordinary `verify` pipeline has no registry audit. [npm audit documentation](https://docs.npmjs.com/cli/v10/commands/npm-audit/)
 
-After a successful install, the supply-chain job generates the full CycloneDX SBOM, checks its root, checks external lockfile components and both Ajv paths, and retains the file for seven days. The full graph covers shared runtime/development packages. The local review also checks a runtime-only install and audits runtime separately. Embedded meta-schemas, actions, runner tools and software shipped in future artifacts require separate inventory or notices. The full hosted M1.02 audit and SBOM evidence is recorded for both the implementation PR and the merged revision. [M1.02 hosted evidence](implementation-status.md#m102-independent-review-and-hosted-acceptance) · [npm SBOM documentation](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
+After a successful install, the supply-chain job generates the full CycloneDX SBOM, checks its root, checks external lockfile components and both Ajv paths, and retains the file for seven days. The full graph covers shared runtime/development packages. The local review also checks a runtime-only install and audits runtime separately. Embedded meta-schemas, actions, runner tools and software shipped in future artifacts require separate inventory or notices. The M1.02 and M1.03 acceptance records include hosted audit and SBOM evidence for each implementation PR and its merged revision. [M1.02 hosted evidence](implementation-status.md#m102-independent-review-and-hosted-acceptance) · [M1.03 hosted evidence](implementation-status.md#m103-final-implementation-acceptance) · [npm SBOM documentation](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
 
 Dependabot is a follow-up maintenance option. Consider periodic npm and Actions update pull requests after publication review and the first hosted baseline. Each update requires exact-version, compatibility, license and security review. Automatic merging is outside the proposed policy.
 

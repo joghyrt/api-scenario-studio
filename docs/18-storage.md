@@ -2,7 +2,7 @@
 
 ## Status and package boundary
 
-M1.03a and M1.03b passed their local checkpoints. M1.03c completes authorized read-only loading with cross-file acceptance, final consistency verification and immutable workspace snapshots. Independent review and hosted checks are pending. M1.04 owns canonical serialization and hashing. [ADR-018](16-decisions.md#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement)
+M1.03 is accepted for authorized read-only loading with cross-file acceptance, sampled final consistency verification and immutable workspace snapshots. The implementation passed independent engineering source review and all five required hosted checks before and after merge. Canonical serialization and revision hashing belong to M1.04, which has yet to start. [Final implementation acceptance](implementation-status.md#m103-final-implementation-acceptance) · [ADR-018](16-decisions.md#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement)
 
 Storage consumes the public Model and Validation packages. Validation owns individual document checks and uses the reviewed Ajv entry point. The pure parser has an independent ES2023 compilation check with empty ambient types. Storage host modules use named, file-scoped imports for read-only file and path access, strict decoding and compact byte measurement. Descriptor, reader and final verification test operations remain private to the package.
 
@@ -54,18 +54,24 @@ Canonicalizing a link in the selection or its absolute ancestry is allowed. The 
 
 Allow directories for traversal and regular files for documents. Require positive `dev` and `ino` and the root device throughout traversal. Regular files require `nlink = 1`. Reject detectable symbolic links and junctions in the root, special file types, unsupported identities and cross-volume transitions. Same-device bind mounts and some reparse or network forms can remain undetectable. The policy requires a supported local filesystem. A canonical spelling alone provides no proof of identity.
 
-### Node.js 22.21.0 capability evidence
+### Historical M1.03a Node.js 22.21.0 capability probe
 
 | Capability | Windows | Linux | macOS |
 |---|---|---|---|
-| `realpath`, `lstat`, `open`, `FileHandle.stat/read/close` | Exercised on x64 NTFS | Documented API, local experiment pending | Documented API, local experiment pending |
+| `realpath`, `lstat`, `open`, `FileHandle.stat/read/close` | Exercised on x64 NTFS | Documented API, unavailable at this checkpoint | Documented API, unavailable at this checkpoint |
 | BigInt `dev`, `ino`, `nlink`, `size`, `mtimeNs`, `ctimeNs` | Identity, link counts and timestamp types observed | Documented, FS-dependent reliability | Documented, FS-dependent reliability |
 | `O_NOFOLLOW` | Constant absent in tested binary | Expected where exported, final component only | Expected where exported, final component only |
-| `O_NONBLOCK` and `O_NOCTTY` | Constants absent in tested binary | Used where exported, execution pending | Used where exported, execution pending |
+| `O_NONBLOCK` and `O_NOCTTY` | Constants absent in tested binary | Used where exported, untested at this checkpoint | Used where exported, untested at this checkpoint |
 | Link checks | File/directory symlinks and junction detected by `lstat` | POSIX symlink expected | POSIX symlink expected |
 | Directory opened read-only | Returned a handle. Type check rejects it. | Type check required regardless of open outcome | Type check required regardless of open outcome |
 
-The Windows synthetic probe on 22.21.0 checked ordinary nested regular files, path-relative sibling containment, internal/external symlinks, a symlinked intermediate directory, a junction, a hard-link alias, descriptor/path identity, regular-file and parent replacement, truncation/growth, decoder behavior and cleanup. An open handle kept its original file after rename. The same file identity persisted over sizes 4, 1 and 6. Linux could not run locally because a usable Linux runtime was unavailable. macOS had no local runner. Require real platform tests for M1.03b. The Node and vendored libuv sources establish supported contracts and platform distinctions. Exported flags never substitute for component checks. [Node filesystem](https://nodejs.org/download/release/v22.21.0/docs/api/fs.html) · [Windows libuv](https://github.com/nodejs/node/blob/v22.21.0/deps/uv/include/uv/win.h) · [Unix libuv](https://github.com/nodejs/node/blob/v22.21.0/deps/uv/include/uv/unix.h)
+The Windows synthetic probe on 22.21.0 checked ordinary nested regular files, path-relative sibling containment, internal/external symlinks, a symlinked intermediate directory, a junction, a hard-link alias, descriptor/path identity, regular-file and parent replacement, truncation/growth, decoder behavior and cleanup. An open handle kept its original file after rename. The same file identity persisted over sizes 4, 1 and 6. Linux and macOS were unavailable locally at this checkpoint. The Node and vendored libuv sources establish supported contracts and platform distinctions. Exported flags supplement component checks. [Node filesystem](https://nodejs.org/download/release/v22.21.0/docs/api/fs.html) · [Windows libuv](https://github.com/nodejs/node/blob/v22.21.0/deps/uv/include/uv/win.h) · [Unix libuv](https://github.com/nodejs/node/blob/v22.21.0/deps/uv/include/uv/unix.h)
+
+### Cross-platform filesystem verification
+
+The merged implementation's hosted suites exercised real checkout and relocated checkout loading, symlink rejection for file and intermediate components, hard-link and wrong-object rejection, and authorized-root replacement on Windows, Ubuntu and macOS. The real junction test passed on Windows. The earlier M1.03c local verification also ran on Windows NTFS and Debian Linux in Docker. Deterministically scheduled changes to real temporary files and directories exercised observable changes during the final pass.
+
+Deterministic adapter tests separately supplied descriptor and device metadata, controlled short reads, and exercised I/O errors, cleanup and cancellation at chosen operation boundaries. The additional real FIFO, socket and mount experiments remain M1.07 requirements. [Hosted evidence](implementation-status.md#m103-final-implementation-acceptance) · [M1.07 requirements](11-delivery.md#m107-filesystem-security-regression-requirements)
 
 ### Confined read sequence and consistency
 
@@ -75,7 +81,7 @@ The Windows synthetic probe on 22.21.0 checked ordinary nested regular files, pa
 4. Allocate the admitted starting size. Read positioned chunks of at most 64 KiB, count actual positive short reads and detect an early EOF. Request a single probe byte after the expected size. A positive probe indicates a change or an exceeded byte budget. An exact boundary with EOF is accepted.
 5. Compare the descriptor's metadata after reading and take a third path sample. Verify `dev`, `ino`, mode, `nlink`, size, `mtimeNs` and `ctimeNs` where relevant. Ignore `atime`. Close every acquired handle in `finally`. A reported close failure takes precedence over an earlier failure on that handle.
 
-Abort checkpoints cover resolution, authorization, path sampling, opening, chunk boundaries, documents, cross-file checks, final verification and publication. Cleanup is awaited before a cancellation result. In-flight filesystem operations and the trusted authorization callback may delay cancellation. Synchronous decoding, validation and freezing complete before the next checkpoint. A signal cancelled after publication leaves the accepted snapshot usable.
+Abort checkpoints cover resolution, authorization, path sampling, opening, chunk boundaries, documents, cross-file checks, final verification and publication. Cleanup is awaited before a cancellation result. In-flight filesystem operations and the trusted authorization callback may delay cancellation. Synchronous decoding, validation and freezing complete before the next checkpoint. Cancellation is cooperative and has no hard wall-clock deadline. A signal cancelled after publication leaves the accepted snapshot usable.
 
 ### Final filesystem consistency
 
@@ -153,6 +159,4 @@ Storage adds exact development-only `@types/node@22.20.7` with `undici-types@6.2
 
 ## Delivery and approval gates
 
-M1.03b covers actual checkout candidate loading and renamed checkout loading, two-phase root authorization, bounded reads, source privacy and compatibility. Windows tests cover actual links, junctions, hard links and regular filesystem behavior. Deterministic test operations cover mismatched descriptor metadata, cleanup and cancellation. Linux and macOS execution were unavailable locally. Hosted results await publication.
-
-M1.03c covers full loading and the final pass in unit and integration tests. See the implementation status for measured platform and test results. Publication follows separate review and authorization on the single M1.03 branch. Independent source review and the five hosted checks remain required for final M1.03 acceptance. [M1.03c evidence](implementation-status.md#m103c-complete-workspace-loading)
+The M1.03b and M1.03c local checkpoints established candidate and complete loading respectively. Independent source review and successful PR and main runs closed the implementation gates for the approved read-only scope. Product-level filesystem acceptance still requires the later delivery and quality gates. [Local M1.03c checkpoint](implementation-status.md#m103c-complete-workspace-loading) · [Final implementation acceptance](implementation-status.md#m103-final-implementation-acceptance) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)

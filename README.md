@@ -4,9 +4,7 @@
 
 API Scenario Studio is a proposed open-source workbench for building reproducible HTTP service simulations and verifying integration behavior. It combines a local visual editor, a deterministic stateful mock engine, a scenario runner, request-level explanations and Git-friendly artifacts. No account or cloud service is required for the core experience.
 
-> M1.02 single-document Workspace v1 validation passed independent source review and is merged. All five required hosted checks passed after merge. [Implementation status](docs/implementation-status.md#m102-independent-review-and-hosted-acceptance) · [Validation API](docs/17-validation.md#diagnostics-and-public-api)
-
-M1.03c completes authorized read-only Workspace v1 loading with cross-file validation, a final filesystem consistency pass and immutable snapshots. Independent review and hosted checks are pending. [Storage specification](docs/18-storage.md)
+M0 Foundation, M1.01 Workspace v1 contracts and M1.02 single-document validation are accepted. M1.03 authorized read-only Workspace v1 loading is accepted within its reviewed scope. The implementation merged in PR #5 and passed all five post-merge checks. This documentation records that acceptance. M1.04 has yet to start. [Implementation status](docs/implementation-status.md#m103-final-implementation-acceptance) · [Storage specification](docs/18-storage.md)
 
 ## Development prerequisites
 
@@ -53,7 +51,7 @@ The private `@api-scenario-studio/model` workspace exports JSON types, the schem
 
 ## Foundation CI and dependency checks
 
-The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises all three built packages, including complete Storage loading, on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01 and final M1.02 revisions. The M1.03 workflow awaits hosted execution. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893)
+The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises all three built packages, including complete Storage loading, on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01, final M1.02 and merged M1.03 revisions. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893) · [M1.03 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46906133287)
 
 Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
 
