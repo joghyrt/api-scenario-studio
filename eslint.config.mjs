@@ -128,8 +128,13 @@ const validationImports = {
 
 const storageJson = join(storageSource, 'json');
 const pureStorageFiles = new Set(['diagnostics.ts', 'limits.ts', 'parser.ts'].map((file) => join(storageJson, file)));
+pureStorageFiles.add(join(storageJson, 'readonly-value.ts'));
+pureStorageFiles.add(join(storageSource, 'canonical', 'emitter.ts'));
+const storageSerializer = join(storageSource, 'canonical', 'serializer.ts');
 const storageBuiltins = new Map([
   ['budget.ts', { 'node:buffer': ['Buffer'] }],
+  ['canonical/serializer.ts', { 'node:buffer': ['Buffer'] }],
+  ['revision.ts', { 'node:buffer': ['Buffer'], 'node:crypto': ['createHash'] }],
   ['json/decode.ts', { 'node:util': ['TextDecoder'] }],
   ['fs/root.ts', {
     'node:fs': ['BigIntStats'],
@@ -162,12 +167,15 @@ const storageImports = {
 
         if (isLocalSource(filename, specifier, storageSource)) {
           const target = fileURLToPath(new URL(specifier, pathToFileURL(filename))).slice(0, -3) + '.ts';
-          if (!pureStorageFiles.has(filename) || pureStorageFiles.has(target)) return;
+          if (target === join(storageSource, 'revision.ts')) {
+            if (node.type === 'ImportDeclaration' && filename === join(storageSource, 'load.ts')) return;
+          } else if (!pureStorageFiles.has(filename) || pureStorageFiles.has(target)) return;
         }
 
         if (specifier === '@api-scenario-studio/validation' &&
           (filename === join(storageSource, 'load.ts') || filename === join(storageSource, 'diagnostics.ts'))) return;
-        const names = storageBuiltins.get(filename)?.[specifier];
+        const names = filename === storageSerializer && specifier === '@api-scenario-studio/validation'
+          ? ['validateJsonValue', 'ValidationDiagnostic'] : storageBuiltins.get(filename)?.[specifier];
         if (node.type === 'ImportDeclaration' && names && node.specifiers.length > 0 &&
           node.specifiers.every((item) => item.type === 'ImportSpecifier' && names.includes(item.imported.name))) return;
 

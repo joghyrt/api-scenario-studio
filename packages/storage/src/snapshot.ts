@@ -1,10 +1,10 @@
-import type { JsonPrimitive, JsonValue, ScenarioDefinition, ServiceDefinition, WorkspaceManifest } from '@api-scenario-studio/model';
+import type { JsonValue, ScenarioDefinition, ServiceDefinition, WorkspaceManifest } from '@api-scenario-studio/model';
 import type { WorkspaceIndexes } from './cross-file.js';
 import type { DocumentSource } from './diagnostics.js';
+import type { ReadonlyJsonValue } from './json/readonly-value.js';
 import type { WorkspaceDocumentCandidate } from './load.js';
 
-/** Recursive JSON contract used for fixture roots and nested payloads. */
-export type ReadonlyJsonValue = JsonPrimitive | readonly ReadonlyJsonValue[] | { readonly [key: string]: ReadonlyJsonValue };
+export type { ReadonlyJsonValue } from './json/readonly-value.js';
 
 /** Recursively readonly workspace data, preserving arrays, tuples and discriminated unions. */
 export type DeepReadonly<T> = [T] extends [JsonValue]
@@ -13,6 +13,7 @@ export type DeepReadonly<T> = [T] extends [JsonValue]
 export type WorkspaceSource = DocumentSource & { readonly path: string };
 
 export interface WorkspaceSnapshot {
+  readonly revision: string;
   readonly manifest: DeepReadonly<WorkspaceManifest>;
   readonly services: readonly DeepReadonly<ServiceDefinition>[];
   readonly scenarios: readonly DeepReadonly<ScenarioDefinition>[];
@@ -32,10 +33,11 @@ function freezeOwned(value: unknown): void {
 }
 
 export function createSnapshot(
-  candidate: WorkspaceDocumentCandidate, indexes: WorkspaceIndexes, sources: readonly WorkspaceSource[],
+  candidate: WorkspaceDocumentCandidate, revision: string, indexes: WorkspaceIndexes, sources: readonly WorkspaceSource[],
 ): WorkspaceSnapshot {
   const { services, scenarios, fixtures } = indexes;
   const snapshot: WorkspaceSnapshot = {
+    revision,
     manifest: candidate.manifest,
     services: candidate.services.map(({ value }) => value),
     scenarios: candidate.scenarios.map(({ value }) => value),

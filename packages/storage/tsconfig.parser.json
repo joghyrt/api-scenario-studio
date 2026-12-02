@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["src/json/diagnostics.ts", "src/json/limits.ts", "src/json/parser.ts"]
+  "include": ["src/json/diagnostics.ts", "src/json/limits.ts", "src/json/parser.ts", "src/canonical/emitter.ts"]
 }

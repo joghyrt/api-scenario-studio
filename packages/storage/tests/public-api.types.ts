@@ -2,6 +2,7 @@ import type { JsonValue } from '@api-scenario-studio/model';
 import { JsonParserInternalError, parseJsonText } from '@api-scenario-studio/storage';
 import type { JsonParseDiagnostic, JsonParseDiagnosticCode, JsonParseResult } from '@api-scenario-studio/storage';
 import { authorizeWorkspaceRoot, loadWorkspace, loadWorkspaceCandidate } from '@api-scenario-studio/storage';
+import * as storage from '@api-scenario-studio/storage';
 import type {
   AuthorizedWorkspaceRoot, ReadonlyJsonValue, WorkspaceCandidateResult, WorkspaceDocumentCandidate,
   WorkspaceLoadResult, WorkspaceSnapshot, WorkspaceSource,
@@ -38,6 +39,10 @@ async function loadCandidate(selection: string, signal: AbortSignal): Promise<vo
   const result: WorkspaceCandidateResult = await loadWorkspaceCandidate(authorized.root, { signal });
   if (result.status === 'candidate') {
     const file: string | undefined = result.candidate.fixtures[0]?.path;
+    // @ts-expect-error Candidate data carries no accepted revision.
+    const revision = result.candidate.revision;
+    // @ts-expect-error Candidates never expose privately retained file bytes.
+    const raw = result.candidate.fixtures[0]?.bytes;
     // @ts-expect-error Candidate results are never runnable snapshots.
     const snapshot = result.snapshot;
   }
@@ -58,6 +63,22 @@ async function loadAccepted(root: AuthorizedWorkspaceRoot, candidate: WorkspaceD
   const result: WorkspaceLoadResult = await loadWorkspace(root, { signal });
   if (result.status === 'loaded') {
     const snapshot: WorkspaceSnapshot = result.snapshot;
+    const revision: string = snapshot.revision;
+    const snapshotShape: WorkspaceSnapshot = { ...snapshot, revision };
+    // @ts-expect-error A structurally snapshot-shaped object must include its revision.
+    const missingRevision: WorkspaceSnapshot = {
+      manifest: snapshot.manifest, services: snapshot.services, scenarios: snapshot.scenarios,
+      fixtures: snapshot.fixtures, sources: snapshot.sources, getService: snapshot.getService,
+      getScenario: snapshot.getScenario, getFixture: snapshot.getFixture,
+    };
+    // @ts-expect-error An accepted snapshot's revision is immutable.
+    snapshot.revision = revision;
+    // @ts-expect-error The revision exists only on the accepted snapshot.
+    const duplicateRevision = result.revision;
+    // @ts-expect-error Source metadata exposes no raw revision framing.
+    const framing = snapshot.sources[0]?.frame;
+    // @ts-expect-error An accepted snapshot exposes no retained fixture byte arrays.
+    const bytes = snapshot.fixtureSources;
     const path: WorkspaceSource | undefined = snapshot.sources[0];
     const fixture: ReadonlyJsonValue | undefined = snapshot.getFixture('fixtures/data.json');
     const service = snapshot.getService('example');
@@ -93,9 +114,13 @@ async function loadAccepted(root: AuthorizedWorkspaceRoot, candidate: WorkspaceD
     const requiredFixture: ReadonlyJsonValue = snapshot.getFixture('missing');
   } else if (result.status === 'compatibility') {
     const bytes: Uint8Array | undefined = result.sources[0]?.copyOriginalBytes();
+    // @ts-expect-error Compatibility results do not carry an ordinary accepted revision.
+    const revision = result.revision;
     // @ts-expect-error Compatibility results cannot expose a supported snapshot.
     const snapshot = result.snapshot;
   } else {
+    // @ts-expect-error Failed loads cannot publish a revision.
+    const revision = result.revision;
     // @ts-expect-error Failed loads cannot expose a supported snapshot.
     const snapshot = result.snapshot;
   }
@@ -108,6 +133,13 @@ async function loadAccepted(root: AuthorizedWorkspaceRoot, candidate: WorkspaceD
   // @ts-expect-error Cancellation must use AbortSignal.
   await loadWorkspace(root, { signal: false });
 }
+
+// @ts-expect-error No public function hashes arbitrary caller-created snapshot shapes.
+const hash = storage.hashAcceptedWorkspace;
+// @ts-expect-error No public operation turns an arbitrary candidate into an accepted snapshot.
+const finalize = storage.finalizeCandidate;
+// @ts-expect-error Consumers cannot bypass loading to supply arbitrary frame records.
+const frame = storage.hashRevisionRecords;
 
 function isReadonlyArray(item: ReadonlyJsonValue): item is readonly ReadonlyJsonValue[] {
   return Array.isArray(item);

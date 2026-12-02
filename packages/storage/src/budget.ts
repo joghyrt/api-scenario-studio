@@ -3,7 +3,8 @@ import type { JsonValue, WorkspaceManifest } from '@api-scenario-studio/model';
 import { manifestSource, StorageFailure } from './diagnostics.js';
 import type { DocumentSource, WorkspaceResource } from './diagnostics.js';
 
-const MAX_AGGREGATE_BYTES = 33_554_432;
+export const MAX_AGGREGATE_BYTES = 33_554_432;
+export const MAX_WORKSPACE_DOCUMENTS = 513;
 const MAX_VALUES = 1_000_000;
 const MAX_EDGES = 1_000_000;
 const MAX_COMPONENTS = 8192;
@@ -16,7 +17,7 @@ export function resourceFailure(resource: WorkspaceResource, source: DocumentSou
 export function checkPlan(manifest: WorkspaceManifest): void {
   const fixtures = manifest.fixtures?.length ?? 0;
   const references = manifest.services.length + manifest.scenarios.length + fixtures;
-  if (references > 512) throw resourceFailure('references', manifestSource);
+  if (references >= MAX_WORKSPACE_DOCUMENTS) throw resourceFailure('references', manifestSource);
   // One manifest plus this plan is at most 513 documents.
   if (manifest.services.length > 128) throw resourceFailure('services', manifestSource);
   if (manifest.scenarios.length > 128) throw resourceFailure('scenarios', manifestSource);

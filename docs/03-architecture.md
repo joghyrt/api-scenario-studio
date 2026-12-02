@@ -77,11 +77,13 @@ flowchart LR
 
 ## M1.02 validation boundary
 
-Storage and future contract adapters will consume `@api-scenario-studio/validation` through its public exports. Validation depends on the platform-independent model and Ajv 8.20.0. It inspects bounded JSON, makes one owned copy, classifies versions, applies packaged Draft 2020-12 schemas and runs local semantic checks. M1.03 Storage owns parsing, filesystem confinement, cross-file identity and stable loaded snapshots. Revision hashing follows in M1.04. The local Node service is the validation boundary for future CLI and Studio consumers. [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture) · [Validation contract](17-validation.md)
+Storage consumes `@api-scenario-studio/validation` through its public exports. Validation depends on the platform-independent model and Ajv 8.20.0. It inspects bounded JSON, makes one owned copy, classifies versions, applies packaged Draft 2020-12 schemas and runs local semantic checks. M1.03 Storage owns parsing, filesystem confinement, cross-file identity and stable loaded snapshots. The local Node service is the validation boundary for future CLI and Studio consumers. [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture) · [Validation contract](17-validation.md)
 
 ## M1.03 Storage boundary
 
 The Storage workspace exposes an ES2023-only bounded text parser, an authorized document candidate API and a complete workspace API. Its host modules consume public Model and Validation and narrow Node filesystem, path and decoding APIs. Complete loading checks cross-file requirements, resamples source metadata and publishes immutable owned data. [Storage specification](18-storage.md)
+
+M1.04a canonical output uses generic Validation to admit caller data and a private ES2023 emitter to serialize the owned tree. The Storage wrapper measures UTF-8 bytes under the existing raw-file limit. M1.04b uses the same emitter to measure and hash accepted definitions and frames the original fixture bytes retained from the same confined reads. The complete loader publishes an immutable revision-bearing snapshot after final filesystem verification. [Canonical serialization and revision](19-canonical-revision.md)
 
 ## Process and data flow
 

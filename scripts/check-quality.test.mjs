@@ -181,12 +181,14 @@ test('npm test commands register every maintained runtime test in their scopes',
   }
 });
 
-test('Storage parser participates in the build, public checks and minimum-runtime job', async () => {
+test('Storage parser and canonical serializer participate in the build, public checks and minimum-runtime job', async () => {
   const read = (file) => readFile(join(cwd, file), 'utf8');
-  const [{ scripts }, { references }, workflow] = await Promise.all([
+  const [{ scripts }, { references }, workflow, pure, base] = await Promise.all([
     read('package.json').then(JSON.parse),
     read('tsconfig.json').then(JSON.parse),
     read('.github/workflows/ci.yml'),
+    read('packages/storage/tsconfig.parser.json').then(JSON.parse),
+    read('tsconfig.base.json').then(JSON.parse),
   ]);
   assert.ok(references.some(({ path }) => path === './packages/storage'));
   assert.match(scripts.typecheck, /tsc -p packages\/storage\/tsconfig\.json/);
@@ -198,7 +200,13 @@ test('Storage parser participates in the build, public checks and minimum-runtim
   assert.ok(registered.has('tests/integration/storage-package.integration.test.mjs'));
   assert.ok(registered.has('tests/integration/storage-loading.integration.test.mjs'));
   assert.ok(registered.has('tests/integration/storage-acceptance.integration.test.mjs'));
+  assert.ok(registered.has('packages/storage/tests/workspace-revision.test.mjs'));
   assert.ok(scripts.typecheck.includes('packages/storage/tsconfig.parser.json'));
+  assert.equal(pure.extends, '../../tsconfig.base.json');
+  assert.equal(pure.compilerOptions.noEmit, true);
+  assert.deepEqual(pure.compilerOptions.types ?? base.compilerOptions.types, []);
+  assert.ok(pure.include.includes('src/json/parser.ts'));
+  assert.ok(pure.include.includes('src/canonical/emitter.ts'));
   let unitCount = 0;
   for await (const file of glob('packages/storage/tests/**/*.test.mjs', { cwd })) {
     assert.ok(registered.has(file.replaceAll('\\', '/')), file);
@@ -250,6 +258,75 @@ test('Storage permits only owning modules and named read-only host imports', { t
   ]) {
     const [no] = await eslint.lintText(source, { filePath });
     assert.ok(no.messages.some(({ ruleId }) => ruleId === 'storage-architecture/imports'), source);
+  }
+});
+
+test('canonical Storage keeps admission and UTF-8 measurement at the serializer boundary', { timeout: 15_000 }, async () => {
+  const serializer = 'packages/storage/src/canonical/serializer.ts';
+  const emitter = 'packages/storage/src/canonical/emitter.ts';
+  const [yes] = await eslint.lintText([
+    'import { Buffer } from "node:buffer";',
+    'import { validateJsonValue } from "@api-scenario-studio/validation";',
+    'import type { ValidationDiagnostic } from "@api-scenario-studio/validation";',
+    'export const admitted = validateJsonValue(Buffer.byteLength("x"));',
+    'export type Issue = ValidationDiagnostic;',
+  ].join('\n'), { filePath: serializer });
+  assert.deepEqual(yes.messages, []);
+  for (const [filePath, sources] of [
+    [serializer, [
+      'import { Blob } from "node:buffer";',
+      'import { validateWorkspaceManifest } from "@api-scenario-studio/validation";',
+      'import "@api-scenario-studio/validation/dist/index.js";',
+      'import { open } from "node:fs/promises";',
+      'import { createHash } from "node:crypto";',
+    ]],
+    [emitter, [
+      'import { Buffer } from "node:buffer";',
+      'import { validateJsonValue } from "@api-scenario-studio/validation";',
+      'import "../fs/root.js";',
+      'import "./serializer.js";',
+    ]],
+  ]) {
+    const [no] = await eslint.lintText(sources.join('\n'), { filePath });
+    assert.equal(no.fatalErrorCount, 0, JSON.stringify(no.messages));
+    assert.deepEqual(
+      no.messages.filter(({ ruleId }) => ruleId === 'storage-architecture/imports').map(({ line }) => line),
+      sources.map((_, index) => index + 1),
+    );
+  }
+});
+
+test('Storage restricts revision calculation and named crypto imports to their owning modules', { timeout: 15_000 }, async () => {
+  const revision = 'packages/storage/src/revision.ts';
+  const [yes] = await eslint.lintText([
+    'import { Buffer } from "node:buffer";',
+    'import { createHash } from "node:crypto";',
+    'export const digest = createHash("sha256").update(Buffer.from("frame")).digest("hex");',
+  ].join('\n'), { filePath: revision });
+  assert.deepEqual(yes.messages, []);
+  const [loader] = await eslint.lintText(
+    'import { hashAcceptedWorkspace } from "./revision.js";\nexport const available = typeof hashAcceptedWorkspace === "function";',
+    { filePath: 'packages/storage/src/load.ts' });
+  assert.deepEqual(loader.messages, []);
+
+  for (const [filePath, sources] of [
+    [revision, [
+      'import { randomBytes } from "node:crypto";',
+      'import * as crypto from "node:crypto";',
+      'import crypto from "node:crypto";',
+      'import { createHash } from "crypto";',
+      'export { createHash } from "node:crypto";',
+      'import { Blob } from "node:buffer";',
+      'import { open } from "node:fs/promises";',
+    ]],
+    ['packages/storage/src/canonical/emitter.ts', ['import { createHash } from "node:crypto";', 'import "../revision.js";']],
+    ['packages/storage/src/load.ts', ['import { createHash } from "node:crypto";', 'export { hashAcceptedWorkspace } from "./revision.js";']],
+    ['packages/storage/src/index.ts', ['export { hashRevisionRecords } from "./revision.js";']],
+  ]) {
+    const [no] = await eslint.lintText(sources.join('\n'), { filePath });
+    assert.equal(no.fatalErrorCount, 0, JSON.stringify(no.messages));
+    assert.deepEqual(no.messages.filter(({ ruleId }) => ruleId === 'storage-architecture/imports').map(({ line }) => line),
+      sources.map((_, index) => index + 1));
   }
 });
 

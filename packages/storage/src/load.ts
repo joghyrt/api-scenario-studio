@@ -13,10 +13,9 @@ import { requireAnchor, verifyRoot } from './fs/root.js';
 import type { AuthorizedWorkspaceRoot, RootAnchor, WorkspaceLoadOptions } from './fs/root.js';
 import { decodeSource } from './json/decode.js';
 import { inspectJsonText, isUnsafeJsonKey } from './json/parser.js';
+import { hashAcceptedWorkspace, WORKSPACE_MANIFEST_PATH } from './revision.js';
 import { createSnapshot } from './snapshot.js';
 import type { WorkspaceSnapshot } from './snapshot.js';
-
-const MANIFEST = 'studio.json';
 
 export type CandidateDocument<T> = {
   readonly path: string;
@@ -66,6 +65,11 @@ type DocumentReader = (
   root: RootAnchor, path: string, source: DocumentSource, context: LoadContext,
 ) => Promise<ReadDocument>;
 
+interface CompleteLoadState {
+  readonly evidence: SourceEvidence[];
+  readonly fixtureSources: Map<string, Uint8Array>;
+}
+
 function recordValidation(failure: ValidationFailure, source: DocumentSource, diagnostics: Diagnostics): void {
   for (const diagnostic of failure.diagnostics) {
     diagnostics.add({ source, stage: 'validation', diagnostic, documentTruncated: failure.truncated });
@@ -84,10 +88,11 @@ function compatibility(newer: readonly NewerSource[]): WorkspaceCompatibilityRes
 async function loadDocument<T>(
   root: RootAnchor, path: string, source: DocumentSource, context: LoadContext,
   validate: (input: unknown) => ValidationResult<T>, diagnostics: Diagnostics, readDocument: DocumentReader,
-  evidence: SourceEvidence[] | undefined,
+  completeLoad: CompleteLoadState | undefined,
 ): Promise<DocumentOutcome<T>> {
   const { bytes, evidence: observed } = await readDocument(root, path, source, context);
-  evidence?.push(observed);
+  if (observed.path !== path || observed.source !== source) throw new Error('Unexpected confined source evidence.');
+  completeLoad?.evidence.push(observed);
   checkAbort(context.signal, source);
   const text = decodeSource(bytes, source);
   const parsed = inspectJsonText(text);
@@ -100,7 +105,11 @@ async function loadDocument<T>(
   // Complete versioned validators enforce generic safety before version classification.
   const result = validate(parsed.value);
   checkAbort(context.signal, source);
-  if (result.ok) return { kind: 'valid', value: result.value };
+  if (result.ok) {
+    // The confined reader transfers its newly allocated array. No public object references it.
+    if (source.kind === 'fixture') completeLoad?.fixtureSources.set(path, bytes);
+    return { kind: 'valid', value: result.value };
+  }
   if (source.kind !== 'fixture' && result.diagnostics[0].code === 'SCHEMA_VERSION_UNSUPPORTED_NEWER') {
     return { kind: 'newer', newer: { source, bytes, failure: result } };
   }
@@ -109,7 +118,7 @@ async function loadDocument<T>(
 }
 
 function forbidManifestReference(paths: readonly string[], kind: ReferenceSource['kind']): void {
-  const index = paths.findIndex((path) => path.toLowerCase() === MANIFEST);
+  const index = paths.findIndex((path) => path.toLowerCase() === WORKSPACE_MANIFEST_PATH);
   if (index >= 0) {
     throw new StorageFailure('invalid', { code: 'PATH_OUTSIDE_WORKSPACE' }, { kind, index });
   }
@@ -156,6 +165,7 @@ async function load(
 ): Promise<WorkspaceCandidateResult | WorkspaceLoadResult> {
   const diagnostics = new Diagnostics();
   const { signal } = options;
+  const completeLoad: CompleteLoadState | undefined = complete ? { evidence: [], fixtureSources: new Map() } : undefined;
   let active: DocumentSource | typeof rootSource = rootSource;
 
   function invalid(): StorageFailureResult {
@@ -166,8 +176,6 @@ async function load(
     checkAbort(signal, rootSource);
     const root = requireAnchor(authorized);
     const context: LoadContext = { budget: new LoadBudget(), identities: new Set(), signal };
-    const evidence: SourceEvidence[] | undefined = complete ? [] : undefined;
-
     async function verify(sources: readonly SourceEvidence[]): Promise<void> {
       for (const observed of sources) {
         active = observed.source;
@@ -179,11 +187,11 @@ async function load(
 
     active = manifestSource;
     const manifestResult = await loadDocument(
-      root, MANIFEST, manifestSource, context, validateWorkspaceManifest, diagnostics, readDocument, evidence,
+      root, WORKSPACE_MANIFEST_PATH, manifestSource, context, validateWorkspaceManifest, diagnostics, readDocument, completeLoad,
     );
     checkAbort(signal, active);
     if (manifestResult.kind === 'newer') {
-      if (evidence !== undefined) await verify(evidence);
+      if (completeLoad !== undefined) await verify(completeLoad.evidence);
       checkAbort(signal, active);
       return compatibility([manifestResult.newer]);
     }
@@ -210,7 +218,7 @@ async function load(
         checkAbort(signal, source);
         let document: DocumentOutcome<T>;
         try {
-          document = await loadDocument(root, path, source, context, validate, diagnostics, readDocument, evidence);
+          document = await loadDocument(root, path, source, context, validate, diagnostics, readDocument, completeLoad);
         } catch (error) {
           if (!(error instanceof StorageFailure) || error.status !== 'invalid') throw error;
           const issue = error.diagnostic;
@@ -230,7 +238,7 @@ async function load(
     const fixtures = await collection(manifest.fixtures ?? [], 'fixture', validateJsonValue);
     checkAbort(signal, active);
     if (diagnostics.items.length !== 0) return invalid();
-    if (evidence === undefined) {
+    if (completeLoad === undefined) {
       if (newer.length !== 0) return compatibility(newer);
       const candidate = {
         manifest,
@@ -246,14 +254,20 @@ async function load(
       context.budget, diagnostics, signal,
     );
     if (diagnostics.items.length !== 0) return invalid();
-    await verify(evidence);
+    active = manifestSource;
+    const documents = { manifest, services, scenarios, fixtures };
+    const revision = newer.length === 0 ? hashAcceptedWorkspace(documents, completeLoad.fixtureSources, signal) : undefined;
+    completeLoad.fixtureSources.clear();
+    await verify(completeLoad.evidence);
     checkAbort(signal, active);
-    if (newer.length !== 0) return compatibility(newer);
-    const snapshot = createSnapshot({ manifest, services, scenarios, fixtures }, indexes,
-      evidence.map(({ source, path }) => ({ ...source, path })));
+    if (revision === undefined) return compatibility(newer);
+    const snapshot = createSnapshot(documents, revision, indexes,
+      completeLoad.evidence.map(({ source, path }) => ({ ...source, path })));
     checkAbort(signal, active);
     return { status: 'loaded', snapshot };
   } catch (error) {
     return diagnostics.failure(error, active);
+  } finally {
+    completeLoad?.fixtureSources.clear();
   }
 }

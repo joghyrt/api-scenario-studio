@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M0, M1.01 and M1.02 are accepted. M1.03 implementation is independently reviewed, merged and verified on main. This documentation records final implementation acceptance. M1.04 has yet to start. [M1.03 acceptance record](#m103-final-implementation-acceptance)
+- **Current phase** M1 File model and storage. M0 and M1.01–M1.03 are accepted. M1.04 has reached local implementation acceptance. Independent source review and hosted checks await publication. [M1.03 acceptance record](#m103-final-implementation-acceptance) · [M1.04 local acceptance](#m104c-deterministic-workspace-round-trip-and-local-acceptance)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -21,7 +21,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
-| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.03 accepted within their approved scopes. M1.04 has yet to start. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.03 accepted within their approved scopes. M1.04 is locally accepted. M1.05 remains unstarted. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) · [M1.04 local acceptance](#m104c-deterministic-workspace-round-trip-and-local-acceptance) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
@@ -536,6 +536,40 @@ The external reviewer verified GitHub metadata for both artifacts. The original 
 Acceptance covers explicit canonical-root approval and authentic tokens backed by a private WeakMap, root identity verification, lexical reference restrictions, in-root component and canonical containment checks, detectable symlink and junction rejection, hard-link rejection and the supported-object policy. Opened handles are checked before bounded reads. Aggregate loading budgets, sampled final verification and cooperative cancellation apply before publication of an owned immutable in-memory snapshot.
 
 The portable guarantee assumes a supported ordinary local filesystem and a trusted local user. It covers observable changes at the sampled checks. Changes between samples or after final verification, actively hostile concurrent writers, and same-device bind mounts can evade those checks. Some unsupported network filesystems and filesystem aliases are indistinguishable from supported layouts using portable metadata. The filesystem view has no global atomicity, cancellation has no hard wall-clock deadline, and the budgets provide no exact JavaScript heap bound. Actual filesystem coverage and adapter tests are recorded separately. Q03–Q05, Q14 and later product-level filesystem acceptance retain their established requirements. [Filesystem scope and evidence](18-storage.md#filesystem-threat-model-and-supported-scope) · [M1.07 requirements](11-delivery.md#m107-filesystem-security-regression-requirements) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)
+
+### Final M1.03 documentation closure
+
+Documentation PR #6 merged at `159dc712475c8a56f7279de5de232b02c81b0211` with tree `223052e7872158b34bf4911a1d1e41d526ef0d26`. Final main run 46912507976 passed all five required checks. Windows passed all 225 runtime tests. Ubuntu and macOS each passed 224 and the minimum Node.js 22.21.0 job passed 130 of 131 registered compiled tests. Each of the latter three jobs had the one expected Windows junction skip. The hosted audit reported zero known findings and the full CycloneDX 1.5 SBOM contained 107 components. [Documentation PR #6](https://github.com/joghyrt/api-scenario-studio/pull/6) · [Final main CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/46912507976)
+
+## M1.04a canonical JSON serialization
+
+Local work starts from the final M1.03 closure revision on `feat/m1-04-canonical-serialization`. The branch adds the file-oriented Storage serializer with exact UTF-8 accounting and a private emitter for admitted data. Existing compact admission and raw file loading retain their distinct meanings. The maintained checkout definitions round-trip through the public API, and a compact definition that produces oversized canonical output still loads through the complete production path. [Canonical profile](19-canonical-revision.md)
+
+On Windows, the Node.js 22.23.5 and npm 10.9.9 baseline passed before implementation. Final local verification passed all 241 registered cases, including 16 additions, with zero failures, skips or cancellations. All 94 negative declaration cases passed, including nine additions. The compiled-package suite passed all 146 cases on the official Windows Node.js 22.21.0 binary. Coverage executed 138 cases and reported 98.45% lines, 95.14% branches and 98.92% functions. The emitter recorded 100% lines, 96% branches and 100% functions. The serializer wrapper recorded 100% on all three measures. The full and runtime-only online npm audits both reported zero known findings, and the 107-component CycloneDX 1.5 SBOM was reconciled with the unchanged lockfile.
+
+The M1.04b task submission accepts the M1.04a local checkpoint and canonical output profile. The focused internal serializer review confirmed the existing admission, ordering, escaping and byte accounting behavior. The historical M1.04a execution policy blocked cleanup of its external verification directory. Independent source review and hosted verification of M1.04 await publication. [ADR-019](16-decisions.md#adr-019--canonical-json-serialization-and-workspace-revision-identity) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)
+
+### M1.04b versioned workspace revisions
+
+The complete authorized Storage loader hashes canonical manifest, service and scenario definitions and exact same-load fixture bytes after cross-file checks. It discards temporary fixture references, verifies the same root and source samples and returns an immutable snapshot with its required readonly revision. The public file serializer keeps its 5 MiB output limit. A complete load successfully hashed a 5,510,440-byte canonical definition. Its independent frame matched the production revision.
+
+The maintained checkout and a relocated copy each produced five records over a 3,695-byte frame. Independent framing matched `42e759adeb64b72a09c4c31be48379b877bedbc7033479924e75dfbf0ecc52ed`. Permanent tests cover content identity, private read ownership, sanitized invariant failures, cancellation and detectable changes after hashing. [Frame and provenance](19-canonical-revision.md#revision-framing-version-1)
+
+Local Windows verification passed 260 runtime tests including 19 additions, with zero failures, cancellations or skips. There are 106 negative declaration cases including 12 additions and two new positive revision expressions. The verified official Windows x64 Node.js 22.21.0 executable passed all 164 compiled-package tests with zero skips. Coverage executed 156 cases and reported 98.53% lines, 95.36% branches and 98.97% functions overall, and 100% in all three measures for the revision module. Full and runtime-only online npm audits each reported zero known findings. The full CycloneDX 1.5 SBOM reconciled 107 components against the unchanged lockfile.
+
+The M1.04c task submission accepts the M1.04b local checkpoint. An external reviewer independently reconstructed the checkout digest from the five maintained JSON sources. Independent review of the complete production source and all five hosted checks await publication. [ADR-019](16-decisions.md#adr-019--canonical-json-serialization-and-workspace-revision-identity)
+
+### M1.04c deterministic workspace round-trip and local acceptance
+
+The source review found no confirmed production defects within M1.04. Canonical serialization, revision framing, same-load ownership, the public contracts and filesystem confinement remain as recorded in ADR-019. Test-only round trips load the real checkout and a Unicode and binary64 edge-case workspace through the public API, write canonical definitions and exact fixture bytes to isolated temporary directories, and reload them. The tests verify equal semantic data and revisions, identical second serialization and independent immutable snapshots. [Round-trip and expansion evidence](19-canonical-revision.md#round-trip-and-expansion-evidence)
+
+The aggregate expansion case accepts 26,347,050 original source bytes. Its individual canonical files fit the 5,242,880-byte file limit. With unchanged fixtures the temporary result occupies 34,877,563 bytes and is rejected by the existing 33,554,432-byte aggregate raw budget. The existing individual expansion case still loads and hashes its 5,510,440-byte definition.
+
+Scripts-disabled clean installation and unified verification passed on Windows x64 and Debian 12 x64 under Docker/WSL2. Windows passed all 264 runtime cases and all 168 compiled-package cases on Node.js 22.21.0. Linux passed 263 of 264 runtime cases and 167 of 168 compiled-package cases. The single skip in each Linux run was the Windows junction test. All 106 negative declaration cases passed. Windows coverage exercised 160 tests and measured 98.53% lines, 95.45% branches and 98.97% functions of executed project JavaScript. The revision module measured 100% in all three categories. macOS was not executed locally.
+
+The full and runtime-only online npm audits each reported zero known findings. The development SBOM reconciled 107 components against the unchanged lockfile. The reference checkout, four schemas, Model and Validation sources, attribution and pinned CI configuration remain intact.
+
+M1.04 is locally accepted. Final acceptance awaits independent source review, publication authorization and hosted CI. M1.05 and M1.06 requirements cover per-file and aggregate preflight, preservation of original fixture bytes and revision preconditions for future writes. Q03–Q05 and Q14 retain their product acceptance requirements. [Future save and writer coordination](11-delivery.md#m105-and-m106-persistence-requirements) · [Product acceptance](15-quality-matrix.md#product-acceptance-criteria)
 
 ## Open decisions and specification gaps
 
