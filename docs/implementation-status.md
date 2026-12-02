@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M1.01 is merged and verified. M1.02a architecture evaluation, M1.02b local structural validation and M1.02c local semantic acceptance are complete. Independent review and hosted CI are pending. M1.03 has not started.
+- **Current phase** M1 File model and storage. M1.01 is merged and verified. M1.02 single-document validation passed independent source review, merged and passed all five post-merge checks. M1.03 has not started.
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -21,7 +21,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
-| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Started. [M1.01 static contracts accepted](#m101-workspace-v1-format-and-domain-model) |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Started. [M1.01 static contracts accepted](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation accepted](#m102-independent-review-and-hosted-acceptance) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
@@ -411,11 +411,11 @@ The work stayed on `feat/m1-02-runtime-validation` at the merged M1.01 base `bab
 | Development verification | Both guards, scripts-disabled clean install, lint (0 errors, 0 warnings), strict typecheck, clean build, consumer declarations, tests and unified verification passed on Windows x64. The suite passed 143 runtime tests (106 existing and 37 new), with 0 failures and 0 skips. Eight type fixtures retain 42 existing negative cases and add 14 independently checked negative cases. |
 | Minimum Node.js | The official Node.js 22.21.0 Windows executable matched the published SHA-256. It ran 52 compiled unit, ESM and schema/checkout integration tests, with 0 failures and 0 skips. |
 | Supply chain | The installed lockfile has 102 external distributions, including five runtime-reachable. Both npm audits and the isolated runtime graph audit completed with zero known findings. The full CycloneDX 1.5 SBOM lists 102 external components plus both workspaces. The runtime closure contains five external components plus both workspaces. |
-| SBOM filter limitation | npm 10.9.9 omitted the shared fast-deep-equal component from its `--omit=dev` SBOM on the full installation. The same command on a runtime-only install reported missing development dependencies. The runtime evidence uses the checked full SBOM closure and a scripts-disabled runtime-only install that resolved all five distributions. |
+| SBOM filter limitation | npm 10.9.9 omitted the shared fast-deep-equal component from its `--omit=dev` SBOM on the full installation. The same command on a runtime-only install reported missing development dependencies. Use the checked full SBOM closure and the fresh runtime-only installation completed at publication. The later recheck identified a module resolution error in the original publication probe. [Evidence correction](17-validation.md#historical-runtime-resolution-evidence) |
 | Offline and checkout | `npm --offline run verify` passed. A separate process blocked common network modules, fetch and WebSocket while exercising the isolated built package and schema exports. The manifest, Catalog, Payments and checkout scenario passed structural validation. The product fixture passed generic JSON validation. All eight reference files were preserved. |
-| Hosted checks | All five required check names remain. The primary matrix, expanded minimum-runtime job and full graph SBOM checks await publication. Local process guards exercised offline behavior without OS-level network isolation. |
+| Hosted checks | All five required check names remain. At this checkpoint, the primary matrix, expanded minimum-runtime job and full graph SBOM checks awaited publication. The local offline checks exercised process-level guards. |
 
-The M1.02c submission records maintainer acceptance of the M1.02b local verification. The external reviewer considered its summary. The unpublished implementation still awaits independent inspection. The M1.02b cleanup exception remains historical.
+The M1.02c submission records maintainer acceptance of the M1.02b local verification. The external reviewer considered its summary. Independent inspection of the published implementation was still pending at this checkpoint. The M1.02b cleanup exception remains historical.
 
 ### M1.02c semantic validation and local acceptance
 
@@ -429,9 +429,29 @@ The complete validators apply local semantics to the owned, versioned and struct
 | Coverage | Loaded project-owned JavaScript reached 97.78% lines, 93.62% branches and 97.50% functions. The unit coverage excludes declarations, schemas, tests and dependencies. |
 | Reference workspace | The manifest, Catalog, Payments and scenario passed complete single-document validation. The product fixture passed generic JSON validation. All eight reference files match the M1.02b fingerprints. |
 | Supply chain | The unchanged lockfile contains 102 external distributions. The full CycloneDX graph has 104 components, and the runtime closure has seven including both workspaces. Full and runtime-filtered online npm audits returned no known findings. The full graph confirms the shared fast-deep-equal edge omitted by the historical npm SBOM filter. |
-| Offline and CI | npm offline verification and the isolated ESM consumer with blocked network APIs passed. OS-level isolation was outside this verification. The five existing hosted check names are preserved. Hosted execution and independent review remain pending. |
+| Offline and CI | npm offline verification and the isolated ESM consumer with blocked network APIs passed. OS-level isolation was outside this verification. The five existing hosted check names are preserved. Hosted execution and independent review were pending at this checkpoint. |
 
-M1.03 will handle bounded parsing, original bytes for newer versions, filesystem authorization and cross-file checks. M2/M3 own runtime lookup, rendering, post-render validation, state mutation and HTTP/scenario execution. Q14 still requires the production checkout workflow. M1.03 begins after separate maintainer direction and final M1.02 acceptance.
+M1.02c cleaned up its task-owned temporary resources. The historical M1.02a and M1.02b cleanup exceptions remain recorded.
+
+### M1.02 independent review and hosted acceptance
+
+The independent engineering source review accepted the published implementation within M1.02's single-document scope. It covered the validation workspace and dependency-free model, descriptor-based bounded inert JSON inspection and defensive copying, version classification, the four Draft 2020-12 schemas and trusted local Ajv compilation, structure, semantics and declarative templates. The reviewer also checked application-owned diagnostics, privacy and truncation, public ESM and consumer declarations, actual checkout definition validation, build and lint boundaries, the dependency graph and notices, and hosted test logs. ADR-017 retains its accepted scope. [Implementation PR](https://github.com/joghyrt/api-scenario-studio/pull/3) · [Validation specification](17-validation.md) · [ADR-017](16-decisions.md#adr-017--workspace-v1-runtime-validation-architecture)
+
+On 2026-12-02, the reviewed head `63a7f2ec590fd0f9488cfda16b8b3dce246d4b86`, the tested PR checkout `087d0696a1c7a1d379c9d6b0ffc2e7791d6284f1` and the squash merge `e22c6e669932cbec583b5e42ac0d646b7e799cea` shared Git tree `1a13469a4880e8b8fd7ed4cafb4a9bf1cc20e144`. The PR run and the post-merge run each passed all five checks on attempt 1. Each primary platform ran 166 runtime tests (38 foundation, 41 quality, 69 unit and 18 integration) and passed public declaration checks for both packages. The minimum-runtime jobs passed 75 applicable tests on Node.js 22.21.0. Full hosted npm audits reported zero known findings, and both CycloneDX 1.5 SBOMs contained 104 components. [PR run 46860785666](https://github.com/joghyrt/api-scenario-studio/actions/runs/46860785666) · [Post-merge run 46876454114](https://github.com/joghyrt/api-scenario-studio/actions/runs/46876454114)
+
+| Required check | PR job | Post-merge job |
+|---|---|---|
+| Verify (windows-2025) | 143389206016 | 143443811780 |
+| Verify (ubuntu-24.04) | 143389206319 | 143443811777 |
+| Verify (macos-15) | 143389206231 | 143443811753 |
+| Model on Node.js 22.21.0 | 143389206261 | 143443811631 |
+| Dependency audit and development SBOM | 143389205788 | 143443811198 |
+
+The independent reviewer checked PR SBOM artifact metadata. The publication verification separately downloaded the ZIP and matched its SHA-256 `e1f47a8f015712b433883bfa6aa1cf99ea288a062d3f2df9ad3ad6760f834a0c`. The post-merge artifact metadata records SHA-256 `24813ad0da72aa3a0f82d76f288b1a5e9bc06938f822fc0410757638f165bc27`. The full inventories corroborate the approved graph of 102 external distributions and two workspaces. Five external packages are runtime-reachable, including shared fast-deep-equal. The apparent historical fast-uri 3.1.5 came from a parent installation. The fresh lockfile-based runtime-only install at publication confirmed 3.1.9 and replaced the faulty probe as execution evidence. [PR SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/46860785666/artifacts/15593219292) · [Post-merge SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/46876454114/artifacts/15601052764) · [Dependency evidence correction](17-validation.md#historical-runtime-resolution-evidence)
+
+The review covers bounded inert inputs and the maintained schema catalog. Object reflection can allocate before key counts are known and can invoke traps on out-of-contract Proxies. Callers own the copied result and can mutate it where types permit. Diagnostic bounds cap returned output. Synchronous execution has no hard deadline. Offline evidence uses process-level guards. The Ajv issue #2624 mitigation applies to this schema set and entry point. Public consumers must account for the response and request unions and the added `ValidationInternalError` `semantics` phase.
+
+M1.03 remains unstarted and requires separate maintainer direction. It owns filesystem access, cross-file checks and stable snapshots. Runtime template evaluation, post-render validation, HTTP and scenario execution, OpenAPI import and Q14 production checkout acceptance remain future work. [M1.03 storage requirements](11-delivery.md#m103-storage-requirements)
 
 ## Open decisions and specification gaps
 

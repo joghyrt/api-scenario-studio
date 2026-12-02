@@ -21,9 +21,9 @@ M0.07b reconfirmed clean installation and full verification on Windows x64. This
 | Q26–Q27 | Local test resources shut down cleanly on Windows x64 and the hosted Foundation matrix passed. Execution of the product on supported platforms remains pending. |
 | Q28–Q32 | Performance, repeated lifecycle, migration fixtures, schema diagnostics and run comparison remain product work. |
 
-## M1.01 type-contract evidence
+## Workspace v1 model and validation evidence
 
-Consumer fixtures compile against built public declarations and cover the checkout definitions, template presence rules and validation results. M1.02 runs complete single-document validation against the maintained checkout definitions and generic JSON safety against the fixture. Storage, engine, runner and UI acceptance remain product work. Q14 still requires production checkout execution. [M1.02c verification](implementation-status.md#m102c-semantic-validation-and-local-acceptance) · [Runtime validation matrix](04-workspace-format.md#runtime-validation-requirements)
+Consumer fixtures compile against built public declarations and cover the checkout definitions, template presence rules and validation results. M1.02 runs complete single-document validation against the maintained checkout definitions and generic JSON safety against the fixture. Independent source review accepted the single-document scope. All three primary hosted platforms passed 166 runtime tests and public declaration checks, and Node.js 22.21.0 passed 75 applicable tests. Storage, engine, runner and UI acceptance remain product work. Q14 still requires production checkout execution. [M1.02 review and hosted verification](implementation-status.md#m102-independent-review-and-hosted-acceptance) · [Runtime validation matrix](04-workspace-format.md#runtime-validation-requirements)
 
 ## Product acceptance criteria
 
