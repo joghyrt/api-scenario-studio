@@ -25,9 +25,13 @@ M0.07b reconfirmed clean installation and full verification on Windows x64. This
 
 Consumer fixtures compile against built public declarations and cover the checkout definitions, template presence rules and validation results. M1.02 runs complete single-document validation against the maintained checkout definitions and generic JSON safety against the fixture. Independent source review accepted the single-document scope. All three primary hosted platforms passed 166 runtime tests and public declaration checks, and Node.js 22.21.0 passed 75 applicable tests. Storage, engine, runner and UI acceptance remain product work. Q14 still requires production checkout execution. [M1.02 review and hosted verification](implementation-status.md#m102-independent-review-and-hosted-acceptance) · [Runtime validation matrix](04-workspace-format.md#runtime-validation-requirements)
 
-## Product acceptance criteria
+## M1.03 Storage evidence
 
-M1.03c exercises complete acceptance of the maintained checkout and a renamed copy through the public Storage API. Tests cover cross-file requirements, exact fixture keys, immutable snapshots, shared resource budgets and deterministically scheduled real filesystem changes. Q03–Q05, Q14 and product filesystem acceptance require their later real flows. [M1.03c evidence](implementation-status.md#m103c-complete-workspace-loading)
+Independent source review accepted the read-only Workspace v1 loading scope. The merged revision passed 225 runtime tests on Windows and 224 each on Ubuntu and macOS, with all three public declaration checks on each platform. The Node.js 22.21.0 hosted job passed 130 compiled tests. Ubuntu, macOS and the minimum-runtime job each skipped the Windows-only junction test, which passed on Windows. The hosted audit reported zero known findings and the full CycloneDX 1.5 SBOM contained 107 components. [Final implementation acceptance](implementation-status.md#m103-final-implementation-acceptance)
+
+The public Storage API loads the maintained checkout and a renamed copy. Its tests cover cross-file requirements, exact fixture keys, immutable snapshots, shared resource budgets and deterministically scheduled real filesystem changes. Q03–Q05, Q14 and later product-level filesystem acceptance retain their established requirements. [Filesystem test evidence](18-storage.md#cross-platform-filesystem-verification)
+
+## Product acceptance criteria
 
 The [checkout reference workspace](../examples/checkout/README.md) provides the maintained definitions for future acceptance tests. M0.06 verifies file references, static response and assertion consistency, and relocation to a renamed temporary directory. Q14 still requires real HTTP execution, evaluated assertions and observed state changes. The UI, storage, engine, replay, CLI parity and import gates remain pending. [M0.06 evidence](implementation-status.md#m006-checkout-reference-workspace-verification)
 
