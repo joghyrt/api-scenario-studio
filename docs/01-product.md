@@ -1,6 +1,6 @@
 # 01 — Product strategy and requirements
 
-## Vision and differentiation 
+## Vision and differentiation
 
 A developer should be able to replace unavailable HTTP dependencies, understand every simulated response and reproduce difficult integration failures on a laptop or in CI. The product should bridge the gap between a quick stub and a maintainable service simulation. A single portable workspace is the source of truth for both interactive and automated workflows.
 
