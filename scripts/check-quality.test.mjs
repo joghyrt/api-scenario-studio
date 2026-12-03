@@ -384,6 +384,13 @@ test('Storage isolates mutation, qualification, fake clocks and trusted load con
     ['packages/storage/src/persistence/save.ts', 'import { replacementPrimitives } from "../fs/replacement.js";', true],
     ['packages/storage/src/persistence/save.ts', 'import { createReplacementPrimitives } from "../fs/replacement.js";', false],
     ['packages/storage/src/persistence/save.ts', 'import { open, rename, unlink } from "node:fs/promises";', false],
+    ['packages/storage/src/fs/writer-marker.ts', 'import { open, unlink } from "node:fs/promises";', true],
+    ['packages/storage/src/fs/writer-marker.ts', 'import { mkdir, rename } from "node:fs/promises";', false],
+    ['packages/storage/src/persistence/writer-coordinator.ts', 'import { AsyncLocalStorage } from "node:async_hooks";', true],
+    ['packages/storage/src/persistence/writer-coordinator.ts', 'import { open } from "node:fs/promises";', false],
+    ['packages/storage/src/persistence/editor.ts', 'import { acquireWriterMarker } from "../fs/writer-marker.js";', true],
+    ['packages/storage/src/load.ts', 'import { createWriterMarker } from "./fs/writer-marker.js";', false],
+    ['packages/storage/src/index.ts', 'export { writerRegistry } from "./persistence/writer-coordinator.js";', false],
   ];
   for (const [filePath, source, allowed] of cases) {
     const [result] = await eslint.lintText(source, { filePath });

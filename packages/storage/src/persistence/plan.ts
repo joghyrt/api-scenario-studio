@@ -7,9 +7,11 @@ import type { ValidationResult } from '@api-scenario-studio/validation';
 import { LoadBudget } from '../budget.js';
 import { emitCanonicalJson } from '../canonical/emitter.js';
 import { checkWorkspaceLinks } from '../cross-file.js';
-import { checkAbort, Diagnostics, manifestSource, rootSource, StorageFailure } from '../diagnostics.js';
+import { checkAbort, Diagnostics, isRootChange, manifestSource, rootSource, StorageFailure } from '../diagnostics.js';
 import type { DocumentSource, ReferenceKind, StorageDiagnostic } from '../diagnostics.js';
 import type { AuthorizedWorkspaceRoot, WorkspaceLoadOptions } from '../fs/root.js';
+import { OwnershipLost } from '../fs/writer-marker.js';
+import type { WriterLease } from '../fs/writer-marker.js';
 import { MAX_SOURCE_BYTES } from '../json/limits.js';
 import { inspectJsonText } from '../json/parser.js';
 import { checkManifestPlan, continueAuthorizedLoad, recordValidation } from '../load.js';
@@ -19,8 +21,11 @@ import { admitsTarget, targetPath, writeAuthorization, WriteNotAuthorized } from
 import type {
   ClaimedWrite, DefinitionTarget, WorkspaceEditBase, WorkspaceWriteGrant, WriteAuthorization,
 } from './authorization.js';
-import { byteEvidence } from './source-evidence.js';
+import { EditorPreconditionFailure } from './editor-preconditions.js';
+import type { EditorPreconditionCode } from './editor-preconditions.js';
+import { byteEvidence, sameBytes } from './source-evidence.js';
 import type { ByteEvidence, PersistenceSource } from './source-evidence.js';
+import type { WorkspaceSnapshot } from '../snapshot.js';
 
 const planBrand: unique symbol = Symbol('SavePlan');
 export type SavePlan = { readonly [planBrand]: true };
@@ -29,6 +34,17 @@ export interface WorkspaceSaveDraft {
   readonly target: DefinitionTarget;
   readonly jsonText: unknown;
   readonly editBase?: WorkspaceEditBase;
+}
+
+export interface EditorPlanning {
+  readonly target: DefinitionTarget;
+  readonly text: string;
+  check(): void;
+  readonly lease: WriterLease;
+  opening(): ByteEvidence & { readonly revision: string };
+  beforeDispatch(): void;
+  verified(snapshot: WorkspaceSnapshot, selected: ByteEvidence): void;
+  planned(representation: 'formatting-only' | 'logical'): void;
 }
 
 export interface PlanEvidence {
@@ -42,7 +58,8 @@ export interface PlanEvidence {
   readonly proposedRevision: string;
 }
 
-type PlanIssue = 'WRITE_NOT_AUTHORIZED' | 'UNSUPPORTED_VERSION' | 'TARGET_CHANGED' | 'EDIT_BASE_CONFLICT'
+type PlanIssue = EditorPreconditionCode | 'STALE_REVISION' | 'SELECTED_BYTES_CHANGED' | 'OWNERSHIP_LOST'
+  | 'WRITE_NOT_AUTHORIZED' | 'UNSUPPORTED_VERSION' | 'TARGET_CHANGED' | 'EDIT_BASE_CONFLICT'
   | 'INVALID_DRAFT' | 'IDENTITY_CHANGED' | 'TOPOLOGY_CHANGED' | 'CANONICAL_LIMIT'
   | 'CURRENT_WORKSPACE_INVALID' | 'PROPOSED_WORKSPACE_INVALID' | 'INTERNAL_ERROR';
 
@@ -51,13 +68,17 @@ type PlanFailure = {
   readonly code: PlanIssue | 'ABORTED';
   readonly diagnostics: readonly StorageDiagnostic[];
   readonly truncated: boolean;
+  readonly currentStatus?: 'invalid' | 'compatibility' | 'filesystem-error' | 'internal-error' | 'aborted';
 };
 
 type DraftProposal = {
   readonly documents: IndexedWorkspaceDocuments;
 };
 
-type NoChange = { readonly status: 'unchanged'; readonly revision: string };
+type NoChange = {
+  readonly status: 'unchanged'; readonly revision: string;
+  readonly selection?: { readonly snapshot: WorkspaceSnapshot; readonly selected: ByteEvidence };
+};
 type PlanResult = PlanFailure | NoChange | { readonly status: 'planned'; readonly plan: SavePlan };
 
 function rejected(code: PlanIssue, diagnostics = new Diagnostics()): PlanFailure {
@@ -83,6 +104,10 @@ function draftProperties(draft: unknown) {
 
 function ownData(descriptor: PropertyDescriptor | undefined): descriptor is PropertyDescriptor {
   return descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value');
+}
+
+export function withinDraftLimits(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= MAX_SOURCE_BYTES && Buffer.byteLength(text, 'utf8') <= MAX_SOURCE_BYTES;
 }
 
 function sameMembers(before: readonly string[], after: readonly string[]): boolean {
@@ -184,22 +209,29 @@ export function takePlan(plan: SavePlan): PlanEvidence | undefined {
 /** The production planner has a fixed authority. Tests may use a separately clocked authority. */
 export function createPlanner(authority: WriteAuthorization) {
   return async function planWorkspaceSave(
-    root: AuthorizedWorkspaceRoot, grant: WorkspaceWriteGrant, draft: WorkspaceSaveDraft, options: WorkspaceLoadOptions = {},
+    root: AuthorizedWorkspaceRoot, grant: WorkspaceWriteGrant, draft: unknown, options: WorkspaceLoadOptions = {},
+    editor?: EditorPlanning,
   ): Promise<PlanResult> {
     const { signal } = options;
     try {
       const confirmTarget = authority.claim(root, grant);
-      const properties = draftProperties(draft);
-      if (properties === undefined || !ownData(properties.target)) throw new WriteNotAuthorized();
-      const claim = confirmTarget(properties.target.value);
+      const properties = editor === undefined ? draftProperties(draft) : undefined;
+      if (editor === undefined && !ownData(properties?.target)) throw new WriteNotAuthorized();
+      const authorized = confirmTarget(editor?.target ?? properties?.target?.value);
+      const claim: ClaimedWrite = editor === undefined ? authorized : {
+        ...authorized, editor: true, lease: editor.lease,
+        beforeDispatch() { editor.beforeDispatch(); },
+        check() { authorized.check(); editor.check(); editor.lease.check(); },
+      };
       checkAbort(signal, rootSource);
-      const { text, base } = properties;
-      if (!ownData(text) || (base !== undefined && !ownData(base))) return rejected('INVALID_DRAFT');
-      const jsonText: unknown = text.value;
+      const opening = editor?.opening();
+      if (editor !== undefined) claim.check();
+      const { text, base } = properties ?? {};
+      if (editor === undefined && (!ownData(text) || (base !== undefined && !ownData(base)))) return rejected('INVALID_DRAFT');
+      const jsonText: unknown = editor?.text ?? text?.value;
       const editBase: unknown = base?.value;
-      // In Unicode mode a valid surrogate pair is a single code point outside this range.
-      if (typeof jsonText !== 'string' || jsonText.length > MAX_SOURCE_BYTES || /[\uD800-\uDFFF]/u.test(jsonText)
-        || jsonText.charCodeAt(0) === 0xfeff || Buffer.byteLength(jsonText, 'utf8') > MAX_SOURCE_BYTES) {
+      const usableText = withinDraftLimits(jsonText) && !/[\uD800-\uDFFF]/u.test(jsonText) && jsonText.charCodeAt(0) !== 0xfeff;
+      if (editor === undefined && !usableText) {
         return rejected('INVALID_DRAFT');
       }
 
@@ -225,6 +257,9 @@ export function createPlanner(authority: WriteAuthorization) {
           if (editBase !== undefined && !authority.matchesBase(editBase, root, claim.target, revision, selected)) {
             return rejected('EDIT_BASE_CONFLICT');
           }
+          if (opening !== undefined && opening.revision !== revision) return rejected('STALE_REVISION');
+          if (opening !== undefined && !sameBytes(opening, selected)) return rejected('SELECTED_BYTES_CHANGED');
+          if (!usableText) return rejected('INVALID_DRAFT');
           const source = selected.observed.source;
           const parsed = inspectJsonText(jsonText);
           const diagnostics = new Diagnostics();
@@ -269,6 +304,12 @@ export function createPlanner(authority: WriteAuthorization) {
             claim, signal, sources, proposedUnchanged, selected, output, outputEvidence: byteEvidence(output), proposedRevision,
           };
         },
+        afterVerification(value, publish) {
+          if (editor === undefined || !('status' in value) || value.status !== 'unchanged' || selected === undefined) {
+            return value;
+          }
+          return { ...value, selection: { snapshot: publish(), selected: { length: selected.length, sha256: selected.sha256 } } };
+        },
       });
       selectedBytes = undefined;
       checkAbort(signal, rootSource);
@@ -276,16 +317,28 @@ export function createPlanner(authority: WriteAuthorization) {
       if (loaded.status !== 'continued') {
         return {
           status: 'rejected',
-          code: loaded.status === 'compatibility' ? 'UNSUPPORTED_VERSION' : 'CURRENT_WORKSPACE_INVALID',
+          code: editor !== undefined && loaded.diagnostics.some(isRootChange) ? 'ROOT_CHANGED'
+            : loaded.status === 'compatibility' ? 'UNSUPPORTED_VERSION' : 'CURRENT_WORKSPACE_INVALID',
           diagnostics: loaded.diagnostics, truncated: loaded.truncated,
+          ...(editor !== undefined && { currentStatus: loaded.status }),
         };
       }
-      if ('status' in loaded.value) return loaded.value;
+      if ('status' in loaded.value) {
+        if (loaded.value.status === 'unchanged' && editor !== undefined) {
+          await editor.lease.verify();
+          checkAbort(signal, rootSource);
+          claim.check();
+        }
+        return loaded.value;
+      }
+      if (opening !== undefined) editor?.planned(loaded.value.proposedRevision === opening.revision ? 'formatting-only' : 'logical');
       const plan: SavePlan = Object.freeze({ [planBrand]: true });
       plans.set(plan, loaded.value);
       return { status: 'planned', plan };
     } catch (error) {
       if (signal?.aborted) return aborted;
+      if (error instanceof EditorPreconditionFailure) return rejected(error.code);
+      if (error instanceof OwnershipLost) return rejected('OWNERSHIP_LOST');
       return rejected(error instanceof WriteNotAuthorized ? 'WRITE_NOT_AUTHORIZED' : 'INTERNAL_ERROR');
     }
   };

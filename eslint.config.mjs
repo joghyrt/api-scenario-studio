@@ -161,16 +161,29 @@ const storageBuiltins = new Map([
     'node:fs/promises': ['FileHandle', 'open', 'rename', 'unlink'],
     'node:path': ['join'],
   }],
+  ['fs/writer-marker.ts', {
+    'node:buffer': ['Buffer'],
+    'node:crypto': ['randomBytes'],
+    'node:fs': ['BigIntStats', 'constants'],
+    'node:fs/promises': ['FileHandle', 'open', 'unlink'],
+    'node:path': ['join'],
+  }],
   ['persistence/source-evidence.ts', { 'node:crypto': ['createHash'] }],
   ['persistence/authorization.ts', { 'node:perf_hooks': ['performance'] }],
+  ['persistence/editor.ts', { 'node:perf_hooks': ['performance'], 'node:timers': ['setTimeout', 'clearTimeout'] }],
+  ['persistence/writer-coordinator.ts', {
+    'node:async_hooks': ['AsyncLocalStorage'], 'node:perf_hooks': ['performance'], 'node:timers': ['setTimeout', 'clearTimeout'],
+  }],
   ['persistence/plan.ts', { 'node:buffer': ['Buffer'] }],
 ].map(([file, imports]) => [join(storageSource, file), imports]));
 
 const privatePersistence = new Map([
   ['persistence/source-evidence.ts', new Map([
     ['persistence/authorization.ts', ['byteEvidence', 'ByteEvidence']],
-    ['persistence/plan.ts', ['byteEvidence', 'ByteEvidence', 'PersistenceSource']],
-    ['persistence/save.ts', ['byteEvidence', 'ByteEvidence']],
+    ['persistence/plan.ts', ['byteEvidence', 'ByteEvidence', 'PersistenceSource', 'sameBytes']],
+    ['persistence/save.ts', ['byteEvidence', 'ByteEvidence', 'sameBytes']],
+    ['persistence/editor-opening.ts', ['byteEvidence', 'ByteEvidence']],
+    ['persistence/editor.ts', ['ByteEvidence']],
     ['fs/replacement.ts', ['matchesBytes']],
   ])],
   ['persistence/authorization.ts', new Map([
@@ -180,15 +193,35 @@ const privatePersistence = new Map([
     ]],
     ['fs/replacement.ts', ['WriteNotAuthorized']],
     ['persistence/save.ts', ['writeAuthorization', 'WorkspaceWriteGrant', 'WriteAuthorization']],
+    ['persistence/editor-opening.ts', ['admitsTarget', 'targetPath', 'DefinitionTarget']],
+    ['persistence/editor.ts', ['copyTarget', 'createWriteAuthorization', 'DefinitionTarget', 'WorkspaceWriteGrant', 'WriteApproval']],
+  ])],
+  ['persistence/editor-preconditions.ts', new Map([
+    ['persistence/editor.ts', ['EditorPreconditionFailure', 'EditorPreconditionCode', 'readEditorRequest']],
+    ['persistence/plan.ts', ['EditorPreconditionFailure', 'EditorPreconditionCode']],
+    ['fs/replacement.ts', ['EditorPreconditionFailure', 'EditorPreconditionCode']],
+  ])],
+  ['persistence/editor-opening.ts', new Map([['persistence/editor.ts', ['acquireEditorOpening']]])],
+  ['persistence/editor.ts', new Map()],
+  ['persistence/writer-coordinator.ts', new Map([
+    ['persistence/editor.ts', ['writerRegistry', 'AdmissionCode', 'WriterBinding', 'WriterRegistry']],
+  ])],
+  ['fs/writer-marker.ts', new Map([
+    ['persistence/editor.ts', ['acquireWriterMarker', 'MarkerFailureCode', 'MarkerRelease']],
+    ['persistence/authorization.ts', ['WriterLease']],
+    ['persistence/plan.ts', ['OwnershipLost', 'WriterLease']],
+    ['fs/replacement.ts', ['OwnershipLost']],
   ])],
   ['persistence/plan.ts', new Map([
     ['fs/replacement.ts', ['takePlan', 'PlanEvidence', 'SavePlan']],
-    ['persistence/save.ts', ['createPlanner', 'WorkspaceSaveDraft']],
+    ['persistence/save.ts', ['createPlanner', 'WorkspaceSaveDraft', 'EditorPlanning']],
+    ['persistence/editor.ts', ['withinDraftLimits']],
   ])],
   ['fs/replacement.ts', new Map([
     ['persistence/save.ts', ['getReplacementEvidence', 'matchesReplacementSource', 'replacementPrimitives']],
+    ['persistence/editor.ts', ['replacementPrimitives']],
   ])],
-  ['persistence/save.ts', new Map()],
+  ['persistence/save.ts', new Map([['persistence/editor.ts', ['createEditorSaver']]])],
 ].map(([file, imports]) => [join(storageSource, file), imports]));
 
 function namedImports(node, names) {
@@ -230,6 +263,7 @@ const storageImports = {
             if (filename === join(storageSource, 'persistence', 'plan.ts')) {
               names.push('continueAuthorizedLoad', 'IndexedWorkspaceDocuments', 'checkManifestPlan', 'recordValidation');
             }
+            if (filename === join(storageSource, 'persistence', 'editor-opening.ts')) names.push('continueAuthorizedLoad');
             if (filename === join(storageSource, 'persistence', 'save.ts')) names.push('reloadWorkspaceForVerification');
             if (namedImports(node, names)) return;
           } else if (!pureStorageFiles.has(filename) || pureStorageFiles.has(target)) return;

@@ -77,6 +77,11 @@ export type StorageFailureResult = {
 export const rootSource = Object.freeze({ kind: 'root' });
 export const manifestSource = Object.freeze({ kind: 'manifest' });
 
+export function isRootChange(diagnostic: StorageDiagnostic): boolean {
+  return diagnostic.stage === 'storage' && diagnostic.source.kind === 'root'
+    && diagnostic.code === 'WORKSPACE_CHANGED_DURING_LOAD';
+}
+
 function issueDiagnostic(issue: StorageIssue, source: StorageSource): StorageDiagnostic {
   return {
     ...issue, source, stage: 'storage', message: messages[issue.code],

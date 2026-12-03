@@ -77,13 +77,14 @@ interface CompleteLoadState {
 }
 
 interface PersistenceContinuation<T> {
-  observe(this: void, read: ReadDocument, compact: number, values: number): void;
+  observe(this: void, read: ReadDocument, compact: number, values: number, text: string): void;
   prepare(input: {
     readonly documents: IndexedWorkspaceDocuments;
     readonly revision: string;
     readonly fixtureSources: ReadonlyMap<string, Uint8Array>;
     readonly rawBytes: number;
   }): T;
+  afterVerification?(value: T, publish: () => WorkspaceSnapshot): T;
 }
 
 type ContinuedLoad<T> = { readonly status: 'continued'; readonly value: T } | SharedLoadResult;
@@ -124,7 +125,7 @@ async function loadDocument<T>(
   const result = validate(parsed.value);
   checkAbort(context.signal, source);
   if (result.ok) {
-    completeLoad?.observe?.({ bytes, evidence: observed }, compact, parsed.values);
+    completeLoad?.observe?.({ bytes, evidence: observed }, compact, parsed.values, text);
     // The confined reader transfers its newly allocated array. No public object references it.
     if (source.kind === 'fixture') completeLoad?.fixtureSources.set(path, bytes);
     return { kind: 'valid', value: result.value };
@@ -318,9 +319,14 @@ async function load<T>(
     await verify(completeLoad.evidence);
     checkAbort(signal, active);
     if (revision === undefined) return compatibility(newer);
-    if (continued !== undefined) return continued;
-    const snapshot = createSnapshot(documents, revision, indexes,
+    const publish = () => createSnapshot(documents, revision, indexes,
       completeLoad.evidence.map(({ source, path }) => ({ ...source, path })));
+    if (continued !== undefined) {
+      const value = continuation?.afterVerification === undefined
+        ? continued.value : continuation.afterVerification(continued.value, publish);
+      return { status: 'continued', value };
+    }
+    const snapshot = publish();
     checkAbort(signal, active);
     return { status: 'loaded', snapshot };
   } catch (error) {

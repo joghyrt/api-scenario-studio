@@ -22,6 +22,7 @@
 | [ADR-018](#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement) | Accepted within M1.03c scope | Workspace storage architecture, bounded parsing and filesystem confinement | Authorized local root, bounded cross-file acceptance and immutable snapshots |
 | [ADR-019](#adr-019--canonical-json-serialization-and-workspace-revision-identity) | Accepted within M1.04a–b scope | Canonical JSON serialization and version 1 workspace revision identity | Bounded public output, same-load fixture bytes and revision-bearing immutable snapshots. |
 | [ADR-020](#adr-020--authorized-workspace-persistence--atomic-replacement) | Accepted for private M1.05 | Authorized single-definition replacement | Storage owns the mechanism and explicit grant. Public activation depends on M1.06 and a production metadata qualification or preservation policy. |
+| [ADR-021](#adr-021--revision-preconditions--workspace-writer-coordination) | Accepted for the reviewed architecture | Opening edit-base provenance and writer coordination | Private editor preconditions and writer ownership are implemented through M1.06c. Production metadata qualification, offline recovery and public activation require separate approval. |
 
 ## ADR-001 — Node.js 22 runtime
 
@@ -244,6 +245,20 @@ M1.04c verifies workspace round-trip, revision determinism and both expansion bo
 **Constraints and consequences** Portable path sampling leaves TOCTOU intervals. File sync and directory sync carry separate evidence. A new identity can carry different ACLs and lose ADS or other platform metadata, as demonstrated on NTFS. Unknown metadata eligibility rejects before staging. Only private tests qualify resources they construct and control. M1.06 must establish a production qualification or preservation policy, enforce logical revision and exact selected-byte preconditions, preserve drafts and coordinate app writers before public editing. Rule and step creation and removal need a later contract before Studio editor acceptance.
 
 **Remaining decisions** Production metadata evidence and filesystem profiles, supported durability claims, public edit-base lifecycle and the writer coordination model. Multi-file atomicity, import commit, recovery and migration require separate approval. ADR-003 retains its declarative source-of-truth scope. [Persistence specification, experiments and permanent test plan](20-workspace-persistence.md)
+
+## ADR-021 — Revision Preconditions & Workspace Writer Coordination
+
+**Status** Accepted on 2026-12-03 for the architecture reviewed at M1.06a and reconciled for M1.06b. This accepts the private editor lifecycle, the stated resource limits, and the FIFO plus exclusive marker direction. Implementation of ownership, production metadata qualification and public activation have separate gates.
+
+**Context** Revision v1 can remain constant when the selected document's representation changes. Private ADR-020 grants and optional bases do not establish editor-opening provenance or serialize different grants or processes. The public Storage API is read-only.
+
+**Alternatives** Compare a local queue, an exclusive filesystem marker, platform advisory locking, single-owner delegation and a combination of local and cross-process ownership. Compare editor-owned volatile drafts with an application draft store.
+
+**Decision** Bind an opaque edit base to the actual editor session, authorized canonical root, stable target and exact length and SHA-256 from the same authorized opening load. Require both the original base and the expected Revision v1 against one fresh acquisition. Separate this lifecycle from the existing 300,000 ms single-use grant. Keep one workspace per process, four editor sessions and base associations, two manager snapshot slots, an 86,400,000 ms monotonic base lifetime, 5,242,880 UTF-8 bytes and UTF-16 units per draft or submission, and sixteen compact receipts. Keep drafts in the editor and distinguish confirmed mutation from accepted current workspace state. M1.06c will put the operation under a Storage-owned FIFO with one active and three waiting saves, and exclusive `.studio-local/writer-v1.lock` ownership on qualified local profiles. Its 10,000 ms queue timeout limits waiting time. The active owner retains ownership through required verification and cleanup.
+
+**Constraints and consequences** Serialization of cooperating processes requires M1.06c. Independent filesystem activity uses the sampled ADR-020 model. An uncertain marker or orphan must never be removed automatically. Public activation requires affirmative production metadata qualification, a reviewed interrupted-operation reconciliation and recovery path, and a separate activation decision. ADR-022 is reserved for the metadata decision. Managed ext4 remains an investigation candidate. ADR-003 remains accepted only for declarative filesystem-owned definitions. [M1.06 specification and evidence](21-revision-coordination.md)
+
+**Private implementation checkpoint** M1.06c binds local admission to the authorized filesystem identity and places the complete save under exclusive marker ownership. Consent precedes admission and grant issuance follows ownership. The test-owned Windows profile records marker directory sync as unavailable. Qualification of a durable production profile and approval of the offline reconciliation procedure remain separate decisions. [M1.06c contract](21-revision-coordination.md#21-m106c-private-coordinator-checkpoint)
 
 ## Checkout reference workspace
 
