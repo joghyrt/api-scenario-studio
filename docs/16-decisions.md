@@ -233,7 +233,7 @@ M1.04c verifies workspace round-trip, revision determinism and both expansion bo
 
 ## ADR-020 — Authorized Workspace Persistence & Atomic Replacement
 
-**Status** Accepted on 2026-12-03 within the approved private M1.05 single-file scope. Review authorization was based on the accepted M1.04 implementation and the submitted M1.05a architecture summary. The full local M1.05a specification and experiment report were reconciled during implementation. Independent review of the complete ADR text and cumulative M1.05 production implementation remains pending.
+**Status** Accepted on 2026-12-03 within the approved private M1.05 single-file scope. Initial review authorization was based on the accepted M1.04 implementation and the submitted M1.05a architecture summary. The full local M1.05a specification and experiment report were reconciled during implementation. Independent review accepted the cumulative M1.05 implementation under the private ADR-020 scope after both corrective findings were closed. [M1.05 acceptance evidence](implementation-status.md#m105-independent-implementation-acceptance)
 
 **Context** Workspace v1 has an accepted read-only loader and content revision. A valid snapshot shape and its content digest convey no mutation authority. Future edit and import paths need distinct write consent, whole-workspace validation and accurate failure reporting.
 
