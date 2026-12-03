@@ -722,6 +722,27 @@ test('persistence reports a rejected rename with intact observed bytes and never
   await assertNoStage(ws);
 });
 
+test('persistence preserves the rejected rename result and cleans the stage without an I/O code', testOptions, async (t) => {
+  const ws = await workspace(t);
+  const before = await readFile(ws.destination);
+  let getterCalls = 0;
+  const error = Object.defineProperty(new Error(), 'code', {
+    get() { getterCalls += 1; throw new Error('unavailable'); },
+  });
+  const { operations, calls } = await controlledHost(ws, {
+    async rename() { throw error; },
+  });
+  const result = await save(ws, operations);
+  assert.equal(result.status, 'rename-rejected-observed-intact');
+  assert.equal(result.ioCode, undefined);
+  assert.equal(result.cleanup, 'removed');
+  assert.equal(getterCalls, 0);
+  assert.equal(calls.renames.length, 1);
+  assert.deepEqual(calls.unlinks, calls.opens);
+  assert.deepEqual(await readFile(ws.destination), before);
+  await assertNoStage(ws);
+});
+
 test('persistence returns indeterminate after a rename error with conflicting observations', testOptions, async (t) => {
   const ws = await workspace(t);
   const { operations, calls } = await controlledHost(ws, {
@@ -1044,6 +1065,76 @@ test('integrated save consumes malformed, invalid, expired or revoked attempts b
   const result = await save(ws, operations, { target: scenarioTarget, draft: incomplete, authority });
   assert.equal(result.code, 'PROPOSED_WORKSPACE_INVALID');
   assert.deepEqual(calls, { names: [], opens: [], renames: [], unlinks: [] });
+});
+
+test('integrated save rejects non-data request fields and consumes each grant before staging', testOptions, async (t) => {
+  const ws = await workspace(t);
+  const before = await readFile(ws.destination);
+  const { operations, calls } = await controlledHost(ws);
+  const execute = createWorkspaceSaver(writeAuthorization, operations);
+  const draft = { target: catalog, jsonText: JSON.stringify(ws.changed) };
+  let getterCalls = 0;
+  const accessor = (source, key) => Object.defineProperty({ ...source }, key, {
+    enumerable: true,
+    get() { getterCalls += 1; return source[key]; },
+  });
+  for (const [label, input, code] of [
+    ['null envelope', null, 'WRITE_NOT_AUTHORIZED'],
+    ['primitive envelope', 'draft', 'WRITE_NOT_AUTHORIZED'],
+    ['missing target', { jsonText: draft.jsonText }, 'WRITE_NOT_AUTHORIZED'],
+    ['inherited fields', Object.create(draft), 'WRITE_NOT_AUTHORIZED'],
+    ['array envelope', Object.assign([], draft), 'WRITE_NOT_AUTHORIZED'],
+    ['target getter', accessor(draft, 'target'), 'WRITE_NOT_AUTHORIZED'],
+    ['hidden target', Object.defineProperty({ jsonText: draft.jsonText }, 'target', { value: catalog }), 'WRITE_NOT_AUTHORIZED'],
+    ['inherited target fields', { ...draft, target: Object.create(catalog) }, 'WRITE_NOT_AUTHORIZED'],
+    ...['kind', 'id', 'path'].map((key) => [`target ${key} getter`, { ...draft, target: accessor(catalog, key) }, 'WRITE_NOT_AUTHORIZED']),
+    ['missing text', { target: catalog }, 'INVALID_DRAFT'],
+    ['text getter', accessor(draft, 'jsonText'), 'INVALID_DRAFT'],
+    ['edit-base getter', accessor(draft, 'editBase'), 'INVALID_DRAFT'],
+  ]) {
+    const { grant } = await approve(ws);
+    assert.deepEqual(await execute(ws.token, grant, input), {
+      status: 'rejected', code, diagnostics: [], truncated: false, cleanup: 'not-created',
+    }, label);
+    assert.equal((await execute(ws.token, grant, draft)).code, 'WRITE_NOT_AUTHORIZED', label);
+  }
+  assert.equal(getterCalls, 0);
+  assert.deepEqual(calls, { names: [], opens: [], renames: [], unlinks: [] });
+  assert.deepEqual(await readFile(ws.destination), before);
+  await assertNoStage(ws);
+});
+
+test('integrated save consumes the grant before any request reflection', testOptions, async (t) => {
+  const ws = await workspace(t);
+  const { operations, calls } = await controlledHost(ws);
+  const execute = createWorkspaceSaver(writeAuthorization, operations);
+  const draft = { target: catalog, jsonText: JSON.stringify(ws.changed) };
+  const { grant } = await approve(ws);
+  let nested;
+  const unavailable = new Proxy(draft, {
+    getPrototypeOf() {
+      nested = execute(ws.token, grant, draft);
+      throw new Error('unavailable');
+    },
+  });
+  assert.deepEqual(await execute(ws.token, grant, unavailable), {
+    status: 'rejected', code: 'WRITE_NOT_AUTHORIZED', diagnostics: [], truncated: false, cleanup: 'not-created',
+  });
+  assert.ok(nested, 'Request reflection should have attempted a reentrant save');
+  assert.equal((await nested).code, 'WRITE_NOT_AUTHORIZED');
+  assert.deepEqual(calls, { names: [], opens: [], renames: [], unlinks: [] });
+
+  const fresh = await approve(ws);
+  const plainDraft = Object.assign(Object.create(null), draft, {
+    target: Object.assign(Object.create(null), catalog), editBase: fresh.editBase,
+  });
+  const saved = await execute(ws.token, fresh.grant, plainDraft);
+  assert.equal(saved.status, 'replacement-confirmed');
+  assert.equal(saved.verification.status, 'verified');
+  assert.equal(calls.renames.length, 1);
+  assert.equal(await readFile(ws.destination, 'utf8'), storage.serializeCanonicalJson(ws.changed).text);
+  assert.equal((await execute(ws.token, fresh.grant, draft)).code, 'WRITE_NOT_AUTHORIZED');
+  await assertNoStage(ws);
 });
 
 test('integrated save admits exactly one concurrent caller and default metadata eligibility refuses replacement', testOptions, async (t) => {

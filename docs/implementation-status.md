@@ -649,6 +649,14 @@ Scripts-disabled installation and root verification passed on Windows and Debian
 
 The full and runtime-only npm audits each reported zero known findings on 2026-12-03. The full CycloneDX 1.5 SBOM reconciled all 107 components and 183 dependency edges against the unchanged lockfile. Independent source review and hosted CI remain pending. Public metadata qualification, writer ownership, stale-edit preconditions, external edits and draft preservation remain M1.06 gates. Q03–Q05 and Q14 retain their product acceptance criteria. [Activation gates](20-workspace-persistence.md#25-decisions-at-the-private-checkpoint-and-remaining-gates)
 
+### M1.05 review corrections
+
+I/O diagnostics capture one own data property and validate its string without coercion. Tests cover an ordinary Node.js error, missing and unsupported codes, accessors, the exact 32-character boundary and preservation of the rename outcome and stage cleanup when the code is unavailable. The private planner consumes a genuine grant before any request inspection. Integration tests exercise malformed envelopes, inherited and accessor fields, reentrant inspection, rejection of reused grants, zero filesystem mutations on rejected requests and a verified save with a fresh grant. The controlled macOS test profile configures directory synchronization as unavailable. This setting provides no operating-system-wide capability evidence. [Persistence specification](20-workspace-persistence.md)
+
+Windows x64 passed the runtime and toolchain guards, scripts-disabled installation and root verification on Node.js 22.23.5 and npm 10.9.9. All 333 registered runtime cases and 111 negative declaration cases passed. The coverage run passed 228 tests and measured 98.38% lines, 94.17% branches and 99.32% functions across the included JavaScript. Node.js 22.21.0 passed all 236 compiled-package cases.
+
+Debian 12 x64 under Docker Desktop/WSL2 passed the same guards, installation and root verification. It passed 331 of 333 runtime tests, 226 of 228 coverage tests and 234 of 236 compiled-package tests on Node.js 22.21.0. Both Windows-only junction cases were skipped in each run. Coverage measured 98.46% lines, 94.02% branches and 98.97% functions. Local macOS execution was unavailable.
+
 ## Open decisions and specification gaps
 
 See [architecture decisions](16-decisions.md) for the full ADR register, proposed stack and open decisions. Review the following points before implementing the affected behavior.

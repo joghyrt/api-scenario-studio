@@ -64,15 +64,32 @@ function sameTarget(left: DefinitionTarget, right: DefinitionTarget): boolean {
   return left.kind === right.kind && left.id === right.id && left.path === right.path;
 }
 
-function copyTarget(target: DefinitionTarget): DefinitionTarget | undefined {
-  if (typeof target?.id !== 'string') return undefined;
-  if (target.kind === 'manifest' && target.path === undefined) {
-    return Object.freeze({ kind: target.kind, id: target.id });
+function copyTarget(target: unknown): DefinitionTarget | undefined {
+  try {
+    if (typeof target !== 'object' || target === null || Array.isArray(target)) return undefined;
+    const prototype: unknown = Object.getPrototypeOf(target);
+    if (prototype !== null && prototype !== Object.prototype) return undefined;
+    const kind = Object.getOwnPropertyDescriptor(target, 'kind');
+    const id = Object.getOwnPropertyDescriptor(target, 'id');
+    const path = Object.getOwnPropertyDescriptor(target, 'path');
+    if (!ownData(kind) || !ownData(id) || (path !== undefined && !ownData(path))) return undefined;
+
+    const kindValue: unknown = kind.value;
+    const idValue: unknown = id.value;
+    const pathValue: unknown = path?.value;
+    if (typeof idValue !== 'string') return undefined;
+    if (kindValue === 'manifest' && pathValue === undefined) return Object.freeze({ kind: kindValue, id: idValue });
+    if ((kindValue === 'service' || kindValue === 'scenario') && typeof pathValue === 'string') {
+      return Object.freeze({ kind: kindValue, id: idValue, path: pathValue });
+    }
+    return undefined;
+  } catch {
+    return undefined;
   }
-  if ((target.kind === 'service' || target.kind === 'scenario') && typeof target.path === 'string') {
-    return Object.freeze({ kind: target.kind, id: target.id, path: target.path });
-  }
-  return undefined;
+}
+
+function ownData(descriptor: PropertyDescriptor | undefined): descriptor is PropertyDescriptor {
+  return descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value');
 }
 
 export function admitsTarget(documents: IndexedWorkspaceDocuments, target: DefinitionTarget): boolean {
@@ -86,7 +103,7 @@ export class WriteNotAuthorized extends Error {}
 /** Separate authority instances support deterministic clocks in private tests. */
 export function createWriteAuthorization(now: () => number) {
   const grants = new WeakMap<WorkspaceWriteGrant, GrantRecord>();
-  const bases = new WeakMap<WorkspaceEditBase, EditBaseEvidence>();
+  const bases = new WeakMap<object, EditBaseEvidence>();
 
   function verify(grant: GrantRecord): void {
     const elapsed = now() - grant.issued;
@@ -140,20 +157,24 @@ export function createWriteAuthorization(now: () => number) {
       if (record !== undefined) record.revoked = true;
     },
 
-    claim(root: AuthorizedWorkspaceRoot, grant: WorkspaceWriteGrant, target: DefinitionTarget | undefined): ClaimedWrite {
+    claim(root: AuthorizedWorkspaceRoot, grant: WorkspaceWriteGrant): (requested: unknown) => ClaimedWrite {
       const record = grants.get(grant);
       if (record === undefined || record.claimed) throw new WriteNotAuthorized();
       record.claimed = true;
       verify(record);
-      if (record.root !== root || target == null || !sameTarget(record.target, target)) throw new WriteNotAuthorized();
-      return { root: record.root, anchor: record.anchor, target: record.target, check: () => verify(record) };
+      if (record.root !== root) throw new WriteNotAuthorized();
+      return (requested) => {
+        const target = copyTarget(requested);
+        if (target === undefined || !sameTarget(record.target, target)) throw new WriteNotAuthorized();
+        return { root: record.root, anchor: record.anchor, target: record.target, check: () => verify(record) };
+      };
     },
 
     matchesBase(
-      base: WorkspaceEditBase, root: AuthorizedWorkspaceRoot, target: DefinitionTarget,
+      base: unknown, root: AuthorizedWorkspaceRoot, target: DefinitionTarget,
       revision: string, current: ByteEvidence,
     ): boolean {
-      const previous = bases.get(base);
+      const previous = typeof base === 'object' && base !== null ? bases.get(base) : undefined;
       return previous !== undefined && previous.root === root && sameTarget(previous.target, target)
         && previous.revision === revision && previous.length === current.length && previous.sha256 === current.sha256;
     },

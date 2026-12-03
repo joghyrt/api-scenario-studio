@@ -14,6 +14,13 @@ export function sameMetadata(a: BigIntStats, b: BigIntStats): boolean {
 }
 
 export function errorCode(error: unknown): string | undefined {
-  return error instanceof Error && 'code' in error && typeof error.code === 'string'
-    && /^E[A-Z0-9]{1,31}$/.test(error.code) ? error.code : undefined;
+  try {
+    if (!(error instanceof Error)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(error, 'code');
+    if (descriptor === undefined || !Object.hasOwn(descriptor, 'value')) return undefined;
+    const code: unknown = descriptor.value;
+    return typeof code === 'string' && /^E[A-Z0-9]{1,31}$/.test(code) ? code : undefined;
+  } catch {
+    return undefined;
+  }
 }

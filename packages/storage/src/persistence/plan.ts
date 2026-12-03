@@ -66,6 +66,25 @@ function rejected(code: PlanIssue, diagnostics = new Diagnostics()): PlanFailure
 
 const aborted: PlanFailure = Object.freeze({ status: 'aborted', code: 'ABORTED', diagnostics: Object.freeze([]), truncated: false });
 
+function draftProperties(draft: unknown) {
+  try {
+    if (typeof draft !== 'object' || draft === null || Array.isArray(draft)) return undefined;
+    const prototype: unknown = Object.getPrototypeOf(draft);
+    if (prototype !== null && prototype !== Object.prototype) return undefined;
+    return {
+      target: Object.getOwnPropertyDescriptor(draft, 'target'),
+      text: Object.getOwnPropertyDescriptor(draft, 'jsonText'),
+      base: Object.getOwnPropertyDescriptor(draft, 'editBase'),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function ownData(descriptor: PropertyDescriptor | undefined): descriptor is PropertyDescriptor {
+  return descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value');
+}
+
 function sameMembers(before: readonly string[], after: readonly string[]): boolean {
   const expected = new Set(before);
   return before.length === after.length && after.every((entry) => expected.delete(entry)) && expected.size === 0;
@@ -169,9 +188,15 @@ export function createPlanner(authority: WriteAuthorization) {
   ): Promise<PlanResult> {
     const { signal } = options;
     try {
-      const claim = authority.claim(root, grant, draft?.target);
+      const confirmTarget = authority.claim(root, grant);
+      const properties = draftProperties(draft);
+      if (properties === undefined || !ownData(properties.target)) throw new WriteNotAuthorized();
+      const claim = confirmTarget(properties.target.value);
       checkAbort(signal, rootSource);
-      const { jsonText, editBase } = draft;
+      const { text, base } = properties;
+      if (!ownData(text) || (base !== undefined && !ownData(base))) return rejected('INVALID_DRAFT');
+      const jsonText: unknown = text.value;
+      const editBase: unknown = base?.value;
       // In Unicode mode a valid surrogate pair is a single code point outside this range.
       if (typeof jsonText !== 'string' || jsonText.length > MAX_SOURCE_BYTES || /[\uD800-\uDFFF]/u.test(jsonText)
         || jsonText.charCodeAt(0) === 0xfeff || Buffer.byteLength(jsonText, 'utf8') > MAX_SOURCE_BYTES) {
