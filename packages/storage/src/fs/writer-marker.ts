@@ -7,9 +7,10 @@ import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LoadBudget } from '../budget.js';
 import { checkAbort, isRootChange, rootSource, StorageFailure, manifestSource } from '../diagnostics.js';
-import { inspectPersistencePath, inspectWriterParent, samePersistenceSource } from './confined.js';
+import { inspectPersistencePath, inspectWriterParent, prepareWriterParent, samePersistenceSource } from './confined.js';
 import type { SourceEvidence } from './confined.js';
 import { errorCode, hasIdentity, sameIdentity, sameMetadata } from './identity.js';
+import { directorySync, directorySyncUnavailable, ordinaryDirectory, ordinaryMode } from './ordinary-metadata.js';
 import { requireAnchor } from './root.js';
 import type { AuthorizedWorkspaceRoot } from './root.js';
 
@@ -18,17 +19,21 @@ const markerPath = '.studio-local/writer-v1.lock';
 
 interface MarkerProfile {
   readonly directorySync: 'supported' | 'unavailable';
+  readonly unsupportedDirectorySync?: (error: unknown) => boolean;
+  verifyDirectories?(root: BigIntStats, parent: BigIntStats): boolean;
   verifyMarker(identity: BigIntStats): boolean;
 }
 
 interface MarkerHost {
-  qualify(parent: string, identity: BigIntStats): MarkerProfile | undefined;
+  prepareParent?: typeof prepareWriterParent;
+  qualify(parent: string, identity: BigIntStats, root: BigIntStats): MarkerProfile | undefined;
   openMarker(path: string, flags: 'wx+', mode: number): Promise<Pick<FileHandle, 'write' | 'read' | 'stat' | 'sync' | 'close'>>;
   openParent(path: string, flags: number): Promise<Pick<FileHandle, 'stat' | 'sync' | 'close'>>;
   unlinkMarker(path: string): Promise<void>;
 }
 
-export type MarkerFailureCode = 'OWNER_BUSY' | 'UNSUPPORTED_METADATA' | 'ROOT_CHANGED' | 'ABORTED' | 'OWNERSHIP_UNCERTAIN';
+export type MarkerFailureCode = 'OWNER_BUSY' | 'UNSUPPORTED_METADATA' | 'ROOT_CHANGED' | 'ABORTED'
+  | 'OWNERSHIP_UNCERTAIN' | 'MARKER_DIRECTORY_SYNC_FAILED' | 'WRITER_PARENT_IO_FAILED';
 export type MarkerRelease = 'released' | 'retained' | 'uncertain';
 export interface WriterLease {
   check(): void;
@@ -37,6 +42,7 @@ export interface WriterLease {
 }
 
 export class OwnershipLost extends Error {}
+class MarkerDirectorySyncFailed extends Error {}
 
 function sameDirectory(first: BigIntStats, current: BigIntStats): boolean {
   return sameIdentity(first, current) && current.isDirectory() && first.birthtimeNs === current.birthtimeNs
@@ -48,7 +54,7 @@ function sameMarker(first: BigIntStats, current: BigIntStats): boolean {
     && first.birthtimeNs === current.birthtimeNs && first.uid === current.uid && first.gid === current.gid;
 }
 
-/** This module alone owns marker mutation. Production has no qualifying profile. */
+/** This module alone owns marker mutation. */
 export function createWriterMarker(host: MarkerHost) {
   return async function acquire(root: AuthorizedWorkspaceRoot, signal: AbortSignal): Promise<
     { readonly status: 'owned'; readonly lease: WriterLease } | { readonly status: 'rejected'; readonly code: MarkerFailureCode }
@@ -68,8 +74,8 @@ export function createWriterMarker(host: MarkerHost) {
     }
 
     try {
-      const parent = await inspectWriterParent(anchor, sample(false));
-      const profile = host.qualify(parent.path, parent.identity);
+      const parent = await (host.prepareParent ?? inspectWriterParent)(anchor, sample(false));
+      const profile = host.qualify(parent.path, parent.identity, parent.rootIdentity);
       if (profile === undefined) return { status: 'rejected', code: 'UNSUPPORTED_METADATA' };
       const path = join(parent.path, markerName);
       const record = Buffer.from('1 ' + randomBytes(16).toString('hex') + '\n', 'ascii');
@@ -89,7 +95,8 @@ export function createWriterMarker(host: MarkerHost) {
       async function sampleMarker(releasing: boolean, completingOpen = false): Promise<SourceEvidence> {
         const evidence = await inspectPersistencePath(anchor, markerPath, manifestSource, sample(releasing, completingOpen));
         const { ancestors, leaf } = evidence.inspection;
-        if (ancestors[0] === undefined || !sameDirectory(parent.identity, ancestors[0]) || !profile?.verifyMarker(leaf)) {
+        if (ancestors[0] === undefined || !sameDirectory(parent.identity, ancestors[0]) || !profile?.verifyMarker(leaf)
+          || profile.verifyDirectories?.(evidence.inspection.root, ancestors[0]) === false) {
           throw new OwnershipLost();
         }
         return evidence;
@@ -121,7 +128,14 @@ export function createWriterMarker(host: MarkerHost) {
         | (constants.O_NOFOLLOW ?? 0));
       try {
         if (!sameDirectory(parent.identity, await directory.stat({ bigint: true }))) throw new OwnershipLost();
-        if (profile.directorySync === 'supported') await directory.sync();
+        if (profile.directorySync === 'supported') {
+          try { await directory.sync(); } catch (error) {
+            if (!profile.unsupportedDirectorySync?.(error)) {
+              if (!profile.unsupportedDirectorySync) throw error;
+              throw new MarkerDirectorySyncFailed();
+            }
+          }
+        }
       } finally {
         await directory.close();
       }
@@ -168,14 +182,28 @@ export function createWriterMarker(host: MarkerHost) {
       if (handle !== undefined) {
         try { await handle.close(); } catch { return { status: 'rejected', code: 'OWNERSHIP_UNCERTAIN' }; }
       }
+      if (error instanceof MarkerDirectorySyncFailed) return { status: 'rejected', code: 'MARKER_DIRECTORY_SYNC_FAILED' };
       if (attempted) return { status: 'rejected', code: 'OWNERSHIP_UNCERTAIN' };
       if (signal.aborted) return { status: 'rejected', code: 'ABORTED' };
       if (error instanceof StorageFailure && isRootChange(error.diagnostic)) return { status: 'rejected', code: 'ROOT_CHANGED' };
+      if (host.prepareParent !== undefined && errorCode(error) !== undefined) {
+        return { status: 'rejected', code: 'WRITER_PARENT_IO_FAILED' };
+      }
       return { status: 'rejected', code: 'UNSUPPORTED_METADATA' };
     }
   };
 }
 
 export const acquireWriterMarker = createWriterMarker({
-  qualify: () => undefined, openMarker: open, openParent: open, unlinkMarker: unlink,
+  prepareParent: prepareWriterParent,
+  qualify(_parent, identity, root) {
+    if (!ordinaryDirectory(root) || !ordinaryDirectory(identity)) return undefined;
+    return {
+      directorySync, unsupportedDirectorySync: directorySyncUnavailable,
+      verifyDirectories: (root, parent) => ordinaryDirectory(root) && ordinaryDirectory(parent),
+      verifyMarker: (mark) => ordinaryMode === 'windows'
+        || ((mark.mode & 0o7777n) === 0o600n && mark.uid === identity.uid),
+    };
+  },
+  openMarker: open, openParent: open, unlinkMarker: unlink,
 });

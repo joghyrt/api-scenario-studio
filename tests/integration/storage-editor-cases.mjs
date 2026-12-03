@@ -3,7 +3,6 @@ import { cp, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import * as storage from '@api-scenario-studio/storage';
-import { replacementPrimitives } from '../../packages/storage/dist/fs/replacement.js';
 import { createEditorManager } from '../../packages/storage/dist/persistence/editor.js';
 import { createWriterRegistry } from '../../packages/storage/dist/persistence/writer-coordinator.js';
 import {
@@ -416,7 +415,7 @@ for (const [label, rejectRename, status] of [
   });
 }
 
-test('editor preserves draft after invalid input, explicit denial, cancellation and unavailable production eligibility', options, async (t) => {
+test('editor preserves draft after invalid input, explicit denial and cancellation', options, async (t) => {
   const { ws, manager, calls } = await setup(t);
   const opened = await opening(manager);
   const invalid = await save(manager, opened, 'invalid JSON');
@@ -428,14 +427,6 @@ test('editor preserves draft after invalid input, explicit denial, cancellation 
   assert.equal(result.receipt.status, 'aborted');
   assert.equal(manager.draft(opened.session).text, opened.text);
   noStage(calls);
-  const denied = createEditorManager(() => 0, replacementPrimitives);
-  assert.equal(denied.bind(ws.token), true);
-  const editor = await opening(denied);
-  const text = JSON.stringify(ws.changed);
-  const receipt = await save(denied, editor, text);
-  assert.equal(receipt.code, 'UNSUPPORTED_METADATA');
-  assert.equal(receipt.cleanup, 'not-created');
-  assert.equal(denied.draft(editor.session).text, text);
   assert.equal(await readFile(ws.destination, 'utf8'), opened.text);
 });
 

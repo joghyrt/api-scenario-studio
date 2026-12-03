@@ -150,10 +150,13 @@ const storageBuiltins = new Map([
   }],
   ['fs/confined.ts', {
     'node:fs': ['BigIntStats', 'constants'],
-    'node:fs/promises': ['FileHandle', 'lstat', 'open', 'realpath'],
+    'node:fs/promises': ['FileHandle', 'lstat', 'mkdir', 'open', 'realpath'],
     'node:path': ['join', 'relative', 'sep'],
   }],
   ['fs/identity.ts', { 'node:fs': ['BigIntStats'] }],
+  ['fs/ordinary-metadata.ts', {
+    'node:fs': ['BigIntStats'], 'node:os': ['userInfo'], 'node:process': ['platform'],
+  }],
   ['fs/reader.ts', { 'node:fs/promises': ['FileHandle'] }],
   ['fs/replacement.ts', {
     'node:crypto': ['createHash', 'randomBytes'],
@@ -195,6 +198,7 @@ const privatePersistence = new Map([
     ['persistence/save.ts', ['writeAuthorization', 'WorkspaceWriteGrant', 'WriteAuthorization']],
     ['persistence/editor-opening.ts', ['admitsTarget', 'targetPath', 'DefinitionTarget']],
     ['persistence/editor.ts', ['copyTarget', 'createWriteAuthorization', 'DefinitionTarget', 'WorkspaceWriteGrant', 'WriteApproval']],
+    ['editing.ts', ['DefinitionTarget']],
   ])],
   ['persistence/editor-preconditions.ts', new Map([
     ['persistence/editor.ts', ['EditorPreconditionFailure', 'EditorPreconditionCode', 'readEditorRequest']],
@@ -202,7 +206,7 @@ const privatePersistence = new Map([
     ['fs/replacement.ts', ['EditorPreconditionFailure', 'EditorPreconditionCode']],
   ])],
   ['persistence/editor-opening.ts', new Map([['persistence/editor.ts', ['acquireEditorOpening']]])],
-  ['persistence/editor.ts', new Map()],
+  ['persistence/editor.ts', new Map([['editing.ts', ['workspaceEditors', 'Receipt']]])],
   ['persistence/writer-coordinator.ts', new Map([
     ['persistence/editor.ts', ['writerRegistry', 'AdmissionCode', 'WriterBinding', 'WriterRegistry']],
   ])],
@@ -222,6 +226,11 @@ const privatePersistence = new Map([
     ['persistence/editor.ts', ['replacementPrimitives']],
   ])],
   ['persistence/save.ts', new Map([['persistence/editor.ts', ['createEditorSaver']]])],
+  ['fs/ordinary-metadata.ts', new Map([
+    ['fs/confined.ts', ['ordinaryDirectory']],
+    ['fs/replacement.ts', ['directorySync', 'directorySyncUnavailable', 'ordinaryDefinition', 'ordinaryDirectory', 'ordinaryMode']],
+    ['fs/writer-marker.ts', ['directorySync', 'directorySyncUnavailable', 'ordinaryDirectory', 'ordinaryMode']],
+  ])],
 ].map(([file, imports]) => [join(storageSource, file), imports]));
 
 function namedImports(node, names) {

@@ -4,7 +4,7 @@
 
 API Scenario Studio is a proposed open-source workbench for building reproducible HTTP service simulations and verifying integration behavior. It combines a local visual editor, a deterministic stateful mock engine, a scenario runner, request-level explanations and Git-friendly artifacts. No account or cloud service is required for the core experience.
 
-M0 Foundation, M1.01 Workspace v1 contracts and M1.02 single-document validation are accepted. M1.03 authorized read-only Workspace v1 loading is accepted within its reviewed scope. The implementation merged in PR #5 and passed all five post-merge checks. M1.04 bounded canonical JSON output, version 1 revision identity and read-only workspace round trips are accepted. Implementation PR #7 passed independent engineering review and all five required hosted checks before and after the squash merge. M1.05 private single-definition save and verified reload on qualified test resources are accepted. PR #9 was squash-merged and all five required checks passed on `main`. The public Storage API is read-only. M1.06c adds private writer coordination around the editor and its mandatory revision and selected-byte preconditions. [M1.03 acceptance](docs/implementation-status.md#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](docs/implementation-status.md#m104-final-implementation-acceptance) · [M1.05 final closure](docs/implementation-status.md#m105-final-closure) · [M1.06c private coordination](docs/21-revision-coordination.md#21-m106c-private-coordinator-checkpoint)
+Storage can load, validate and save one existing Workspace v1 JSON definition in an ordinary local project. Saves are coordinated and reject stale edits without discarding the draft. HTTP execution, the scenario runner and the Studio remain planned. [Implementation status](docs/implementation-status.md) · [MVP roadmap](docs/23-product-first-mvp.md)
 
 ## Development prerequisites
 
@@ -66,6 +66,19 @@ In Windows PowerShell, use `cmd.exe /d /c 'npm.cmd sbom --sbom-format=cyclonedx 
 ## Checkout reference workspace
 
 The [synthetic checkout workspace](examples/checkout/README.md) contains the v1 reference manifest, Catalog and Payments services, a three-step recovery scenario, a product fixture and a standalone OpenAPI contract. The development commands above check the integrity of the reference definitions. Application commands for opening the workspace, executing the scenario and importing the contract are planned.
+
+## Try a real workspace save
+
+From the repository root, build and run the Catalog save demonstration. It edits `priceMinor` from 1299 to 1399 on an automatically cleaned-up copy, then verifies the resulting value, revision and canonical JSON through the production Storage API.
+
+```sh
+npm run build
+node --test --test-name-pattern="public save persists a changed Catalog response" tests/integration/storage-acceptance.integration.test.mjs
+```
+
+In Node, call `authorizeWorkspaceRoot` with the selected path and approval callback, pass its token to `openWorkspaceEditing`, and call `openDefinition` with the kind, ID and manifest-relative path of the existing definition. Use the returned editor's `setDraft` and `save` to submit and approve the captured edit. For a conflict, keep the text from `getDraft`, refresh and review it against a fresh editor. Close the editing workspace when done.
+
+Use an ordinary, user-controlled local folder. On Windows, new files use normal parent permission inheritance. File-specific permissions, alternate streams, extended attributes and other extended metadata may change or disappear. An interrupted writer may leave the workspace read-only until manually reconciled. [Save contract](docs/20-workspace-persistence.md#public-editing-in-v01) · [Manual recovery](docs/21-revision-coordination.md#manual-recovery-for-v01)
 
 ## The planned first complete user journey
 

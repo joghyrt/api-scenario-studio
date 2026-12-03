@@ -15,6 +15,7 @@ import {
 import './storage-persistence-cases.mjs';
 import './storage-editor-cases.mjs';
 import './storage-writer-cases.mjs';
+import './storage-public-editing-cases.mjs';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
 const manifest = (fields) => ({ schemaVersion: 1, id: 'example', name: 'Example', services: [], scenarios: [], ...fields });

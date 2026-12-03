@@ -1,12 +1,13 @@
 import { constants } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { LoadBudget } from '../budget.js';
 import { checkAbort, manifestSource, StorageFailure } from '../diagnostics.js';
 import type { DocumentSource } from '../diagnostics.js';
 import { errorCode, hasIdentity, sameIdentity, sameMetadata } from './identity.js';
+import { ordinaryDirectory } from './ordinary-metadata.js';
 import { checkSourceSize, fileChanged, readSourceBytes } from './reader.js';
 import { verifyRoot, withinRoot } from './root.js';
 import type { RootAnchor } from './root.js';
@@ -16,6 +17,7 @@ type OpenDocument = (path: string, flags: number) => Promise<OpenedDocument>;
 
 interface PathInspection {
   readonly canonical: string;
+  readonly root: BigIntStats;
   readonly ancestors: readonly BigIntStats[];
   readonly leaf: BigIntStats;
 }
@@ -55,9 +57,9 @@ function checkObject(stat: BigIntStats, root: RootAnchor, source: DocumentSource
 
 async function inspectAncestors(
   root: RootAnchor, components: readonly string[], source: DocumentSource, context: LoadContext,
-): Promise<{ path: string; ancestors: BigIntStats[] }> {
+): Promise<{ path: string; ancestors: BigIntStats[]; rootIdentity: BigIntStats }> {
   const { signal, budget } = context;
-  await verifyRoot(root, signal);
+  const rootIdentity = await verifyRoot(root, signal);
   const ancestors: BigIntStats[] = [];
   let current = root.canonical;
   for (const component of components) {
@@ -72,7 +74,7 @@ async function inspectAncestors(
     checkObject(stat, root, source, false);
     ancestors.push(stat);
   }
-  return { path: current, ancestors };
+  return { path: current, ancestors, rootIdentity };
 }
 
 async function inspectPath(
@@ -83,7 +85,7 @@ async function inspectPath(
   if (!withinRoot(root.canonical, path)) {
     throw new StorageFailure('invalid', { code: 'PATH_OUTSIDE_WORKSPACE' }, source);
   }
-  const { ancestors } = await inspectAncestors(root, name.split('/').slice(0, -1), source, context);
+  const { ancestors, rootIdentity } = await inspectAncestors(root, name.split('/').slice(0, -1), source, context);
 
   checkAbort(signal, source);
   budget.inspectComponent(source);
@@ -95,7 +97,7 @@ async function inspectPath(
   if (!withinRoot(root.canonical, canonical)) {
     throw new StorageFailure('filesystem-error', { code: 'PATH_OUTSIDE_WORKSPACE' }, source);
   }
-  return { canonical, ancestors, leaf };
+  return { canonical, root: rootIdentity, ancestors, leaf };
 }
 
 function sameAncestors(before: readonly BigIntStats[], current: readonly BigIntStats[]): boolean {
@@ -143,17 +145,36 @@ export async function verifyPersistenceParent(
   if (relative(root.canonical, canonical).split(sep).join('/') !== path.split('/').slice(0, -1).join('/')) {
     throw fileChanged(source);
   }
-  return { path: parent.path, identity: parent.ancestors.at(-1) ?? root.identity };
+  return { path: parent.path, identity: parent.ancestors.at(-1) ?? parent.rootIdentity };
 }
 
-/** Writer ownership uses a fixed, provisioned directory outside workspace references. */
+/** Writer ownership uses a fixed directory outside workspace references. */
 export async function inspectWriterParent(root: RootAnchor, context: LoadContext) {
-  const { path, ancestors } = await inspectAncestors(root, ['.studio-local'], manifestSource, context);
+  const { path, ancestors, rootIdentity } = await inspectAncestors(root, ['.studio-local'], manifestSource, context);
   const canonical = await realpath(path);
   checkAbort(context.signal, manifestSource);
   const identity = ancestors[0];
   if (identity === undefined || relative(root.canonical, canonical) !== '.studio-local') throw fileChanged(manifestSource);
-  return { path, identity };
+  return { path, identity, rootIdentity };
+}
+
+/** Provision only the reserved directory and only after an authorized save. */
+export async function prepareWriterParent(root: RootAnchor, context: LoadContext) {
+  try {
+    return await inspectWriterParent(root, context);
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') throw error;
+  }
+  if (!ordinaryDirectory(await verifyRoot(root, context.signal))) {
+    throw new StorageFailure('filesystem-error', { code: 'UNSUPPORTED_FILESYSTEM_OBJECT' }, manifestSource);
+  }
+  checkAbort(context.signal, manifestSource);
+  try {
+    await mkdir(join(root.canonical, '.studio-local'), { mode: 0o700 });
+  } catch (error) {
+    if (errorCode(error) !== 'EEXIST') throw error;
+  }
+  return inspectWriterParent(root, context);
 }
 
 function changedDuringLoad(source: DocumentSource): StorageFailure {

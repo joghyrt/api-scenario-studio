@@ -71,7 +71,7 @@ type Editor = {
 type SaveResult = Awaited<ReturnType<ReturnType<typeof createEditorSaver>>>;
 type SaveCode = Extract<SaveResult, { code: string }>['code'] | AdmissionCode | MarkerFailureCode;
 type SafeDiagnostic = Readonly<{ source: StorageDiagnostic['source']; code: string }>;
-type Receipt = Readonly<{
+export type Receipt = Readonly<{
   operation: object;
   generation: EditorDraftGeneration;
   status: SaveResult['status'] | 'busy' | 'replaced-unverified';
@@ -233,6 +233,17 @@ export function createEditorManager(
     return Object.freeze({ operation: Object.freeze({}), generation, status, code, cleanup: 'not-created' });
   }
 
+  function beginClose() {
+    closing = binding ?? closing;
+    binding = undefined;
+    root = undefined;
+    snapshot = undefined;
+    history.length = 0;
+    for (const [session, editor] of editors) closeEditor(session, editor);
+    const draining = closing;
+    return () => draining?.close() ?? Promise.resolve('closed' as const);
+  }
+
   return {
     bind(authorized: AuthorizedWorkspaceRoot): boolean {
       if (root !== undefined || reserved || closing?.draining()) return false;
@@ -244,15 +255,8 @@ export function createEditorManager(
       return true;
     },
 
-    closeWorkspace() {
-      closing = binding ?? closing;
-      binding = undefined;
-      root = undefined;
-      snapshot = undefined;
-      history.length = 0;
-      for (const [session, editor] of editors) closeEditor(session, editor);
-      return closing?.close() ?? Promise.resolve('closed' as const);
-    },
+    beginClose,
+    closeWorkspace: () => beginClose()(),
 
     close(session: EditorSession): void {
       const editor = editors.get(session);
@@ -441,7 +445,7 @@ export function createEditorManager(
             const acquired = await acquireMarker(editorRoot, operationSignal);
             if (acquired.status === 'rejected') {
               if (acquired.code === 'ROOT_CHANGED' && binding === writer) invalidateWorkspace('root-changed');
-              if (acquired.code === 'OWNERSHIP_UNCERTAIN') {
+              if (acquired.code === 'OWNERSHIP_UNCERTAIN' || acquired.code === 'MARKER_DIRECTORY_SYNC_FAILED') {
                 quarantine();
                 quarantineEditors();
               }

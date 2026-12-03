@@ -1,6 +1,8 @@
 # 15 — Acceptance and quality matrix
 
-All product targets below remain release gates. Record test evidence and exceptions at implementation time. P0 gates the first public release. P1 can ship subsequently if labeled in product and docs.
+Record test evidence and exceptions at implementation time. P0 gates the first core release. P1 can ship subsequently if labeled in product and docs.
+
+The [approved MVP allocation](23-product-first-mvp.md#studio-stack-and-release-boundary) assigns actual HTTP, runner and browser tests to M2, M3 and M4. Q17 and Q18 apply when OpenAPI import ships after the core MVP. The combined M1 checkout acceptance covers the load/save and draft-conflict portions of Q03 through Q05.
 
 ## Runtime verification
 
@@ -63,8 +65,8 @@ The [checkout reference workspace](../examples/checkout/README.md) provides the 
 | Q14 | P0 | Real HTTP checkout recovery demo | First 503, second 200, assertions and state transitions match fixture |
 | Q15 | P0 | Runner failure / cancellation / timeout | Distinct terminal states; owned listeners and timers cleaned up |
 | Q16 | P0 | CLI/UI equivalent run | Same normalized result and assertions; CLI exit code and JSON report correct |
-| Q17 | P0 | OpenAPI subset import | Correct version/dialect handling, deterministic rule IDs, unsupported constructs reported |
-| Q18 | P0 | Invalid and malicious import | No remote fetch, path escape, recursion overflow or partial commit |
+| Q17 | Post-MVP import gate | OpenAPI subset import | Correct version/dialect handling, deterministic rule IDs, unsupported constructs reported |
+| Q18 | Post-MVP import gate | Invalid and malicious import | No remote fetch, path escape, recursion overflow or partial commit |
 | Q19 | P0 | Malicious browser origin/host | Control API rejects cross-site mutation, invalid session and rebinding host |
 | Q20 | P0 | Template injection, prototype keys, invalid headers | No arbitrary code execution, safe controlled error |
 | Q21 | P0 | Redacted journal/report | Sensitive headers/keys absent; exported HTML/XML escaped; retention honored |
