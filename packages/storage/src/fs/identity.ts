@@ -15,5 +15,5 @@ export function sameMetadata(a: BigIntStats, b: BigIntStats): boolean {
 
 export function errorCode(error: unknown): string | undefined {
   return error instanceof Error && 'code' in error && typeof error.code === 'string'
-    && /^E[A-Z0-9]+$/.test(error.code) ? error.code : undefined;
+    && /^E[A-Z0-9]{1,31}$/.test(error.code) ? error.code : undefined;
 }

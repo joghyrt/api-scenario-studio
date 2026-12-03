@@ -140,6 +140,16 @@ const hash = storage.hashAcceptedWorkspace;
 const finalize = storage.finalizeCandidate;
 // @ts-expect-error Consumers cannot bypass loading to supply arbitrary frame records.
 const frame = storage.hashRevisionRecords;
+// @ts-expect-error The integrated save operation is private to Storage.
+const save = storage.saveWorkspace;
+// @ts-expect-error Write authorization and grant issuance are private to Storage.
+const writeAuthority = storage.writeAuthorization;
+// @ts-expect-error Consumers cannot construct or execute private replacement plans.
+const planner = storage.planWorkspaceSave;
+// @ts-expect-error The replacement adapter cannot be used to qualify arbitrary files.
+const qualify = storage.createReplacementPrimitives;
+// @ts-expect-error The qualified composition seam is private to controlled Storage tests.
+const saver = storage.createWorkspaceSaver;
 
 function isReadonlyArray(item: ReadonlyJsonValue): item is readonly ReadonlyJsonValue[] {
   return Array.isArray(item);

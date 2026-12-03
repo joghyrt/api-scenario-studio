@@ -131,6 +131,12 @@ const pureStorageFiles = new Set(['diagnostics.ts', 'limits.ts', 'parser.ts'].ma
 pureStorageFiles.add(join(storageJson, 'readonly-value.ts'));
 pureStorageFiles.add(join(storageSource, 'canonical', 'emitter.ts'));
 const storageSerializer = join(storageSource, 'canonical', 'serializer.ts');
+const storageLoad = join(storageSource, 'load.ts');
+const storageIndex = join(storageSource, 'index.ts');
+const publicLoadExports = [
+  'loadWorkspace', 'loadWorkspaceCandidate', 'CandidateDocument', 'CompatibilitySource',
+  'WorkspaceCandidateResult', 'WorkspaceCompatibilityResult', 'WorkspaceDocumentCandidate', 'WorkspaceLoadResult',
+];
 const storageBuiltins = new Map([
   ['budget.ts', { 'node:buffer': ['Buffer'] }],
   ['canonical/serializer.ts', { 'node:buffer': ['Buffer'] }],
@@ -145,11 +151,50 @@ const storageBuiltins = new Map([
   ['fs/confined.ts', {
     'node:fs': ['BigIntStats', 'constants'],
     'node:fs/promises': ['FileHandle', 'lstat', 'open', 'realpath'],
-    'node:path': ['join', 'relative'],
+    'node:path': ['join', 'relative', 'sep'],
   }],
   ['fs/identity.ts', { 'node:fs': ['BigIntStats'] }],
   ['fs/reader.ts', { 'node:fs/promises': ['FileHandle'] }],
+  ['fs/replacement.ts', {
+    'node:crypto': ['createHash', 'randomBytes'],
+    'node:fs': ['BigIntStats'],
+    'node:fs/promises': ['FileHandle', 'open', 'rename', 'unlink'],
+    'node:path': ['join'],
+  }],
+  ['persistence/source-evidence.ts', { 'node:crypto': ['createHash'] }],
+  ['persistence/authorization.ts', { 'node:perf_hooks': ['performance'] }],
+  ['persistence/plan.ts', { 'node:buffer': ['Buffer'] }],
 ].map(([file, imports]) => [join(storageSource, file), imports]));
+
+const privatePersistence = new Map([
+  ['persistence/source-evidence.ts', new Map([
+    ['persistence/authorization.ts', ['byteEvidence', 'ByteEvidence']],
+    ['persistence/plan.ts', ['byteEvidence', 'ByteEvidence', 'PersistenceSource']],
+    ['persistence/save.ts', ['byteEvidence', 'ByteEvidence']],
+    ['fs/replacement.ts', ['matchesBytes']],
+  ])],
+  ['persistence/authorization.ts', new Map([
+    ['persistence/plan.ts', [
+      'admitsTarget', 'targetPath', 'writeAuthorization', 'WriteNotAuthorized',
+      'ClaimedWrite', 'DefinitionTarget', 'WorkspaceEditBase', 'WorkspaceWriteGrant', 'WriteAuthorization',
+    ]],
+    ['fs/replacement.ts', ['WriteNotAuthorized']],
+    ['persistence/save.ts', ['writeAuthorization', 'WorkspaceWriteGrant', 'WriteAuthorization']],
+  ])],
+  ['persistence/plan.ts', new Map([
+    ['fs/replacement.ts', ['takePlan', 'PlanEvidence', 'SavePlan']],
+    ['persistence/save.ts', ['createPlanner', 'WorkspaceSaveDraft']],
+  ])],
+  ['fs/replacement.ts', new Map([
+    ['persistence/save.ts', ['getReplacementEvidence', 'matchesReplacementSource', 'replacementPrimitives']],
+  ])],
+  ['persistence/save.ts', new Map()],
+].map(([file, imports]) => [join(storageSource, file), imports]));
+
+function namedImports(node, names) {
+  return node.type === 'ImportDeclaration' && names && node.specifiers.length > 0 &&
+    node.specifiers.every((item) => item.type === 'ImportSpecifier' && names.includes(item.imported.name));
+}
 
 const storageImports = {
   meta: {
@@ -169,15 +214,34 @@ const storageImports = {
           const target = fileURLToPath(new URL(specifier, pathToFileURL(filename))).slice(0, -3) + '.ts';
           if (target === join(storageSource, 'revision.ts')) {
             if (node.type === 'ImportDeclaration' && filename === join(storageSource, 'load.ts')) return;
+            if (filename === join(storageSource, 'persistence', 'plan.ts') &&
+                namedImports(node, ['hashAcceptedWorkspace', 'WORKSPACE_MANIFEST_PATH'])) return;
+            if (filename === join(storageSource, 'persistence', 'authorization.ts') && namedImports(node, ['WORKSPACE_MANIFEST_PATH'])) return;
+          } else if (privatePersistence.has(target)) {
+            if (namedImports(node, privatePersistence.get(target).get(relative(storageSource, filename).split(sep).join('/')))) return;
+          } else if (target === storageLoad && filename === storageIndex) {
+            if (node.type === 'ExportNamedDeclaration' && node.specifiers.length > 0 &&
+                node.specifiers.every((item) => publicLoadExports.includes(item.local.name))) return;
+          } else if (target === storageLoad && !pureStorageFiles.has(filename)) {
+            const names = [...publicLoadExports, 'IndexedDocument'];
+            if (filename === join(storageSource, 'persistence', 'authorization.ts')) {
+              names.push('continueAuthorizedLoad', 'IndexedWorkspaceDocuments');
+            }
+            if (filename === join(storageSource, 'persistence', 'plan.ts')) {
+              names.push('continueAuthorizedLoad', 'IndexedWorkspaceDocuments', 'checkManifestPlan', 'recordValidation');
+            }
+            if (filename === join(storageSource, 'persistence', 'save.ts')) names.push('reloadWorkspaceForVerification');
+            if (namedImports(node, names)) return;
           } else if (!pureStorageFiles.has(filename) || pureStorageFiles.has(target)) return;
         }
 
         if (specifier === '@api-scenario-studio/validation' &&
           (filename === join(storageSource, 'load.ts') || filename === join(storageSource, 'diagnostics.ts'))) return;
-        const names = filename === storageSerializer && specifier === '@api-scenario-studio/validation'
-          ? ['validateJsonValue', 'ValidationDiagnostic'] : storageBuiltins.get(filename)?.[specifier];
-        if (node.type === 'ImportDeclaration' && names && node.specifiers.length > 0 &&
-          node.specifiers.every((item) => item.type === 'ImportSpecifier' && names.includes(item.imported.name))) return;
+        const validationNames = filename === storageSerializer ? ['validateJsonValue', 'ValidationDiagnostic']
+          : filename === join(storageSource, 'persistence', 'plan.ts')
+            ? ['validateWorkspaceManifest', 'validateServiceDefinition', 'validateScenarioDefinition', 'ValidationResult'] : undefined;
+        const names = specifier === '@api-scenario-studio/validation' ? validationNames : storageBuiltins.get(filename)?.[specifier];
+        if (namedImports(node, names)) return;
 
         context.report({ node: source, messageId: 'boundary', data: { specifier } });
       },
@@ -313,7 +377,7 @@ export default defineConfig(
     },
   },
   {
-    name: 'storage/read-only-boundary',
+    name: 'storage/private-persistence-boundary',
     files: ['packages/storage/src/**/*.{ts,tsx,mts,cts}'],
     plugins: { 'storage-architecture': { rules: { imports: storageImports } } },
     rules: {

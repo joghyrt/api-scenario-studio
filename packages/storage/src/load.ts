@@ -23,6 +23,11 @@ export type CandidateDocument<T> = {
 };
 
 export type IndexedDocument<T> = CandidateDocument<T> & { readonly source: ReferenceSource };
+export interface IndexedWorkspaceDocuments extends WorkspaceDocumentCandidate {
+  readonly services: readonly IndexedDocument<ServiceDefinition>[];
+  readonly scenarios: readonly IndexedDocument<ScenarioDefinition>[];
+  readonly fixtures: readonly IndexedDocument<JsonValue>[];
+}
 
 export interface WorkspaceDocumentCandidate {
   readonly manifest: WorkspaceManifest;
@@ -68,9 +73,22 @@ type DocumentReader = (
 interface CompleteLoadState {
   readonly evidence: SourceEvidence[];
   readonly fixtureSources: Map<string, Uint8Array>;
+  readonly observe?: PersistenceContinuation<unknown>['observe'];
 }
 
-function recordValidation(failure: ValidationFailure, source: DocumentSource, diagnostics: Diagnostics): void {
+interface PersistenceContinuation<T> {
+  observe(this: void, read: ReadDocument, compact: number, values: number): void;
+  prepare(input: {
+    readonly documents: IndexedWorkspaceDocuments;
+    readonly revision: string;
+    readonly fixtureSources: ReadonlyMap<string, Uint8Array>;
+    readonly rawBytes: number;
+  }): T;
+}
+
+type ContinuedLoad<T> = { readonly status: 'continued'; readonly value: T } | SharedLoadResult;
+
+export function recordValidation(failure: ValidationFailure, source: DocumentSource, diagnostics: Diagnostics): void {
   for (const diagnostic of failure.diagnostics) {
     diagnostics.add({ source, stage: 'validation', diagnostic, documentTruncated: failure.truncated });
   }
@@ -101,11 +119,12 @@ async function loadDocument<T>(
     return { kind: 'invalid' };
   }
 
-  context.budget.admitJson(parsed.value, parsed.values, source);
+  const compact = context.budget.admitJson(parsed.value, parsed.values, source);
   // Complete versioned validators enforce generic safety before version classification.
   const result = validate(parsed.value);
   checkAbort(context.signal, source);
   if (result.ok) {
+    completeLoad?.observe?.({ bytes, evidence: observed }, compact, parsed.values);
     // The confined reader transfers its newly allocated array. No public object references it.
     if (source.kind === 'fixture') completeLoad?.fixtureSources.set(path, bytes);
     return { kind: 'valid', value: result.value };
@@ -115,6 +134,17 @@ async function loadDocument<T>(
   }
   recordValidation(result, source, diagnostics);
   return { kind: 'invalid' };
+}
+
+export function checkManifestPlan(manifest: WorkspaceManifest): void {
+  checkPlan(manifest);
+  forbidManifestReference(manifest.services, 'service');
+  forbidManifestReference(manifest.scenarios, 'scenario');
+  forbidManifestReference(manifest.fixtures ?? [], 'fixture');
+  const unsafeFixture = manifest.fixtures?.findIndex(isUnsafeJsonKey) ?? -1;
+  if (unsafeFixture !== -1) {
+    throw new StorageFailure('invalid', { code: 'UNSAFE_PROPERTY' }, { kind: 'fixture', index: unsafeFixture });
+  }
 }
 
 function forbidManifestReference(paths: readonly string[], kind: ReferenceSource['kind']): void {
@@ -152,6 +182,28 @@ export function readWorkspace(
   return load(authorized, options, readDocument, true, recheck);
 }
 
+/** Borrow same-read data during the complete load. Return the result only after final verification. */
+export function continueAuthorizedLoad<T>(
+  authorized: AuthorizedWorkspaceRoot, options: WorkspaceLoadOptions, continuation: PersistenceContinuation<T>,
+): Promise<ContinuedLoad<T>> {
+  return load(authorized, options, readConfinedFile, true, verifyPersistenceSource, continuation);
+}
+
+function verifyPersistenceSource(root: RootAnchor, evidence: SourceEvidence, context: LoadContext): Promise<void> {
+  return verifyConfinedSource(root, evidence, context, true);
+}
+
+/** Fresh complete load with synchronous, private observation of the exact accepted read inputs. */
+export function reloadWorkspaceForVerification(
+  authorized: AuthorizedWorkspaceRoot, observe: (read: ReadDocument) => void,
+): Promise<WorkspaceLoadResult> {
+  return readWorkspace(authorized, {}, async (root, path, source, context) => {
+    const read = await readConfinedFile(root, path, source, context);
+    observe(read);
+    return read;
+  }, verifyPersistenceSource);
+}
+
 function load(
   authorized: AuthorizedWorkspaceRoot, options: WorkspaceLoadOptions, readDocument: DocumentReader, complete: false,
 ): Promise<WorkspaceCandidateResult>;
@@ -159,13 +211,19 @@ function load(
   authorized: AuthorizedWorkspaceRoot, options: WorkspaceLoadOptions, readDocument: DocumentReader, complete: true,
   recheck: typeof verifyConfinedSource,
 ): Promise<WorkspaceLoadResult>;
-async function load(
+function load<T>(
+  authorized: AuthorizedWorkspaceRoot, options: WorkspaceLoadOptions, readDocument: DocumentReader, complete: true,
+  recheck: typeof verifyConfinedSource, continuation: PersistenceContinuation<T>,
+): Promise<ContinuedLoad<T>>;
+async function load<T>(
   authorized: AuthorizedWorkspaceRoot, options: WorkspaceLoadOptions, readDocument: DocumentReader, complete: boolean,
-  recheck = verifyConfinedSource,
-): Promise<WorkspaceCandidateResult | WorkspaceLoadResult> {
+  recheck = verifyConfinedSource, continuation?: PersistenceContinuation<T>,
+): Promise<WorkspaceCandidateResult | WorkspaceLoadResult | ContinuedLoad<T>> {
   const diagnostics = new Diagnostics();
   const { signal } = options;
-  const completeLoad: CompleteLoadState | undefined = complete ? { evidence: [], fixtureSources: new Map() } : undefined;
+  const completeLoad: CompleteLoadState | undefined = complete ? {
+    evidence: [], fixtureSources: new Map(), ...(continuation && { observe: continuation.observe }),
+  } : undefined;
   let active: DocumentSource | typeof rootSource = rootSource;
 
   function invalid(): StorageFailureResult {
@@ -197,14 +255,7 @@ async function load(
     }
     if (manifestResult.kind === 'invalid') return invalid();
     const manifest = manifestResult.value;
-    checkPlan(manifest);
-    forbidManifestReference(manifest.services, 'service');
-    forbidManifestReference(manifest.scenarios, 'scenario');
-    forbidManifestReference(manifest.fixtures ?? [], 'fixture');
-    const unsafeFixture = manifest.fixtures?.findIndex(isUnsafeJsonKey) ?? -1;
-    if (unsafeFixture !== -1) {
-      throw new StorageFailure('invalid', { code: 'UNSAFE_PROPERTY' }, { kind: 'fixture', index: unsafeFixture });
-    }
+    checkManifestPlan(manifest);
 
     const newer: NewerSource[] = [];
     async function collection<T>(
@@ -257,10 +308,17 @@ async function load(
     active = manifestSource;
     const documents = { manifest, services, scenarios, fixtures };
     const revision = newer.length === 0 ? hashAcceptedWorkspace(documents, completeLoad.fixtureSources, signal) : undefined;
+    const continued = revision !== undefined && continuation !== undefined ? {
+      status: 'continued' as const,
+      value: continuation.prepare({
+        documents, revision, fixtureSources: completeLoad.fixtureSources, rawBytes: context.budget.rawUsed,
+      }),
+    } : undefined;
     completeLoad.fixtureSources.clear();
     await verify(completeLoad.evidence);
     checkAbort(signal, active);
     if (revision === undefined) return compatibility(newer);
+    if (continued !== undefined) return continued;
     const snapshot = createSnapshot(documents, revision, indexes,
       completeLoad.evidence.map(({ source, path }) => ({ ...source, path })));
     checkAbort(signal, active);
