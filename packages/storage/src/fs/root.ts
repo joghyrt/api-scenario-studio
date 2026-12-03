@@ -57,7 +57,7 @@ export function requireAnchor(root: AuthorizedWorkspaceRoot): RootAnchor {
   return anchor;
 }
 
-export async function verifyRoot(anchor: RootAnchor, signal: AbortSignal | undefined): Promise<void> {
+export async function verifyRoot(anchor: RootAnchor, signal: AbortSignal | undefined): Promise<BigIntStats> {
   try {
     checkAbort(signal, rootSource);
     const canonical = await realpath(anchor.selected);
@@ -66,6 +66,7 @@ export async function verifyRoot(anchor: RootAnchor, signal: AbortSignal | undef
     const current = await lstat(anchor.canonical, { bigint: true });
     checkAbort(signal, rootSource);
     if (!current.isDirectory() || !sameIdentity(anchor.identity, current)) throw rootChanged();
+    return current;
   } catch (error) {
     if (errorCode(error) !== undefined) throw rootChanged();
     throw error;

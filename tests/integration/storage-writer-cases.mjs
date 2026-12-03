@@ -13,6 +13,7 @@ import { controlledMarker, localState } from './storage-writer-fixtures.mjs';
 
 const limits = { timeout: 20_000 };
 const workerPath = fileURLToPath(new URL('./storage-writer-worker.mjs', import.meta.url));
+const publicWorkerPath = fileURLToPath(new URL('./storage-public-writer-worker.mjs', import.meta.url));
 
 function manualClock() {
   let time = 0;
@@ -619,7 +620,8 @@ for (const change of ['selected formatting', 'nonselected formatting', 'fixture 
 }
 
 function worker(t, ws, name, mode) {
-  const child = fork(workerPath, [ws.path, name, mode], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  const child = fork(mode === 'public' ? publicWorkerPath : workerPath, [ws.path, name, mode],
+    { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
   const output = [];
   const messages = [];
   const listeners = new Set();
@@ -706,11 +708,15 @@ test('writer restart preserves a real interrupted owner marker and its orphan st
     const original = await readFile(marker.marker);
     const staged = (await readdir(join(ws.path, 'services'))).filter((name) => name.startsWith('.studio-save-'));
     assert.equal(staged.length, 1);
-    const next = worker(t, ws, 'Recovery reader', 'normal');
+    const next = worker(t, ws, 'Recovery reader', 'public');
     try {
       await next.receive('ready');
       next.send('save');
-      assert.equal((await next.receive('attempt')).code, 'OWNER_BUSY');
+      const blocked = await next.receive('attempt');
+      assert.equal(blocked.status, 'busy');
+      assert.equal(blocked.reason, 'OWNER_BUSY');
+      assert.equal(blocked.draft.dirty, true);
+      assert.equal(JSON.parse(blocked.draft.text).name, 'Recovery reader');
       assert.deepEqual(await readFile(marker.marker), original);
       assert.ok((await readdir(join(ws.path, 'services'))).includes(staged[0]));
       assert.equal((await loadWorkspace(ws.token)).status, 'loaded');
@@ -719,4 +725,33 @@ test('writer restart preserves a real interrupted owner marker and its orphan st
       assert.deepEqual(await next.exit, { code: 0, signal: null });
     } finally { await next.stop(); }
   } finally { await interrupted.stop(); }
+});
+
+test('public writers racing the first save preserve the losing process draft', limits, async (t) => {
+  const ws = await workspace(t);
+  const processes = ['First production edit', 'Second production edit']
+    .map((name) => ({ name, child: worker(t, ws, name, 'public') }));
+  try {
+    const ready = await Promise.all(processes.map(({ child }) => child.receive('ready')));
+    assert.equal(ready[0].revision, ready[1].revision);
+    for (const { child } of processes) child.send('save');
+    const attempts = await Promise.all(processes.map(async (process) => ({ ...process, result: await process.child.receive('attempt') })));
+    const winner = attempts.find(({ result }) => result.status === 'saved');
+    assert.ok(winner, JSON.stringify(attempts.map(({ result }) => result)));
+    const loser = attempts.find(({ result }) => result.status !== 'saved');
+    assert.ok(loser, 'Both processes claimed success');
+    assert.ok(['busy', 'conflict'].includes(loser.result.status), JSON.stringify(loser.result));
+    if (loser.result.status === 'busy') loser.child.send('save');
+    const stale = loser.result.status === 'busy' ? await loser.child.receive('attempt') : loser.result;
+    assert.equal(stale.status, 'conflict', JSON.stringify(stale));
+    assert.equal(stale.reason, 'STALE_REVISION');
+    assert.equal(stale.draft.dirty, true);
+    assert.equal(JSON.parse(stale.draft.text).name, loser.name);
+    assert.equal(JSON.parse(await readFile(ws.destination, 'utf8')).name, winner.name);
+    for (const { child } of processes) {
+      child.send('close');
+      assert.equal((await child.receive('closed')).outcome, 'closed');
+      assert.deepEqual(await child.exit, { code: 0, signal: null });
+    }
+  } finally { await Promise.all(processes.map(({ child }) => child.stop())); }
 });

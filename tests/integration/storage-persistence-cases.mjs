@@ -360,7 +360,7 @@ test('persistence exact-byte no-change needs no stage while formatting alone can
   await assertNoStage(ws);
 });
 
-test('persistence default eligibility fails closed and private plan or prepared tokens cannot be forged', testOptions, async (t) => {
+test('production replacement requires coordination and private plan or prepared tokens cannot be forged', testOptions, async (t) => {
   const ws = await workspace(t);
   const ready = await plan(ws);
   assert.equal(ready.status, 'planned');
@@ -371,7 +371,8 @@ test('persistence default eligibility fails closed and private plan or prepared 
   assert.equal((await replacementPrimitives.replacePreparedWorkspaceFile({})).code, 'INVALID_PLAN');
   assert.equal(getReplacementEvidence({}), undefined);
   assert.deepEqual(Object.keys(storage).sort(), [
-    'JsonParserInternalError', 'authorizeWorkspaceRoot', 'loadWorkspace', 'loadWorkspaceCandidate', 'parseJsonText', 'serializeCanonicalJson',
+    'JsonParserInternalError', 'authorizeWorkspaceRoot', 'loadWorkspace', 'loadWorkspaceCandidate',
+    'openWorkspaceEditing', 'parseJsonText', 'serializeCanonicalJson',
   ]);
   await assertNoStage(ws);
 });

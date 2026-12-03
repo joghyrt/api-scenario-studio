@@ -3,6 +3,7 @@ import { JsonParserInternalError, parseJsonText } from '@api-scenario-studio/sto
 import type { JsonParseDiagnostic, JsonParseDiagnosticCode, JsonParseResult } from '@api-scenario-studio/storage';
 import { authorizeWorkspaceRoot, loadWorkspace, loadWorkspaceCandidate } from '@api-scenario-studio/storage';
 import * as storage from '@api-scenario-studio/storage';
+import type { WorkspaceDefinitionTarget, WorkspaceSaveResult } from '@api-scenario-studio/storage';
 import type {
   AuthorizedWorkspaceRoot, ReadonlyJsonValue, WorkspaceCandidateResult, WorkspaceDocumentCandidate,
   WorkspaceLoadResult, WorkspaceSnapshot, WorkspaceSource,
@@ -24,6 +25,30 @@ if (result.ok) {
 }
 
 const internal: Error = new JsonParserInternalError();
+
+async function editCatalog(root: AuthorizedWorkspaceRoot, signal: AbortSignal): Promise<void> {
+  // @ts-expect-error Editing requires an authorized root capability.
+  storage.openWorkspaceEditing('checkout');
+  // @ts-expect-error Manifest selection has an implicit path.
+  const incorrect: WorkspaceDefinitionTarget = { kind: 'manifest', id: 'checkout-demo', path: 'studio.json' };
+  const workspace = storage.openWorkspaceEditing(root);
+  if (workspace.status !== 'opened') return;
+  const opened = await workspace.openDefinition({ kind: 'service', id: 'catalog', path: 'services/catalog.json' });
+  if (opened.status === 'opened') {
+    opened.editor.setDraft(opened.text);
+    // @ts-expect-error A save requires explicit approval.
+    await opened.editor.save();
+    const saved: WorkspaceSaveResult = await opened.editor.save((selection) => selection.text.length > 0, { signal });
+    if (saved.status === 'saved') {
+      const revision: string = saved.revision;
+    }
+    if (saved.status === 'conflict') {
+      // @ts-expect-error A conflict cannot publish a replacement revision.
+      const revision = saved.revision;
+    }
+  }
+  await workspace.close();
+}
 
 // @ts-expect-error Byte arrays require a separate decoding boundary.
 parseJsonText(new Uint8Array());

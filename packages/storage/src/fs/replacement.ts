@@ -17,6 +17,7 @@ import {
 } from './confined.js';
 import type { LoadContext, SourceEvidence } from './confined.js';
 import { errorCode, hasIdentity, sameIdentity, sameMetadata } from './identity.js';
+import { directorySync, directorySyncUnavailable, ordinaryDefinition, ordinaryDirectory, ordinaryMode } from './ordinary-metadata.js';
 import { OwnershipLost } from './writer-marker.js';
 
 const preparedBrand: unique symbol = Symbol('PreparedWorkspaceFile');
@@ -34,12 +35,14 @@ type DirectoryHandle = Pick<FileHandle, 'stat' | 'sync' | 'close'>;
 interface QualifiedMetadata {
   readonly ordinaryMode: 'posix' | 'windows';
   readonly directorySync: 'supported' | 'unavailable';
+  readonly unsupportedDirectorySync?: (error: unknown) => boolean;
+  verifyDirectories?(source: SourceEvidence): boolean;
   /** Private profile proof of stage confidentiality and applicable metadata, independently of numeric mode. */
   inspectStage(path: string, stat: BigIntStats): boolean;
 }
 
 interface ReplacementHost {
-  qualify(destination: SourceEvidence): QualifiedMetadata | undefined;
+  qualify(destination: SourceEvidence, coordinated: boolean): QualifiedMetadata | undefined;
   randomName(): string;
   openStage(path: string, flags: 'wx+', mode: number): Promise<StageHandle>;
   openDirectory(path: string, flags: number): Promise<DirectoryHandle>;
@@ -291,7 +294,7 @@ export function createReplacementPrimitives(host: ReplacementHost) {
     const root = plan.claim.anchor;
     const destination = plan.selected.observed;
     let handle: DirectoryHandle | undefined;
-    let state: 'completed' | 'failed' = 'failed';
+    let state: 'completed' | 'unavailable' | 'failed' = 'failed';
     let closeUnconfirmed = false;
     try {
       const parent = await verifyPersistenceParent(root, destination, allowance);
@@ -299,8 +302,12 @@ export function createReplacementPrimitives(host: ReplacementHost) {
       const opened = await handle.stat({ bigint: true });
       const checked = await verifyPersistenceParent(root, destination, allowance);
       if (opened.isDirectory() && sameIdentity(parent.identity, opened) && sameIdentity(checked.identity, opened)) {
-        await handle.sync();
-        state = 'completed';
+        try {
+          await handle.sync();
+          state = 'completed';
+        } catch (error) {
+          if (profile.unsupportedDirectorySync?.(error)) state = 'unavailable';
+        }
       }
     } catch {
       state = 'failed';
@@ -332,7 +339,7 @@ export function createReplacementPrimitives(host: ReplacementHost) {
       const destination = await inspectPersistencePath(root, observed.path, observed.source, inspection);
       if (!samePersistenceSource(observed, destination)) throw new ReplacementFailure('SOURCE_CHANGED');
       const original = destination.inspection.leaf;
-      const profile = host.qualify(destination);
+      const profile = host.qualify(destination, plan.claim.lease !== undefined);
       if (profile === undefined || !ordinaryWritable(original, profile)) {
         throw new ReplacementFailure('UNSUPPORTED_METADATA');
       }
@@ -368,6 +375,9 @@ export function createReplacementPrimitives(host: ReplacementHost) {
       stage.identity = opened;
       await verifyPersistenceParent(root, observed, inspection);
       const initial = await inspectPersistencePath(root, stage.relativePath, observed.source, inspection);
+      if (profile.verifyDirectories?.(initial) === false) {
+        throw new ReplacementFailure('UNSUPPORTED_METADATA');
+      }
       requireStageMetadata(stage, opened, original, profile, true);
       if (opened.size !== 0n || !sameMetadata(opened, initial.inspection.leaf) || !samePersistenceParent(observed, initial)) {
         throw new ReplacementFailure(phase);
@@ -464,7 +474,7 @@ export function createReplacementPrimitives(host: ReplacementHost) {
       await verifySourcePaths(plan, revalidation);
       const destination = await inspectPersistencePath(anchor, observed.path, observed.source, inspection);
       if (!samePersistenceSource(observed, destination)) throw new ReplacementFailure('SOURCE_CHANGED');
-      const currentProfile = host.qualify(destination);
+      const currentProfile = host.qualify(destination, plan.claim.lease !== undefined);
       if (currentProfile === undefined || profile.ordinaryMode !== currentProfile.ordinaryMode
         || profile.directorySync !== currentProfile.directorySync) throw new ReplacementFailure('UNSUPPORTED_METADATA');
       phase = 'STAGE_IDENTITY_UNCERTAIN';
@@ -532,8 +542,18 @@ export function randomStageName(): string {
   return `.studio-save-${randomBytes(16).toString('hex')}.tmp`;
 }
 
+const ordinaryProfile: QualifiedMetadata = {
+  ordinaryMode, directorySync, unsupportedDirectorySync: directorySyncUnavailable,
+  verifyDirectories: ({ inspection }) => ordinaryDirectory(inspection.root) && inspection.ancestors.every(ordinaryDirectory),
+  inspectStage: (_path, stat) => ordinaryDefinition(stat),
+};
+
 export const replacementPrimitives = createReplacementPrimitives({
-  qualify: () => undefined,
+  qualify(destination, coordinated) {
+    if (!coordinated || ordinaryProfile.verifyDirectories?.(destination) !== true
+      || !ordinaryDefinition(destination.inspection.leaf)) return undefined;
+    return ordinaryProfile;
+  },
   randomName: randomStageName,
   openStage: open,
   openDirectory: open,
