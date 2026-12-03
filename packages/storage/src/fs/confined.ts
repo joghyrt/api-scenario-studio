@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { LoadBudget } from '../budget.js';
 import { checkAbort, StorageFailure } from '../diagnostics.js';
 import type { DocumentSource } from '../diagnostics.js';
@@ -53,28 +53,37 @@ function checkObject(stat: BigIntStats, root: RootAnchor, source: DocumentSource
   }
 }
 
-async function inspectPath(
-  root: RootAnchor, name: string, source: DocumentSource, context: LoadContext,
-): Promise<PathInspection> {
+async function inspectAncestors(
+  root: RootAnchor, components: readonly string[], source: DocumentSource, context: LoadContext,
+): Promise<{ path: string; ancestors: BigIntStats[] }> {
   const { signal, budget } = context;
   await verifyRoot(root, signal);
-  const components = name.split('/');
-  const path = join(root.canonical, name);
-  if (!withinRoot(root.canonical, path)) {
-    throw new StorageFailure('invalid', { code: 'PATH_OUTSIDE_WORKSPACE' }, source);
-  }
-
   const ancestors: BigIntStats[] = [];
   let current = root.canonical;
-  for (const component of components.slice(0, -1)) {
+  for (const component of components) {
     checkAbort(signal, source);
     budget.inspectComponent(source);
     current = join(current, component);
+    if (!withinRoot(root.canonical, current)) {
+      throw new StorageFailure('invalid', { code: 'PATH_OUTSIDE_WORKSPACE' }, source);
+    }
     const stat = await lstat(current, { bigint: true });
     checkAbort(signal, source);
     checkObject(stat, root, source, false);
     ancestors.push(stat);
   }
+  return { path: current, ancestors };
+}
+
+async function inspectPath(
+  root: RootAnchor, name: string, source: DocumentSource, context: LoadContext,
+): Promise<PathInspection> {
+  const { signal, budget } = context;
+  const path = join(root.canonical, name);
+  if (!withinRoot(root.canonical, path)) {
+    throw new StorageFailure('invalid', { code: 'PATH_OUTSIDE_WORKSPACE' }, source);
+  }
+  const { ancestors } = await inspectAncestors(root, name.split('/').slice(0, -1), source, context);
 
   checkAbort(signal, source);
   budget.inspectComponent(source);
@@ -89,13 +98,52 @@ async function inspectPath(
   return { canonical, ancestors, leaf };
 }
 
+function sameAncestors(before: readonly BigIntStats[], current: readonly BigIntStats[]): boolean {
+  return before.length === current.length && before.every((ancestor, index) => {
+    const now = current[index];
+    return now !== undefined && sameIdentity(ancestor, now);
+  });
+}
+
 function samePath(before: PathInspection, current: PathInspection): boolean {
   return relative(before.canonical, current.canonical) === ''
     && sameMetadata(before.leaf, current.leaf)
-    && before.ancestors.every((ancestor, index) => {
-      const now = current.ancestors[index];
-      return now !== undefined && sameIdentity(ancestor, now);
-    });
+    && sameAncestors(before.ancestors, current.ancestors);
+}
+
+export function samePersistenceSource(before: SourceEvidence, current: SourceEvidence): boolean {
+  return before.path === current.path && samePath(before.inspection, current.inspection)
+    && before.inspection.leaf.birthtimeNs === current.inspection.leaf.birthtimeNs
+    && before.inspection.leaf.uid === current.inspection.leaf.uid
+    && before.inspection.leaf.gid === current.inspection.leaf.gid;
+}
+
+export function samePersistenceParent(before: SourceEvidence, current: SourceEvidence): boolean {
+  return sameAncestors(before.inspection.ancestors, current.inspection.ancestors);
+}
+
+/** Inspect one admitted write path or one internally generated sibling. */
+export async function inspectPersistencePath(
+  root: RootAnchor, path: string, source: DocumentSource, context: LoadContext,
+): Promise<SourceEvidence> {
+  const inspection = await inspectPath(root, path, source, context);
+  if (relative(root.canonical, inspection.canonical).split(sep).join('/') !== path) throw fileChanged(source);
+  return { path, source, inspection };
+}
+
+/** A missing or replaced leaf does not give permission to use a different parent. */
+export async function verifyPersistenceParent(
+  root: RootAnchor, destination: SourceEvidence, context: LoadContext,
+): Promise<{ readonly path: string; readonly identity: BigIntStats }> {
+  const { path, source, inspection } = destination;
+  const parent = await inspectAncestors(root, path.split('/').slice(0, -1), source, context);
+  if (!sameAncestors(inspection.ancestors, parent.ancestors)) throw fileChanged(source);
+  const canonical = await realpath(parent.path);
+  checkAbort(context.signal, source);
+  if (relative(root.canonical, canonical).split(sep).join('/') !== path.split('/').slice(0, -1).join('/')) {
+    throw fileChanged(source);
+  }
+  return { path: parent.path, identity: parent.ancestors.at(-1) ?? root.identity };
 }
 
 function changedDuringLoad(source: DocumentSource): StorageFailure {
@@ -103,7 +151,9 @@ function changedDuringLoad(source: DocumentSource): StorageFailure {
 }
 
 /** Use the same path policy and budget as the original read, without opening the file again. */
-export async function verifyConfinedSource(root: RootAnchor, evidence: SourceEvidence, context: LoadContext): Promise<void> {
+export async function verifyConfinedSource(
+  root: RootAnchor, evidence: SourceEvidence, context: LoadContext, persistence = false,
+): Promise<void> {
   const { path, source, inspection } = evidence;
   let current: PathInspection;
   try {
@@ -117,7 +167,9 @@ export async function verifyConfinedSource(root: RootAnchor, evidence: SourceEvi
     if (code === 'ELOOP' || (code !== undefined && missingErrors.has(code))) throw changedDuringLoad(source);
     throw mappedError(error, source, true);
   }
-  if (!samePath(inspection, current)) throw changedDuringLoad(source);
+  const consistent = persistence ? samePersistenceSource(evidence, { path, source, inspection: current })
+    : samePath(inspection, current);
+  if (!consistent) throw changedDuringLoad(source);
 }
 
 const missingErrors = new Set(['ENOENT', 'ENOTDIR']);

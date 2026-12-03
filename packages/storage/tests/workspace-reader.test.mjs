@@ -8,6 +8,7 @@ import { authorizeWorkspaceRoot } from '@api-scenario-studio/storage';
 import { checkPlan, LoadBudget } from '../dist/budget.js';
 import { manifestSource } from '../dist/diagnostics.js';
 import { documentOpenFlags, readConfinedFile } from '../dist/fs/confined.js';
+import { errorCode } from '../dist/fs/identity.js';
 import { readSourceBytes } from '../dist/fs/reader.js';
 import { requireAnchor, withinRoot } from '../dist/fs/root.js';
 import { readCandidate } from '../dist/load.js';
@@ -33,6 +34,38 @@ function memoryHandle(data, step = Infinity, onRead = () => {}) {
     },
   };
 }
+
+test('I/O diagnostics accept own string codes through exactly 32 characters', { timeout: 5000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-io-code-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await assert.rejects(lstat(join(directory, 'missing')), (error) => {
+    assert.equal(errorCode(error), 'ENOENT');
+    return true;
+  });
+  const boundary = 'E' + 'A1'.repeat(15) + '0';
+  for (const code of ['E0', 'EIO', boundary]) {
+    const error = Object.defineProperty(new Error(), 'code', { value: code });
+    assert.equal(errorCode(error), code);
+  }
+  for (const code of ['', 'E', 'Eio', 'E_IO', 'EIO\n', boundary + '0']) {
+    assert.equal(errorCode(Object.assign(new Error(), { code })), undefined);
+  }
+});
+
+test('I/O diagnostics ignore unsupported properties without invoking getters or conversion', () => {
+  let observed = 0;
+  const accessor = Object.defineProperty(new Error(), 'code', { get() { observed += 1; return 'EIO'; } });
+  const inherited = Object.create(Object.assign(new Error(), { code: 'EIO' }));
+  const unavailable = new Proxy(new Error(), { getOwnPropertyDescriptor() { throw new Error('unavailable'); } });
+  const objectCode = { [Symbol.toPrimitive]() { observed += 1; return 'EIO'; } };
+  for (const error of [null, 'EIO', { code: 'EIO' }, new Error(), accessor, inherited, unavailable]) {
+    assert.equal(errorCode(error), undefined);
+  }
+  for (const code of [undefined, null, 123, Symbol('EIO'), objectCode]) {
+    assert.equal(errorCode(Object.assign(new Error(), { code })), undefined);
+  }
+  assert.equal(observed, 0);
+});
 
 test('the text reader handles short positioned reads, empty files and EOF', async () => {
   const data = Uint8Array.of(1, 2, 3, 4, 5);

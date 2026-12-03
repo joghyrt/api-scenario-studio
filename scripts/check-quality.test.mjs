@@ -362,3 +362,32 @@ test('validation lint permits the public model and trusted Ajv entry while enfor
       line === index + 1 && ruleId === rule && severity === 2), `Expected ${rule} on line ${index + 1}`);
   }
 });
+test('Storage isolates mutation, qualification, fake clocks and trusted load continuations', async () => {
+  const cases = [
+    ['packages/storage/src/fs/replacement.ts', 'import { open, rename, unlink } from "node:fs/promises";', true],
+    ['packages/storage/src/fs/replacement.ts', 'import { copyFile } from "node:fs/promises";', false],
+    ['packages/storage/src/fs/replacement.ts', 'import * as fs from "node:fs/promises";', false],
+    ['packages/storage/src/fs/confined.ts', 'import { rename, unlink } from "node:fs/promises";', false],
+    ['packages/storage/src/load.ts', 'import { createReplacementPrimitives } from "./fs/replacement.js";', false],
+    ['packages/storage/src/load.ts', 'import { createWriteAuthorization } from "./persistence/authorization.js";', false],
+    ['packages/storage/src/persistence/plan.ts', 'import { continueAuthorizedLoad } from "../load.js";', true],
+    ['packages/storage/src/fs/root.ts', 'import * as loader from "../load.js";', false],
+    ['packages/storage/src/index.ts', 'export { continueAuthorizedLoad } from "./load.js";', false],
+    ['packages/storage/src/index.ts', 'export * from "./load.js";', false],
+    ['packages/storage/src/index.ts', 'export * from "./fs/replacement.js";', false],
+    ['packages/storage/src/index.ts', 'export { planWorkspaceSave } from "./persistence/plan.js";', false],
+    ['packages/storage/src/index.ts', 'export { writeAuthorization } from "./persistence/authorization.js";', false],
+    ['packages/storage/src/index.ts', 'export { saveWorkspace } from "./persistence/save.js";', false],
+    ['packages/storage/src/index.ts', 'export { reloadWorkspaceForVerification } from "./load.js";', false],
+    ['packages/storage/src/load.ts', 'import { saveWorkspace } from "./persistence/save.js";', false],
+    ['packages/storage/src/persistence/save.ts', 'import { reloadWorkspaceForVerification } from "../load.js";', true],
+    ['packages/storage/src/persistence/save.ts', 'import { replacementPrimitives } from "../fs/replacement.js";', true],
+    ['packages/storage/src/persistence/save.ts', 'import { createReplacementPrimitives } from "../fs/replacement.js";', false],
+    ['packages/storage/src/persistence/save.ts', 'import { open, rename, unlink } from "node:fs/promises";', false],
+  ];
+  for (const [filePath, source, allowed] of cases) {
+    const [result] = await eslint.lintText(source, { filePath });
+    const blocked = result.messages.some(({ ruleId }) => ruleId === 'storage-architecture/imports');
+    assert.equal(blocked, !allowed, `${filePath}: ${source}`);
+  }
+});

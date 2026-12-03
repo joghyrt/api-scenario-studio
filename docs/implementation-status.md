@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M0 and M1.01–M1.03 are accepted. M1.04 implementation is accepted after independent engineering review and successful hosted verification before and after merge. M1.05 and workspace writes remain unstarted. [M1.03 acceptance record](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance)
+- **Current phase** M1 File model and storage. M0 and M1.01–M1.04 are accepted. Independent review accepted M1.05 private save on controlled resources and all five required hosted checks passed on the corrected implementation. Final acceptance awaits maintainer merge and verification on `main`. Public workspace writes remain disabled. [M1.03 acceptance record](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) · [M1.05 independent acceptance](#m105-independent-implementation-acceptance)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -21,7 +21,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
-| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.04 implementations accepted within their approved scopes. M1.05 remains unstarted. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.04 accepted within their approved scopes. M1.05 private save passed independent review and required hosted checks. Maintainer merge and final verification on `main` remain pending. M1.06 coordination and activation are unstarted. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) · [M1.05 independent acceptance](#m105-independent-implementation-acceptance) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
@@ -621,9 +621,84 @@ Portable filesystem checks sample sequentially and retain TOCTOU windows. Their 
 
 A version 1 revision identifies content under the approved format. Filesystem authorization is separate, and structural snapshot typing cannot establish trusted provenance. Exact original fixture bytes cannot be reconstructed from their parsed JSON. The public serializer retains the 5,242,880-byte output limit and the loader retains the 33,554,432-byte aggregate raw workspace limit. The earlier temporary-resource cleanup exceptions remain part of the historical record.
 
-M1.05 must specify and verify authorized writes, definition and cross-file validation, canonical per-file and aggregate proposed workspace preflight, exact fixture-byte retention and read-only compatibility for newer versions. Its future save contract must address atomic replacement, temporary-file confinement, durability, cleanup and partial failure. M1.06 must specify revision preconditions and formatting-only external edits. Multi-file transaction and recovery guarantees require separate approval. Workspace writes and M1.05 remain unstarted. Q03–Q05 and Q14 retain their product acceptance gates. [Persistence requirements](11-delivery.md#m105-and-m106-persistence-requirements) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)
+At the M1.04 checkpoint, M1.05 and workspace writes were unstarted. The next tasks retained authorized writes, full proposal validation, canonical and aggregate preflight, exact fixture-byte retention, read-only compatibility, temporary-file confinement, durability and failure cleanup. M1.06 retained revision preconditions and formatting-only external edits. Multi-file transactions and recovery required separate approval. Q03–Q05 and Q14 retained their product acceptance gates. [Persistence requirements](11-delivery.md#m105-and-m106-persistence-requirements) · [Quality matrix](15-quality-matrix.md#product-acceptance-criteria)
 
 This documentation change removes the one trailing ASCII space used to recover CI, restoring `docs/01-product.md` to the exact accepted M1.03 Git blob.
+
+## M1.05a persistence architecture proposal
+
+M1.05a proposed an internal single-definition replacement inside Storage. Its contract covered authorization, full proposal preflight, exact fixture bytes, same-directory staging, metadata eligibility, synchronization, failure states, cancellation, cleanup and post-save verification. Windows NTFS and Debian 12 overlayfs feasibility probes ran on the development and minimum Node.js versions. macOS feasibility was not executed locally. The NTFS supplement observed changed ACL protection and loss of an alternate data stream on replacement. [Persistence specification and evidence](20-workspace-persistence.md#20-platform-feasibility-evidence)
+
+## M1.05b private persistence primitives
+
+The M1.05b scope accepts ADR-020 for private single-file replacement after reconciliation with the full local M1.05a specification and experiment report. The external reviewer inspected the accepted M1.04 implementation and the submitted M1.05a architecture summary. At this checkpoint, the full updated ADR and production implementation still awaited independent review. [ADR-020](16-decisions.md#adr-020--authorized-workspace-persistence--atomic-replacement)
+
+Storage implements a private, monotonic, revocable and single-claim write grant. The complete-load continuation produces trusted selected-byte and original-source evidence and borrows same-load fixtures for the proposed Revision v1 computation. The planner enforces stable IDs and exact path membership, rebuilds source slots on manifest reorder and preflights the full proposal. The primitive uses one same-parent exclusive stage, bounded writing and readback, file sync and confirmed close, fresh source verification and one rename dispatch. A confirmed rename retains that outcome through subsequent errors. Exact owned-stage cleanup and observation after dispatch use independent budgets. [Persistence contracts and budgets](20-workspace-persistence.md#6-private-contracts-and-future-integration)
+
+Unknown metadata eligibility rejects before staging. Test harnesses qualify only controlled files. Public writes await M1.06 production metadata qualification or preservation, coordinated writers and conflict handling. M1.05c owns integrated private execution and complete post-write reload. Rule and step creation/removal remain necessary for Studio editing acceptance. Q03–Q05 and Q14 retain their product acceptance gates. [Remaining gates](20-workspace-persistence.md#25-decisions-at-the-private-checkpoint-and-remaining-gates)
+
+Local test registration was 314 runtime cases, including all 264 prior cases and 50 new cases, and 106 negative compile-time cases. Windows Node.js 22.23.5 executed all 314 runtime cases. Debian 12 overlayfs on the same release executed 312, with two Windows-specific junction skips. Official Node.js 22.21.0 runs registered 217 compiled-package cases. Windows passed all 217 and Linux passed 215 with the same two skips. The Linux profile exercised actual directory synchronization. The Windows test profile reported directory synchronization as unavailable. Local macOS execution and hosted CI were pending at this checkpoint. The development SBOM reconciled 107 components against the unchanged lockfile. Full and runtime npm audits reported zero vulnerabilities in local runs on 2026-12-03.
+
+## M1.05c integrated private save
+
+The private save synchronously claims the genuine grant, prepares one bounded proposal and uses the existing confined stage and replacement primitives. Exact-byte equality preserves the current revision and destination identity. Formatting-only changes follow the same replacement and verification path as semantic changes. After confirmed replacement, a complete authorized reload verifies the planned Revision v1, exact selected bytes, expected new file identity and unchanged sources. The resulting immutable snapshot comes from the same complete loader and the same reads as the comparison evidence. Verification failure preserves the historical mutation outcome. Directory synchronization failure can coexist with a verified snapshot. [State machine and resource budgets](20-workspace-persistence.md#16-failure-and-cancellation-state-machine)
+
+The internal review corrected a missing grant claim on a missing request envelope and bounded diagnostic OS error codes to 32 characters. It strengthened source comparison with birthtime and checked the selected destination sample against original ancestry and planned staged identity. Windows test teardown retries are bounded and apply only to test-owned roots. Controlled checkout copies exercised service, scenario and manifest changes against independently computed revisions. Integrated coverage includes exact 5,242,880-byte selected output and 33,554,432-byte aggregate output, one byte over each, formatting-only drift at equal revision, and unchanged fixture representation. Deterministic adapters simulate device-independent failure paths. They complement real confined opens, writes, same-parent replacement and reload on NTFS and Debian overlayfs.
+
+Scripts-disabled installation and root verification passed on Windows and Debian 12 under Docker Desktop/WSL2. Node.js 22.23.5 and npm 10.9.9 verified 328 registered runtime tests, including the 314 previous cases and 14 additions. Windows passed all 328. Linux passed 326 with two Windows-only junction skips. The official Node.js 22.21.0 runs registered 231 compiled cases. Windows passed all 231 and Linux passed 229 with the same two expected skips. The strict public declaration suites passed 111 negative cases. Local macOS execution was unavailable.
+
+The full and runtime-only npm audits each reported zero known findings on 2026-12-03. The full CycloneDX 1.5 SBOM reconciled all 107 components and 183 dependency edges against the unchanged lockfile. This checkpoint preceded independent source review and hosted CI. Public metadata qualification, writer ownership, stale-edit preconditions, external edits and draft preservation remain M1.06 gates. Q03–Q05 and Q14 retain their product acceptance criteria. [Activation gates](20-workspace-persistence.md#25-decisions-at-the-private-checkpoint-and-remaining-gates)
+
+### M1.05 review corrections
+
+I/O diagnostics capture one own data property and validate its string without coercion. Tests cover an ordinary Node.js error, missing and unsupported codes, accessors, the exact 32-character boundary and preservation of the rename outcome and stage cleanup when the code is unavailable. The private planner consumes a genuine grant before any request inspection. Integration tests exercise malformed envelopes, inherited and accessor fields, reentrant inspection, rejection of reused grants, zero filesystem mutations on rejected requests and a verified save with a fresh grant. The controlled macOS test profile configures directory synchronization as unavailable. This setting provides no operating-system-wide capability evidence. [Persistence specification](20-workspace-persistence.md)
+
+Windows x64 passed the runtime and toolchain guards, scripts-disabled installation and root verification on Node.js 22.23.5 and npm 10.9.9. All 333 registered runtime cases and 111 negative declaration cases passed. The coverage run passed 228 tests and measured 98.38% lines, 94.17% branches and 99.32% functions across the included JavaScript. Node.js 22.21.0 passed all 236 compiled-package cases.
+
+Debian 12 x64 under Docker Desktop/WSL2 passed the same guards, installation and root verification. It passed 331 of 333 runtime tests, 226 of 228 coverage tests and 234 of 236 compiled-package tests on Node.js 22.21.0. Both Windows-only junction cases were skipped in each run. Coverage measured 98.46% lines, 94.02% branches and 98.97% functions. Local macOS execution was unavailable.
+
+## M1.05 independent implementation acceptance
+
+The independent engineering reviewer accepted the complete private persistence implementation after inspecting the production source, corrective diff, permanent regressions, Git metadata and hosted job logs. Both findings are closed and zero production corrections remain. ADR-020 is accepted within the private single-definition scope. Both hosted runs passed all five required checks on attempt 1. [PR #9](https://github.com/joghyrt/api-scenario-studio/pull/9) · [Original run 47090181316](https://github.com/joghyrt/api-scenario-studio/actions/runs/47090181316) · [Corrective run 47096429209](https://github.com/joghyrt/api-scenario-studio/actions/runs/47096429209)
+
+| Git evidence | Object |
+|---|---|
+| Base `main` | `0d81d7e60c996720737fb9a01cc1508c9cf4cdf5` |
+| Original reviewed implementation | `2afbeb3129c9be60929c6806b9012d1c21063f8d` |
+| Accepted corrective revision | `533f298e439a297a01dc7e2334b2bbbe5f603362` |
+| Corrective hosted checkout | `ff70781acc01a38f092059fde2868b25e54e7068` |
+| Matching corrective head and checkout tree | `6d5af3d7dcf4e96d663727bb545c2309e9ec7e42` |
+
+| Review finding | Closure and permanent regressions |
+|---|---|
+| M1_05_R01 — I/O diagnostic normalization | Closed. Read a single own data property and accept bounded string codes without coercion. Three tests cover ordinary and exactly 32-character codes, unsupported values and accessors, and preservation of the rejected rename result and stage cleanup when a code is unavailable. |
+| M1_05_R02 — write-grant lifecycle | Closed. Consume a genuine unused grant before inspecting the request. Two tests cover non-data request fields and reentrant reflection, refused reuse without staging and successful save with a fresh grant. |
+
+| Corrective hosted environment | Registered | Passed | Expected skips |
+|---|---:|---:|---:|
+| Windows Server 2025 x64 | 333 | 333 | 0 |
+| Ubuntu 24.04 x64 | 333 | 331 | 2 |
+| macOS 15 arm64 | 333 | 331 | 2 |
+| Minimum Node.js 22.21.0 on Ubuntu | 236 | 234 | 2 |
+
+All five added regressions executed successfully in all four runtime jobs. The three development jobs preserved 111 negative TypeScript consumer cases each. There were zero failed tests, cancelled tests or unexpected skips. Both expected skips are Windows-only junction cases. The preceding correction record preserves the separate Windows and Debian coverage runs.
+
+Independent Python framing reproduced the four checkout Revision v1 vectors. Each frame contains five records and 3,695 bytes, including the exact fixture bytes. The three edits were calculated separately from the original checkout. [Revision v1 framing](19-canonical-revision.md#revision-framing-version-1)
+
+| Checkout input | SHA-256 revision |
+|---|---|
+| Unmodified reference | `42e759adeb64b72a09c4c31be48379b877bedbc7033479924e75dfbf0ecc52ed` |
+| Catalog response `priceMinor` set to 1399 | `213ab2a8d2d2ca9dd32b882233a6f01719ff94f4b9227131a9f9759f01558f85` |
+| First scenario request `timeoutMs` set to 2100 | `69ffaa48df6f20fa53ec995f4d4a1df47b5a55fbef7418e1a68060f4371c4956` |
+| Manifest service references reversed | `38034efee5aa1e498425f50c9d34f30bb163596f2fa05d9e8da67095f90990c0` |
+
+M1.05 added no dependencies and the lockfile is unchanged. The graph contains 104 external distributions, of which 99 are development-only and five are runtime-reachable, plus three internal workspace packages. The corrective hosted npm audit reported zero known findings. The full CycloneDX 1.5 SBOM reports 107 components. The reviewer independently confirmed the artifact metadata and upload digest. The archive contents remain outside that independent artifact check.
+
+| Corrective artifact | ID | ZIP bytes | ZIP SHA-256 | Expires (UTC) |
+|---|---:|---:|---|---|
+| [Development SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/47096429209/artifacts/15713486164) | 15713486164 | 21,664 | `277697736f8ec005029936e3c57d2d18017660932926ff012ad66ded6246094d` | 2026-12-10T11:29:50Z |
+
+Final M1.05 acceptance awaits maintainer squash merge and all five checks on the resulting `main` commit. The public Storage interface remains read-only. Production metadata qualification or preservation, revision and exact target source preconditions, writer coordination and draft preservation remain M1.06 requirements. M1.06 is unstarted. Q03, Q04, Q05 and Q14 retain their product acceptance gates. [Persistence limits and activation gates](20-workspace-persistence.md#25-decisions-at-the-private-checkpoint-and-remaining-gates)
 
 ## Open decisions and specification gaps
 

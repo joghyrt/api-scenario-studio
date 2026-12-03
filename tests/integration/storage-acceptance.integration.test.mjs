@@ -12,6 +12,7 @@ import {
 import {
   validateScenarioDefinition, validateServiceDefinition, validateWorkspaceManifest,
 } from '@api-scenario-studio/validation';
+import './storage-persistence-cases.mjs';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
 const manifest = (fields) => ({ schemaVersion: 1, id: 'example', name: 'Example', services: [], scenarios: [], ...fields });
@@ -23,7 +24,7 @@ const lookup = (pointer, fields) => ({ kind: 'lookup', source: 'fixture', pointe
 
 async function area(t) {
   const directory = await mkdtemp(join(tmpdir(), 'studio-acceptance-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }));
   return directory;
 }
 

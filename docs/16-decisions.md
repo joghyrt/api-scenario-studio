@@ -21,6 +21,7 @@
 | [ADR-017](#adr-017--workspace-v1-runtime-validation-architecture) | Accepted | Workspace v1 runtime validation | Bounded safety, Draft 2020-12, reviewed Ajv 8.20.0 graph, stable diagnostics and a separate semantic stage |
 | [ADR-018](#adr-018--workspace-storage-architecture-bounded-parsing-and-filesystem-confinement) | Accepted within M1.03c scope | Workspace storage architecture, bounded parsing and filesystem confinement | Authorized local root, bounded cross-file acceptance and immutable snapshots |
 | [ADR-019](#adr-019--canonical-json-serialization-and-workspace-revision-identity) | Accepted within M1.04a–b scope | Canonical JSON serialization and version 1 workspace revision identity | Bounded public output, same-load fixture bytes and revision-bearing immutable snapshots. |
+| [ADR-020](#adr-020--authorized-workspace-persistence--atomic-replacement) | Accepted for private M1.05 | Authorized single-definition replacement | Storage owns the mechanism and explicit grant. Public activation depends on M1.06 and a production metadata qualification or preservation policy. |
 
 ## ADR-001 — Node.js 22 runtime
 
@@ -229,6 +230,20 @@ Workspace v1 has an accepted strict UTF-8 input profile and a read-only accepted
 - Compute privately after cross-file acceptance. Release temporary fixture references and run final filesystem verification before constructing the frozen snapshot with its required readonly `revision`. Observe cancellation before publication. Candidates, compatibility and failures carry no ordinary revision. Revision failures use sanitized internal diagnostics. The digest identifies content and grants no authorization. Existing filesystem sampling and TOCTOU limits apply.
 
 M1.04c verifies workspace round-trip, revision determinism and both expansion boundaries through public Storage operations. Future operations that consume a snapshot as trusted input require their own provenance contract. Workspace writes, locking, transactions, migrations and revision conflict handling retain their later milestones. [Canonical profile and frame specification](19-canonical-revision.md) · [M1.04 acceptance](implementation-status.md#m104-final-implementation-acceptance)
+
+## ADR-020 — Authorized Workspace Persistence & Atomic Replacement
+
+**Status** Accepted on 2026-12-03 within the approved private M1.05 single-file scope. Initial review authorization was based on the accepted M1.04 implementation and the submitted M1.05a architecture summary. The full local M1.05a specification and experiment report were reconciled during implementation. Independent review accepted the cumulative M1.05 implementation under the private ADR-020 scope after both corrective findings were closed. [M1.05 acceptance evidence](implementation-status.md#m105-independent-implementation-acceptance)
+
+**Context** Workspace v1 has an accepted read-only loader and content revision. A valid snapshot shape and its content digest convey no mutation authority. Future edit and import paths need distinct write consent, whole-workspace validation and accurate failure reporting.
+
+**Alternatives** Replace one existing definition, apply sequential per-file replacements with visible partial failures, or design a multi-file transaction and recovery protocol. Sequential and staged/manifest-last designs expose intermediate file sets. A journal adds recovery state and still needs an independent visibility model for external readers.
+
+**Decision** Storage may privately replace one existing manifest, service or scenario at its exact admitted path with unchanged top-level IDs, per-kind path membership and rule/step ID sets. Manifest reference order can change with newly assigned source indices. Bind a revocable 300,000 ms monotonic grant to the exact authenticated read root and target, with one synchronous claim and a final check adjacent to dispatch. Derive a trusted edit base and plan from confined same-read evidence. Validate the entire proposal, preserve exact fixture bytes and charge actual representations. Exclusively stage in the verified parent with bounded positioned writes, exact readback, file sync and confirmed close. Recheck all original sources, stage and destination and dispatch one rename with zero retries. Record pre-dispatch failure, confirmed replacement and indeterminate outcome independently of cleanup and advisory cancellation. Confirmed replacement carries private expectations for a fresh authorized complete load. Attach its immutable snapshot only after comparing the revision, exact selected bytes, expected replacement identity and unchanged source evidence from those same reads.
+
+**Constraints and consequences** Portable path sampling leaves TOCTOU intervals. File sync and directory sync carry separate evidence. A new identity can carry different ACLs and lose ADS or other platform metadata, as demonstrated on NTFS. Unknown metadata eligibility rejects before staging. Only private tests qualify resources they construct and control. M1.06 must establish a production qualification or preservation policy, enforce logical revision and exact selected-byte preconditions, preserve drafts and coordinate app writers before public editing. Rule and step creation and removal need a later contract before Studio editor acceptance.
+
+**Remaining decisions** Production metadata evidence and filesystem profiles, supported durability claims, public edit-base lifecycle and the writer coordination model. Multi-file atomicity, import commit, recovery and migration require separate approval. ADR-003 retains its declarative source-of-truth scope. [Persistence specification, experiments and permanent test plan](20-workspace-persistence.md)
 
 ## Checkout reference workspace
 
