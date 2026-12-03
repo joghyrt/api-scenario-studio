@@ -4,8 +4,10 @@ import { open, rename, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LoadBudget } from '../budget.js';
-import { checkAbort, rootSource } from '../diagnostics.js';
+import { checkAbort, isRootChange, rootSource, StorageFailure } from '../diagnostics.js';
 import { WriteNotAuthorized } from '../persistence/authorization.js';
+import { EditorPreconditionFailure } from '../persistence/editor-preconditions.js';
+import type { EditorPreconditionCode } from '../persistence/editor-preconditions.js';
 import { takePlan } from '../persistence/plan.js';
 import type { PlanEvidence, SavePlan } from '../persistence/plan.js';
 import { matchesBytes } from '../persistence/source-evidence.js';
@@ -15,6 +17,7 @@ import {
 } from './confined.js';
 import type { LoadContext, SourceEvidence } from './confined.js';
 import { errorCode, hasIdentity, sameIdentity, sameMetadata } from './identity.js';
+import { OwnershipLost } from './writer-marker.js';
 
 const preparedBrand: unique symbol = Symbol('PreparedWorkspaceFile');
 const verificationBrand: unique symbol = Symbol('ReplacementVerification');
@@ -45,7 +48,9 @@ interface ReplacementHost {
 }
 
 type Issue =
-  | 'INVALID_PLAN' | 'WRITE_NOT_AUTHORIZED' | 'ABORTED' | 'SOURCE_CHANGED' | 'UNSUPPORTED_METADATA'
+  | EditorPreconditionCode | 'INVALID_PLAN' | 'WRITE_NOT_AUTHORIZED' | 'ABORTED' | 'SOURCE_CHANGED' | 'UNSUPPORTED_METADATA'
+  | 'SOURCE_RECHECK_FAILED'
+  | 'OWNERSHIP_LOST'
   | 'STAGE_CREATE_FAILED' | 'STAGE_COLLISIONS' | 'STAGE_IDENTITY_UNCERTAIN'
   | 'WRITE_FAILED' | 'STAGE_READBACK_FAILED' | 'FILE_SYNC_FAILED' | 'STAGE_CLOSE_UNCONFIRMED'
   | 'RENAME_REJECTED' | 'REPLACEMENT_UNCERTAIN' | 'DESTINATION_VERIFICATION_FAILED' | 'DIRECTORY_SYNC_FAILED'
@@ -137,6 +142,18 @@ function context(signal?: AbortSignal): LoadContext {
 function checkPermission(plan: StagedPlan): void {
   checkAbort(plan.signal, rootSource);
   plan.claim.check();
+}
+
+function rejectionCode(plan: StagedPlan, error: unknown, phase: Issue): Issue {
+  if (error instanceof OwnershipLost) return 'OWNERSHIP_LOST';
+  if (error instanceof ReplacementFailure || error instanceof EditorPreconditionFailure) return error.code;
+  if (error instanceof WriteNotAuthorized) return 'WRITE_NOT_AUTHORIZED';
+  if (plan.claim.editor && error instanceof StorageFailure && error.diagnostic.stage === 'storage') {
+    if (isRootChange(error.diagnostic)) return 'ROOT_CHANGED';
+    if (phase === 'SOURCE_CHANGED' && ['FILE_READ_FAILED', 'FILE_CLOSE_FAILED', 'RESOURCE_LIMIT_EXCEEDED']
+      .includes(error.diagnostic.code)) return 'SOURCE_RECHECK_FAILED';
+  }
+  return phase;
 }
 
 function originalMode(stat: BigIntStats): bigint {
@@ -322,6 +339,7 @@ export function createReplacementPrimitives(host: ReplacementHost) {
 
       const directory = observed.path.split('/').slice(0, -1);
       const reservedPaths = new Set(plan.sources.map(({ observed }) => observed.path.toLowerCase()));
+      if (plan.claim.lease !== undefined) await plan.claim.lease.verify();
       for (let candidate = 0; candidate < maxCandidates; candidate += 1) {
         const name = host.randomName();
         if (!/^\.studio-save-[0-9a-f]{32}\.tmp$/.test(name)) throw new ReplacementFailure('STAGE_CREATE_FAILED');
@@ -399,8 +417,7 @@ export function createReplacementPrimitives(host: ReplacementHost) {
       }
       const cleaned = await cleanup(plan, stage);
       if (signal?.aborted) return failed('aborted', 'ABORTED', cleaned, closeUnconfirmed);
-      const code = error instanceof ReplacementFailure ? error.code
-        : error instanceof WriteNotAuthorized ? 'WRITE_NOT_AUTHORIZED' : phase;
+      const code = rejectionCode(plan, error, phase);
       return failed(stage === undefined ? 'rejected' : 'failed-before-replacement', code, cleaned, closeUnconfirmed, error);
     }
   }
@@ -455,12 +472,13 @@ export function createReplacementPrimitives(host: ReplacementHost) {
       if (!samePersistenceSource(staged, currentStage)) throw new ReplacementFailure(phase);
       requireStageMetadata(stage, currentStage.inspection.leaf, destination.inspection.leaf, currentProfile, false);
       await verifyPersistenceParent(anchor, observed, inspection);
+      if (plan.claim.lease !== undefined) await plan.claim.lease.verify();
       checkPermission(plan);
+      plan.claim.beforeDispatch?.();
     } catch (error) {
       const cleaned = await cleanup(plan, stage);
       if (signal?.aborted) return failed('aborted', 'ABORTED', cleaned);
-      const code = error instanceof ReplacementFailure ? error.code
-        : error instanceof WriteNotAuthorized ? 'WRITE_NOT_AUTHORIZED' : phase;
+      const code = rejectionCode(plan, error, phase);
       return failed('failed-before-replacement', code, cleaned, false, error);
     }
 

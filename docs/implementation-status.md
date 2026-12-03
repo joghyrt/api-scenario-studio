@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M0 and M1.01–M1.04 are accepted. Independent review accepted M1.05 private save on controlled resources and all five required hosted checks passed on the corrected implementation. Final acceptance awaits maintainer merge and verification on `main`. Public workspace writes remain disabled. [M1.03 acceptance record](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) · [M1.05 independent acceptance](#m105-independent-implementation-acceptance)
+- **Current phase** M1 File model and storage. M0 and M1.01–M1.05 are accepted within their approved scopes. ADR-021 is accepted for the reviewed architecture. M1.06c is at the private coordination review checkpoint. Public workspace writes remain disabled. [M1.03 acceptance record](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) · [M1.05 final closure](#m105-final-closure) · [M1.06c review checkpoint](#m106c-private-writer-coordination-and-interruption)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -21,7 +21,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
-| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.04 accepted within their approved scopes. M1.05 private save passed independent review and required hosted checks. Maintainer merge and final verification on `main` remain pending. M1.06 coordination and activation are unstarted. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) · [M1.05 independent acceptance](#m105-independent-implementation-acceptance) |
+| M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | M1.01–M1.05 accepted within their approved scopes. Private writer coordination is at M1.06c review. Production metadata qualification, recovery approval and public activation remain pending. [M1.01 contracts](#m101-workspace-v1-format-and-domain-model) · [M1.02 validation](#m102-independent-review-and-hosted-acceptance) · [M1.03 loading](#m103-final-implementation-acceptance) · [M1.04 final implementation acceptance](#m104-final-implementation-acceptance) · [M1.05 final closure](#m105-final-closure) · [M1.06c checkpoint](#m106c-private-writer-coordination-and-interruption) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
@@ -698,7 +698,59 @@ M1.05 added no dependencies and the lockfile is unchanged. The graph contains 10
 |---|---:|---:|---|---|
 | [Development SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/47096429209/artifacts/15713486164) | 15713486164 | 21,664 | `277697736f8ec005029936e3c57d2d18017660932926ff012ad66ded6246094d` | 2026-12-10T11:29:50Z |
 
-Final M1.05 acceptance awaits maintainer squash merge and all five checks on the resulting `main` commit. The public Storage interface remains read-only. Production metadata qualification or preservation, revision and exact target source preconditions, writer coordination and draft preservation remain M1.06 requirements. M1.06 is unstarted. Q03, Q04, Q05 and Q14 retain their product acceptance gates. [Persistence limits and activation gates](20-workspace-persistence.md#25-decisions-at-the-private-checkpoint-and-remaining-gates)
+The preceding evidence describes the independent review and corrective PR checkpoint. The final closure records the subsequent merge and hosted results.
+
+## M1.05 final closure
+
+The maintainer squash-merged PR #9 on 2026-12-03 at 11:52:35 UTC. The accepted `main` commit is `b89b06383cf3e5426c9bff8218635bb82175a968` and its tree is `a4be41ee2472b8044ee15c5844026284760237c3`, matching the final reviewed PR head. All five required Foundation CI jobs passed on attempt 1 of run `47100115100`. M1.05 is closed and ADR-020 retains its accepted private single-definition scope. Both independent review findings are closed. [PR #9](https://github.com/joghyrt/api-scenario-studio/pull/9) · [Foundation CI on main](https://github.com/joghyrt/api-scenario-studio/actions/runs/47100115100)
+
+| Post-merge hosted environment | Registered | Passed | Expected skips |
+|---|---:|---:|---:|
+| Windows Server 2025 x64 | 333 | 333 | 0 |
+| Ubuntu 24.04 x64 | 333 | 331 | 2 |
+| macOS 15 arm64 | 333 | 331 | 2 |
+| Minimum Node.js 22.21.0 on Ubuntu | 236 | 234 | 2 |
+
+Both expected skips are Windows-only junction cases. All five review-correction regressions passed in all four runtime environments. There were zero failures, cancellations or unexpected skips. The three development jobs preserved 111 negative TypeScript consumer cases. Hosted npm audit reported zero known findings.
+
+The CycloneDX 1.5 SBOM reports 107 components and 183 dependency graph edges. It corresponds to the unchanged lockfile with 104 external distributions, five runtime-reachable, and three internal packages. The external reviewer verified the GitHub merge metadata and matching tree, branch protection, all five actual job logs and artifact metadata. The separate local closure verified the downloaded ZIP's size, SHA-256 and ZIP integrity and reconciled its components and graph with the lockfile. [Post-merge development SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/47100115100/artifacts/15713899432)
+
+| Artifact ID | ZIP bytes | ZIP SHA-256 | Expires (UTC) |
+|---:|---:|---|---|
+| 15713899432 | 21,664 | `139b12f2acdd7e1e516aba5334cfea45948397163523f1776d38442929d2fbc5` | 2026-12-10T11:52:49Z |
+
+The public Storage interface remains read-only. Production metadata qualification or preservation, revision and exact target source preconditions, writer coordination and draft preservation remain M1.06 gates. Q03, Q04, Q05 and Q14 retain their product acceptance criteria. [Persistence limits and activation gates](20-workspace-persistence.md#25-decisions-at-the-private-checkpoint-and-remaining-gates)
+
+## M1.06a architecture review checkpoint
+
+M1.06a proposed a bounded editor-opening base, mandatory revision and selected bytes, draft reconciliation and a Storage-owned local FIFO plus an exclusive workspace marker. Windows NTFS and Debian overlayfs probes exercised contention, aliases, interruption and stage metadata loss. Local macOS execution was unavailable. The production metadata assessment identified a Linux investigation candidate. The reviewer subsequently accepted the architecture within the reviewed scope and authorized private M1.06b. [ADR-021](16-decisions.md#adr-021--revision-preconditions--workspace-writer-coordination) · [Architecture and experiment evidence](21-revision-coordination.md)
+
+## M1.06b private editor and revision preconditions
+
+Storage now issues the session-bound opening base from the accepted opening load and requires it together with the expected revision on each private editor save. The independent single-use grant authorizes the captured draft generation. Verified no-change and verified replacement can renew the base on acknowledgement. Later edits remain dirty pending explicit review. Conflicts and uncertain outcomes preserve draft text and retain historical receipts separately from refresh observations. [Private contract and precedence](21-revision-coordination.md#20-m106b-private-implementation)
+
+The 333 baseline runtime cases and 111 negative consumer type cases remain. The 31 new private regressions run through the existing Storage acceptance entry point, including on Node.js 22.21.0. Local Windows passed all 364 runtime cases. Debian 12 on Docker Desktop passed 362 of 364, with two Windows junction skips. The minimum runtime suite registered 267 cases. Windows passed all 267 and Linux passed 265 with the same two skips. Both development runs used Node.js 22.23.5, npm 10.9.9 and TypeScript 6.0.3. ESLint reported zero errors and warnings. Windows coverage was 97.81% lines, 93.53% branches and 98.86% functions. Linux coverage was 97.88%, 93.40% and 98.58%, respectively. Local macOS and new hosted verification were unavailable at this checkpoint.
+
+Public Storage remains read-only. M1.06c writer ownership and interruption handling, the interrupted-operation recovery path, production metadata qualification under the reserved ADR-022, and separate activation approval remain open. Q03, Q04, Q05 and Q14 retain their product acceptance criteria.
+
+## M1.06c private writer coordination and interruption
+
+The private editor save now consumes one prequeue consent and issues its separate grant under verified marker ownership. A bounded FIFO coordinates same-root capabilities within the process. The fixed exclusive marker protects the complete persistence attempt, from fresh acquisition through post-write classification and cleanup. An interrupted or uncertain marker is preserved. Real Node subprocess tests exercise contention, explicit stale retry, orderly exit and restart against a retained marker and stage. [Private coordination contract and proposed offline reconciliation](21-revision-coordination.md#21-m106c-private-coordinator-checkpoint)
+
+The M1.06b Windows baseline passed 364 runtime cases. M1.06c adds 28 cases for a total of 392. Windows passed all 392 and Debian 12 passed 390 with the two existing Windows junction skips. Both used Node.js 22.23.5, npm 10.9.9 and TypeScript 6.0.3. All 111 negative consumer cases compile and ESLint reports zero errors and warnings. Windows coverage was 97.88% lines, 92.64% branches and 98.26% functions. Linux coverage was 97.95%, 92.45% and 98.01%, respectively. The compiled suite on Node.js 22.21.0 passed 295 of 295 on Windows and 293 of 295 on Linux with the same two skips. The subprocess cases use actual compiled Storage, NTFS and Debian overlayfs on disposable copies and passed on both Node.js versions. The Windows marker profile records directory sync as unavailable. Local macOS and new hosted verification remain pending.
+
+Production metadata qualification, the separately reviewed interrupted-operation recovery procedure and public activation remain pending. ADR-022 is reserved. Managed ext4 remains an investigation candidate. Q03, Q04, Q05 and Q14 retain their product acceptance criteria.
+
+### M1.06c.1 lifecycle corrections
+
+The M1.06a–c publication review stopped before staging after reproducing two defects against compiled Storage. A cancellation during marker release was omitted from the receipt, and repeated shutdown calls started a new reporting timer for the same drain. The unpublished publication checkpoint remains historical evidence.
+
+- **M1.06-R01** The manager samples post-dispatch cancellation after ownership release settles and publishes the same frozen receipt it returns. The persistence result still supplies the historical outcome and verification evidence. Manager state is published while ownership is held, and the final receipt records release separately.
+- **M1.06-R02** The first close establishes a shared observation and a single monotonic deadline. Repeated calls use that observation while draining and receive `pending` once the original deadline elapses. Ownership and active work remain tracked until mandatory cleanup settles, after which close returns the final outcome.
+
+Local verification passed 398 of 398 runtime cases on Windows and 396 of 398 on Debian 12, with the two existing junction skips on Linux. The compiled suite on Node.js 22.21.0 passed 301 of 301 on Windows and 299 of 301 on Linux with the same skips. Both real cross-process cases passed in all four runs. Six new cases run through the existing Storage acceptance suite. The 111 negative consumer type cases remain, and ESLint reported zero errors and warnings. Windows coverage was 97.86% lines, 92.60% branches and 98.76% functions. Linux coverage was 97.96%, 92.73% and 98.51% respectively.
+
+The corrections are private and leave publication, production metadata qualification and recovery approval as separate gates. [Corrected lifecycle contract](21-revision-coordination.md#21-m106c-private-coordinator-checkpoint)
 
 ## Open decisions and specification gaps
 

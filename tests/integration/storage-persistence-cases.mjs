@@ -30,6 +30,8 @@ const name = (number) => `.studio-save-${number.toString(16).padStart(32, '0')}.
 const fileError = (code) => Object.assign(new Error('Injected I/O result'), { code });
 const testOptions = { timeout: 15_000 };
 
+export { catalog, payments, manifestTarget, scenarioTarget, paymentsPath, fixturePath, workspace, rootToken, controlledHost, wrap };
+
 async function rootToken(path) {
   const result = await storage.authorizeWorkspaceRoot(path, () => true);
   assert.equal(result.status, 'authorized');

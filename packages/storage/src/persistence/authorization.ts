@@ -1,7 +1,8 @@
 import { performance } from 'node:perf_hooks';
-import { checkAbort, rootSource } from '../diagnostics.js';
+import { checkAbort, isRootChange, rootSource, StorageFailure } from '../diagnostics.js';
 import { requireAnchor, verifyRoot } from '../fs/root.js';
 import type { AuthorizedWorkspaceRoot, RootAnchor, WorkspaceLoadOptions } from '../fs/root.js';
+import type { WriterLease } from '../fs/writer-marker.js';
 import { continueAuthorizedLoad } from '../load.js';
 import type { IndexedWorkspaceDocuments } from '../load.js';
 import { WORKSPACE_MANIFEST_PATH } from '../revision.js';
@@ -10,7 +11,7 @@ import type { ByteEvidence } from './source-evidence.js';
 
 const grantBrand: unique symbol = Symbol('WorkspaceWriteGrant');
 const baseBrand: unique symbol = Symbol('WorkspaceEditBase');
-const lifetimeMs = 300_000;
+export const WRITE_GRANT_LIFETIME = 300_000;
 
 export type WorkspaceWriteGrant = { readonly [grantBrand]: true };
 export type WorkspaceEditBase = { readonly [baseBrand]: true };
@@ -19,7 +20,7 @@ export type DefinitionTarget =
   | { readonly kind: 'manifest'; readonly id: string; readonly path?: never }
   | { readonly kind: 'service' | 'scenario'; readonly id: string; readonly path: string };
 
-interface WriteApproval {
+export interface WriteApproval {
   readonly canonicalRoot: string;
   readonly target: DefinitionTarget;
   readonly operation: 'replace-existing-v1-definition';
@@ -37,6 +38,9 @@ export interface ClaimedWrite {
   readonly root: AuthorizedWorkspaceRoot;
   readonly anchor: RootAnchor;
   readonly target: DefinitionTarget;
+  readonly editor?: true;
+  readonly lease?: WriterLease;
+  beforeDispatch?(): void;
   check(): void;
 }
 
@@ -64,7 +68,7 @@ function sameTarget(left: DefinitionTarget, right: DefinitionTarget): boolean {
   return left.kind === right.kind && left.id === right.id && left.path === right.path;
 }
 
-function copyTarget(target: unknown): DefinitionTarget | undefined {
+export function copyTarget(target: unknown): DefinitionTarget | undefined {
   try {
     if (typeof target !== 'object' || target === null || Array.isArray(target)) return undefined;
     const prototype: unknown = Object.getPrototypeOf(target);
@@ -107,9 +111,33 @@ export function createWriteAuthorization(now: () => number) {
 
   function verify(grant: GrantRecord): void {
     const elapsed = now() - grant.issued;
-    if (grant.revoked || !Number.isFinite(elapsed) || elapsed < 0 || elapsed >= lifetimeMs) {
+    if (grant.revoked || !Number.isFinite(elapsed) || elapsed < 0 || elapsed >= WRITE_GRANT_LIFETIME) {
       throw new WriteNotAuthorized();
     }
+  }
+
+  async function approveAdmittedTarget(
+    root: AuthorizedWorkspaceRoot, target: DefinitionTarget,
+    approve: (selection: WriteApproval) => boolean | Promise<boolean>, { signal }: WorkspaceLoadOptions,
+  ) {
+    const anchor = requireAnchor(root);
+    checkAbort(signal, rootSource);
+    const approved = await approve(Object.freeze({
+      canonicalRoot: anchor.canonical, target, operation: 'replace-existing-v1-definition',
+      placement: 'same-parent', metadataPolicy: 'qualified-ordinary-files-only',
+    }));
+    checkAbort(signal, rootSource);
+    if (approved !== true) return { status: 'rejected' as const };
+    await verifyRoot(anchor, signal);
+    return { status: 'approved' as const };
+  }
+
+  function issue(root: AuthorizedWorkspaceRoot, target: DefinitionTarget): WorkspaceWriteGrant {
+    const anchor = requireAnchor(root);
+    const grant: WorkspaceWriteGrant = Object.freeze({ [grantBrand]: true });
+    const issued = now();
+    grants.set(grant, { root, anchor, target, issued, claimed: false, revoked: false });
+    return grant;
   }
 
   return {
@@ -121,7 +149,6 @@ export function createWriteAuthorization(now: () => number) {
       try {
         const target = copyTarget(requested);
         if (target === undefined) return { status: 'rejected' };
-        const anchor = requireAnchor(root);
         const path = targetPath(target);
         let selected: ByteEvidence | undefined;
         const loaded = await continueAuthorizedLoad(root, options, {
@@ -135,26 +162,43 @@ export function createWriteAuthorization(now: () => number) {
         });
         if (loaded.status === 'aborted') return { status: 'aborted' };
         if (loaded.status !== 'continued' || loaded.value === undefined) return { status: 'rejected' };
-        const approved = await approve(Object.freeze({
-          canonicalRoot: anchor.canonical, target, operation: 'replace-existing-v1-definition',
-          placement: 'same-parent', metadataPolicy: 'qualified-ordinary-files-only',
-        }));
-        checkAbort(signal, rootSource);
-        if (approved !== true) return { status: 'rejected' };
-        await verifyRoot(anchor, signal);
-        const grant: WorkspaceWriteGrant = Object.freeze({ [grantBrand]: true });
+        const approval = await approveAdmittedTarget(root, target, approve, options);
+        if (approval.status !== 'approved') return approval;
         const editBase: WorkspaceEditBase = Object.freeze({ [baseBrand]: true });
-        grants.set(grant, { root, anchor, target, issued: now(), claimed: false, revoked: false });
         bases.set(editBase, loaded.value);
-        return { status: 'authorized', grant, editBase };
+        return { status: 'authorized', grant: issue(root, target), editBase };
       } catch {
         return { status: signal?.aborted ? 'aborted' : 'rejected' };
       }
     },
 
+    /** The editor manager supplies its already-admitted target and binds consent to the captured draft. */
+    async consentForEditor(
+      root: AuthorizedWorkspaceRoot, target: DefinitionTarget,
+      approve: (selection: WriteApproval) => boolean | Promise<boolean>, options: WorkspaceLoadOptions,
+    ) {
+      try {
+        return await approveAdmittedTarget(root, target, approve, options);
+      } catch (error) {
+        if (options.signal?.aborted) return { status: 'aborted' as const };
+        if (error instanceof StorageFailure && isRootChange(error.diagnostic)) {
+          return { status: 'root-changed' as const };
+        }
+        return { status: 'rejected' as const };
+      }
+    },
+
+    issueForEditor(root: AuthorizedWorkspaceRoot, target: DefinitionTarget, lease: WriterLease): WorkspaceWriteGrant {
+      lease.check();
+      return issue(root, target);
+    },
+
     revoke(grant: WorkspaceWriteGrant): void {
       const record = grants.get(grant);
-      if (record !== undefined) record.revoked = true;
+      if (record !== undefined) {
+        record.revoked = true;
+        grants.delete(grant);
+      }
     },
 
     claim(root: AuthorizedWorkspaceRoot, grant: WorkspaceWriteGrant): (requested: unknown) => ClaimedWrite {

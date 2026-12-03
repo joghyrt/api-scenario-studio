@@ -4,7 +4,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { LoadBudget } from '../budget.js';
-import { checkAbort, StorageFailure } from '../diagnostics.js';
+import { checkAbort, manifestSource, StorageFailure } from '../diagnostics.js';
 import type { DocumentSource } from '../diagnostics.js';
 import { errorCode, hasIdentity, sameIdentity, sameMetadata } from './identity.js';
 import { checkSourceSize, fileChanged, readSourceBytes } from './reader.js';
@@ -144,6 +144,16 @@ export async function verifyPersistenceParent(
     throw fileChanged(source);
   }
   return { path: parent.path, identity: parent.ancestors.at(-1) ?? root.identity };
+}
+
+/** Writer ownership uses a fixed, provisioned directory outside workspace references. */
+export async function inspectWriterParent(root: RootAnchor, context: LoadContext) {
+  const { path, ancestors } = await inspectAncestors(root, ['.studio-local'], manifestSource, context);
+  const canonical = await realpath(path);
+  checkAbort(context.signal, manifestSource);
+  const identity = ancestors[0];
+  if (identity === undefined || relative(root.canonical, canonical) !== '.studio-local') throw fileChanged(manifestSource);
+  return { path, identity };
 }
 
 function changedDuringLoad(source: DocumentSource): StorageFailure {
