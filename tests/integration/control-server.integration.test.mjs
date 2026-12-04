@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startControlServer } from '@api-scenario-studio/control-server';
+import { makeProbeWorkspace, previewSecrets } from '../fixtures/studio-probe.mjs';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
 const api = '/api/v1';
@@ -103,6 +104,49 @@ test('real Control API opens checkout, runs Catalog and inspects the shared mock
   await server.close();
   await assert.rejects(get(restarted.url + '/products/1'));
   await assert.rejects(get(base + '/workspace', read));
+});
+
+test('Control previews redact synthetic credentials and preserve mock payloads and journal correlation', { timeout: 15_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-probe-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await makeProbeWorkspace(directory);
+  const server = await startControlServer(directory);
+  t.after(() => server.close());
+  const { sessionToken, csrfToken } = await exchange(server);
+  const read = { authorization: `Bearer ${sessionToken}` };
+  const write = { ...read, origin: server.origin, 'x-studio-csrf': csrfToken };
+  const base = server.origin + api + '/services/catalog';
+  const { url } = await (await post(base + '/start', write)).json();
+  for (const [rule, path, status, secrets] of [
+    ['product-found', '/products/1', 200, previewSecrets.slice(0, 2)],
+    ['plain-text', '/plain-text', 201, previewSecrets.slice(2, 3)],
+    ['large-body', '/large-body', 202, previewSecrets.slice(3)],
+  ]) {
+    const raw = await get(url + path);
+    assert.equal(raw.status, status);
+    const rawBody = await raw.text();
+    assert.ok(secrets.every((secret) => rawBody.includes(secret)), 'The mock must return its original response.');
+    const sent = await post(base + '/requests/' + rule, write);
+    assert.equal(sent.status, 200);
+    const serialized = await sent.text();
+    assert.ok(previewSecrets.every((secret) => !serialized.includes(secret)), 'Control responses must omit raw secrets.');
+    const result = JSON.parse(serialized);
+    assert.equal(result.status, status);
+    assert.equal(result.truncated, rule === 'large-body');
+    if (rule === 'product-found') {
+      const body = JSON.parse(result.body);
+      assert.equal(body.Password, '[REDACTED]');
+      assert.deepEqual(body.items, [{ ACCESS_Token: '[REDACTED]' }]);
+      assert.equal(body.name, 'Synthetic notebook');
+    } else {
+      assert.match(result.body, /^\[Preview withheld:/u);
+    }
+    const { requests } = await (await get(base + '/requests', read)).json();
+    const record = requests.at(-1);
+    assert.equal(record.correlationId, result.correlationId);
+    assert.equal(record.matchedRuleId, rule);
+    assert.equal(record.status, status);
+  }
 });
 
 test('Control API admits only the local Host, browser Origin, one-time bootstrap and CSRF-bound session', { timeout: 12_000 }, async (t) => {

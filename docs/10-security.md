@@ -26,6 +26,14 @@ V1 runner may contact only run-owned loopback mock ports. No proxy to arbitrary 
 
 Examples and shared fixtures contain only fabricated identifiers and payloads, no third-party personal data, real tokens or customer records. Redact Authorization, Proxy-Authorization, Cookie, Set-Cookie and configured sensitive keys before storing or exporting. Log body metadata/hash by default rather than raw request/response. Optional bounded body preview must be explicit, local and redacted. Warn that redaction is best-effort; do not describe it as a guarantee. Never use real data in distributed examples. No automatic uploads or analytics. Deleting logs is explicit; configurable retention, default 7 days and 50 MB. License/credits and version information available offline.
 
+### M4.1 diagnostic response previews
+
+The authenticated, explicit Control probe reads an owned loopback mock response. It returns HTTP status and the mock correlation ID for journal lookup. A preview is shown only for a complete UTF-8 JSON object or array served as `application/json` or `application/*+json` with identity encoding. Source bytes and serialized output each have a 32 KiB limit. Oversized bodies and unstructured, malformed, duplicate-key, compressed or invalid UTF-8 content produce fixed omission text. An empty body produces an empty preview. An incomplete HTTP transfer produces a Control error. The probe never displays a partial source prefix.
+
+The response policy compares decoded object keys after lowercasing and removing ASCII hyphens and underscores. It matches entire normalized keys at any depth, including objects inside arrays. Each matched key retains its spelling and its whole value becomes `[REDACTED]`. The normalized keys are `password`, `passwd`, `passphrase`, `secret`, `clientsecret`, `sharedsecret`, `token`, `accesstoken`, `refreshtoken`, `idtoken`, `authtoken`, `sessiontoken`, `csrftoken`, `xstudiocsrf`, `xstudiobootstrap`, `apikey`, `privatekey`, `authorization`, `proxyauthorization`, `cookie` and `setcookie`.
+
+Redaction is best-effort. The policy does not infer secrets in free-form values, arbitrary keys, object key names, unlabelled array elements or encoded strings. Match metadata and journals are outside this body-preview policy. The authenticated service definition remains a workspace read, and the rule pane displays metadata without literal bodies, templates or headers. Mock responses still serve the original configured payload. [Control API contract](14-api-cli.md#m41-local-control-checkpoint)
+
 ## Resource limits (initial targets)
 
 | Resource | Default / policy |

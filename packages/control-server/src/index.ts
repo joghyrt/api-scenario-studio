@@ -103,7 +103,7 @@ export async function startControlServer(workspacePath: string, assets?: StudioA
     const definition = service(id);
     if (definition === undefined) return missingService(reply);
     if (closing !== undefined) return fail(reply, 503, 'CONTROL_CLOSING', 'Studio is shutting down.');
-    if (transitions.has(id)) return fail(reply, 409, 'SERVICE_BUSY', 'A listener action is already running.');
+    if (transitions.has(id) || probes.has(id)) return fail(reply, 409, 'SERVICE_BUSY', 'A listener action is already running.');
     const listener = listeners.get(id);
     if ((action === 'start') === (listener !== undefined)) return reply.send(status(id));
 

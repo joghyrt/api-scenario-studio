@@ -156,7 +156,8 @@ The existing design prototype uses system fallback fonts. Update the inventory w
 |---|---|---|---|
 | Medeo Sans / Mono | 1.1.0 | OFL-1.1 verified upstream | Obtain original WOFF2 and copy upstream OFL.txt and credits; retain separately from software license |
 | React / React DOM / Vite | 19.3.1 / 19.3.1 / 8.4.1 | MIT root packages | Resolve Vite's native dependency gates and preserve exact browser artifact notices |
-| Playwright Core | 1.65.2 | Apache-2.0 with bundled component sidecars | Keep test-only, confirm restricted execution and retain the distribution and Chromium notices |
+| Playwright Core | 1.65.2 | Apache-2.0 with bundled component sidecars | Test-only. Retain the distribution notices and sidecars with the development tool. |
+| Google Chrome for Testing Headless Shell | 159.0.8154.6, Playwright revision 1255 | Chromium BSD terms and bundled licenses | Test-only. The vendor archives carry `ABOUT` (Google LLC and Chromium attribution) and `LICENSE.headless_shell` (Chromium Authors and bundled notices). Preserve both with any copy of the binary. |
 | Contract validator / YAML parser / test tools | TBD | Audit exact versions and transitives | Record SPDX, source, notices and distributions |
 | Icons | Original or vetted Lucide | Audit chosen assets | Preserve required license text |
 
@@ -166,6 +167,6 @@ The maintainer approved MPL-2.0 exceptions for `cssparser@0.37.0`, `cssparser-co
 
 ## Studio browser distribution
 
-The Vite-generated `third-party-licenses.txt` accompanies the CLI's frontend assets and is served locally. It retains the full MIT terms and copyright © Meta Platforms, Inc. and affiliates for React 19.3.1, React DOM 19.3.1 and Scheduler 0.28.0. The archive license texts are `node_modules/react/LICENSE`, `node_modules/react-dom/LICENSE` and `node_modules/scheduler/LICENSE`. The Vite and Rolldown build notices and Playwright Core package sidecars remain in their development/test distributions. The separate Chromium preparation may also populate Playwright's FFmpeg cache. Neither test distribution belongs in the application runtime package. [React 19.3.1 source](https://github.com/facebook/react/tree/v19.3.1) · [Embedded dependency review](docs/24-m41-dependency-review.md)
+The Vite-generated `third-party-licenses.txt` accompanies the CLI's frontend assets and opens in a separate local browser tab. It retains the full MIT terms and copyright © Meta Platforms, Inc. and affiliates for React 19.3.1, React DOM 19.3.1 and Scheduler 0.28.0. The archive license texts are `node_modules/react/LICENSE`, `node_modules/react-dom/LICENSE` and `node_modules/scheduler/LICENSE`. The Vite and Rolldown build notices and Playwright Core package sidecars remain in their development/test distributions. Playwright's separate browser preparation can also provision FFmpeg revision 1013 (the Windows archive includes `COPYING.LGPLv2.1`) and Winldd revision 1007 on Windows. The application runtime and screenshots contain no test binaries. [React 19.3.1 source](https://github.com/facebook/react/tree/v19.3.1) · [Browser provenance and notices](docs/24-m41-dependency-review.md#chrome-headless-shell-provenance-and-risk)
 
 Source: https://github.com/DNFDEVS/medeo-font/blob/main/OFL.txt. Do not ship fonts under Apache-2.0. No copied competitor code in this package.

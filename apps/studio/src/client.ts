@@ -31,6 +31,7 @@ async function request(path: string, headers: HeadersInit, method: 'GET' | 'POST
   });
   const data: unknown = await response.json();
   if (response.ok) return data;
+  if (response.status === 401) throw new StudioError(text.disconnected);
   if (!isRecord(data) || !isRecord(data.error) || typeof data.error.message !== 'string') {
     throw new StudioError(text.serverError);
   }
@@ -56,6 +57,8 @@ export async function connect(token: string): Promise<StudioClient> {
 }
 
 export class StudioClient {
+  private readonly actions = new Map<string, Promise<unknown>>();
+
   constructor(private readonly session: ControlSession) {}
 
   // These responses come from the same-origin, authenticated Control API. The
@@ -70,8 +73,18 @@ export class StudioClient {
   workspace() { return this.send<WorkspaceOverview>('/workspace', 'GET'); }
   service(id: string, signal: AbortSignal) { return this.send<ServiceDetails>(`/services/${id}`, 'GET', signal); }
   history(id: string, signal?: AbortSignal) { return this.send<ServiceRequests>(`/services/${id}/requests`, 'GET', signal); }
-  lifecycle(id: string, action: 'start' | 'stop') { return this.send<ListenerStatus>(`/services/${id}/${action}`, 'POST'); }
-  probe(id: string, rule: string) { return this.send<ProbeResult>(`/services/${id}/requests/${rule}`, 'POST'); }
+  pendingServiceAction(id: string) { return this.actions.get(id); }
+
+  private serviceAction<T>(id: string, path: string): Promise<T> {
+    if (this.actions.has(id)) return Promise.reject(new StudioError(text.working));
+    // Keep ownership across view changes until the server response settles.
+    const operation = this.send<T>(`/services/${id}/${path}`, 'POST').finally(() => { this.actions.delete(id); });
+    this.actions.set(id, operation);
+    return operation;
+  }
+
+  lifecycle(id: string, action: 'start' | 'stop') { return this.serviceAction<ListenerStatus>(id, action); }
+  probe(id: string, rule: string) { return this.serviceAction<ProbeResult>(id, `requests/${rule}`); }
 }
 
 export function describe(error: unknown): StudioError {

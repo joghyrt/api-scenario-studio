@@ -65,12 +65,17 @@ function App() {
   const [client, setClient] = useState<StudioClient>();
   const [workspace, setWorkspace] = useState<WorkspaceOverview>();
   const [problem, setProblem] = useState<StudioError>();
+  const [disconnected, setDisconnected] = useState(false);
   const main = useRef<HTMLElement>(null);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   function load(active: StudioClient) {
     setProblem(undefined);
-    active.workspace().then(setWorkspace).catch((error: unknown) => setProblem(describe(error)));
+    setWorkspace(undefined);
+    active.workspace().then((value) => {
+      setWorkspace(value);
+      setDisconnected(false);
+    }).catch((error: unknown) => setProblem(describe(error)));
   }
   useEffect(() => {
     if (token === null) return;
@@ -87,13 +92,15 @@ function App() {
 
   function open(id: string) { navigate({ kind: 'service', id }); }
   const services: readonly ServiceSummary[] = workspace?.services ?? [];
+  const session = token === null || disconnected || problem?.message === text.disconnected ? text.offline
+    : problem !== undefined ? text.connectionError : workspace === undefined ? text.connecting : text.local;
 
   return <>
     <a className="skip" href="#workspace-main">{text.skip}</a>
     <header className="topbar">
       <div className="brand"><BrandMark /><span>{text.title}</span></div>
       {workspace !== undefined && <span className="breadcrumbs">{workspace.manifest.name}</span>}
-      <span className="pill local">{text.local}</span>
+      <span className={`pill local ${session === text.local ? 'success' : ''}`} role="status">{session}</span>
       <button className="button theme" type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
         <span aria-hidden="true">{theme === 'dark' ? '☼' : '◐'}</span> {theme === 'dark' ? text.light : text.dark}
       </button>
@@ -115,7 +122,7 @@ function App() {
             aria-current={view.kind === 'service' && view.id === service.id ? 'page' : undefined}
             onClick={() => open(service.id)}><span aria-hidden="true">◇</span>{service.name}</button>)}
         </nav>
-        <a className="licenses muted" href="/third-party-licenses.txt">{text.licenses}</a>
+        <a className="licenses muted" href="/third-party-licenses.txt" target="_blank" rel="noopener noreferrer">{text.licenses}</a>
       </aside>
       <main id="workspace-main" tabIndex={-1} ref={main}>
         {token === null ? <div className="state-card"><h1>{text.disconnected}</h1><p>{text.launch}</p></div>
@@ -129,7 +136,8 @@ function App() {
               : <p>{text.launch}</p>}
           </div>
             : workspace === undefined || client === undefined ? <p className="state-card" role="status">{text.loading}</p>
-              : view.kind === 'service' ? <ServiceView key={view.id} id={view.id} client={client} />
+              : view.kind === 'service' ? <ServiceView key={view.id} id={view.id} client={client}
+                onDisconnected={setDisconnected} />
                 : <div className="workspace-view"><WorkspaceView workspace={workspace} view={view.kind} open={open} /></div>}
       </main>
     </div>

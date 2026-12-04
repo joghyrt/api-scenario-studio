@@ -1,8 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { get } from 'node:http';
 import type { ServiceDetails, ProbeResult } from './api.js';
-
-const previewLimit = 32_768;
+import { previewLimit, responsePreview } from './response-preview.js';
 
 export function probePath(rule: ServiceDetails['definition']['rules'][number]): string | undefined {
   const { method, path } = rule.match;
@@ -27,9 +26,10 @@ export function probeListener(address: string, path: string, signal: AbortSignal
       const chunks: Buffer[] = [];
       let size = 0;
       response.on('data', (chunk: Buffer) => {
-        const remaining = previewLimit - size;
-        if (remaining > 0) chunks.push(chunk.subarray(0, remaining));
+        if (size > previewLimit) return;
         size += chunk.length;
+        if (size <= previewLimit) chunks.push(chunk);
+        else chunks.length = 0;
       });
       response.on('error', reject);
       response.on('end', () => {
@@ -39,7 +39,15 @@ export function probeListener(address: string, path: string, signal: AbortSignal
           reject(new Error('The listener did not return an intact mock response.'));
           return;
         }
-        resolve({ status: statusCode, correlationId, body: Buffer.concat(chunks).toString('utf8'), truncated: size > previewLimit });
+        if (!response.complete) {
+          reject(new Error('The listener did not return a complete mock response.'));
+          return;
+        }
+        resolve({
+          status: statusCode,
+          correlationId,
+          ...responsePreview(Buffer.concat(chunks), headers['content-type'], headers['content-encoding'], size > previewLimit),
+        });
       });
     });
     request.on('error', reject);

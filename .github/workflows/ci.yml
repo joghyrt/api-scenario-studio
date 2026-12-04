@@ -62,6 +62,21 @@ jobs:
         run: npm run studio:browser
       - name: Run Studio browser acceptance
         run: npm run test:e2e
+      - name: Retain synthetic Studio screenshots
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-screenshots
+          path: |
+            .cache/studio-screenshots/desktop-dark.png
+            .cache/studio-screenshots/desktop-light.png
+            .cache/studio-screenshots/tablet-dark.png
+            .cache/studio-screenshots/tablet-light.png
+            .cache/studio-screenshots/mobile-dark.png
+            .cache/studio-screenshots/mobile-light.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
       - name: Check tracked files
         run: git diff --exit-code HEAD --
 
@@ -111,9 +126,12 @@ jobs:
             tests/integration/storage-acceptance.integration.test.mjs \
             packages/mock-runtime/tests/matching.test.mjs \
             packages/control-server/tests/session.test.mjs \
+            packages/control-server/tests/response-preview.test.mjs \
             tests/integration/catalog-cli.integration.test.mjs \
             tests/integration/mock-runtime.integration.test.mjs \
             tests/integration/control-server.integration.test.mjs
+      - name: Exercise the native loader guard on the minimum runtime
+        run: node --test scripts/check-lightning-css.test.mjs
       - name: Check tracked files
         run: git diff --exit-code HEAD --
 

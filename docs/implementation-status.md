@@ -843,6 +843,22 @@ On Windows x64, the final lockfile passed guarded clean installation, `verify` (
 
 The initial hosted run passed the supply-chain and minimum-runtime jobs. The three platform jobs exposed a missing Studio TypeScript project reference during clean-source lint. Studio now references the Control Server project explicitly, and the isolated HMR fixture copies the referenced configurations. Lint passed in a new Windows checkout copy before any declarations or build outputs existed. [Initial hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47406879288)
 
+### M4.1 review follow-up
+
+The independent review of `8808ec25620b8d049315faa9d494e4b66019b588` requested changes. All five required checks passed on that baseline. The macOS 15 ARM64 job executed the guarded Vite CSS and HMR workflow, provisioned Chrome Headless Shell and passed browser acceptance. Ubuntu and Windows passed the same browser and Vite steps. These results belong to the baseline before the review fixes. [Hosted baseline](https://github.com/joghyrt/api-scenario-studio/actions/runs/47407281235)
+
+| Follow-up | Windows x64 result |
+|---|---|
+| Clean install and project verification | Both guards passed with Node.js 22.23.5 and npm 10.9.9. `npm ci --ignore-scripts --no-audit` succeeded. `npm run verify` passed 440 tests, with one POSIX-only skip, and compiled the public consumer fixtures. |
+| Formatting and loader guard | Standalone `format:check`, six Lightning CSS loader regressions, Studio Vite CSS and HMR, and the installed JS entry and native addon controls passed. |
+| Minimum runtime | Node.js 22.21.0 passed 341 tests, including all six loader guard cases. The POSIX-only save test was skipped on Windows. The existing hosted minimum-runtime job now runs the same loader regression file. |
+| Browser execution | All five E2E cases passed using Chrome Headless Shell 159.0.8154.6. The Selenium override was rejected before the IPv4 sentinel accepted a socket. Browser checks cover redacted previews, request journal correlation, listener transitions across navigation, stale responses, automatic and explicit retry, license navigation and session status. |
+| Audit and SBOM | Full and runtime-only npm audits each exited zero with zero findings. The development SBOM passed lockfile integrity and the CycloneDX 1.5 structural schema check with 174 components and 289 edges. The embedded Chromium and Lightning CSS findings have separate dispositions. |
+| Production distribution | An isolated `npm ci --omit=dev --ignore-scripts --no-audit` install had no native addon or frontend build/test package. Its guarded CLI served the bundled HTML, JavaScript, CSS and MIT notices, opened checkout, and exercised Catalog start, probe, journal and stop over loopback. |
+| Screenshots | The existing Ubuntu verify job uploads six PNGs from the maintained synthetic checkout under `studio-screenshots`. The capture test checks credential absence in markup, path absence in rendered text and a PNG chunk allowlist. The artifact includes the six explicit image filenames. |
+
+Hosted results for the follow-up revision, including the macOS ARM64 browser job and Linux screenshots, are attached to Draft PR #14 under Checks. M4.1 remains open for repeat independent review. [Draft PR checks](https://github.com/joghyrt/api-scenario-studio/pull/14/checks) · [Browser provenance and dependency disposition](24-m41-dependency-review.md#chrome-headless-shell-provenance-and-risk)
+
 ## Open decisions and specification gaps
 
 See [architecture decisions](16-decisions.md) for the full ADR register, proposed stack and open decisions. Review the following points before implementing the affected behavior.

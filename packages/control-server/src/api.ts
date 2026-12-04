@@ -28,7 +28,9 @@ export interface ServiceDetails extends ServiceSummary {
 export interface ProbeResult {
   readonly status: number;
   readonly correlationId: string;
+  /** Redacted JSON, a fixed omission message, or an empty preview. */
   readonly body: string;
+  /** Either the source body or the serialized preview exceeded the byte limit. */
   readonly truncated: boolean;
 }
 
