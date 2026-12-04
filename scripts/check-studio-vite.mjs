@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
@@ -18,6 +18,12 @@ try {
     cp(new URL('design/tokens.css', root), join(copy, 'design', 'tokens.css')),
     cp(new URL('tsconfig.base.json', root), join(copy, 'tsconfig.base.json')),
   ]);
+  for (const workspace of ['control-server', 'mock-runtime', 'model', 'storage', 'validation']) {
+    const config = `packages/${workspace}/tsconfig.json`;
+    const destination = join(copy, config);
+    await mkdir(dirname(destination), { recursive: true });
+    await cp(new URL(config, root), destination);
+  }
   const server = await createServer({ root: studio, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
   try {
     assert.equal(server.config.css.transformer, 'postcss');

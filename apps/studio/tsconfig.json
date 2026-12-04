@@ -7,5 +7,6 @@
     "rootDir": "./src",
     "noEmit": true
   },
+  "references": [{ "path": "../../packages/control-server" }],
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

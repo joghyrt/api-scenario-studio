@@ -841,6 +841,8 @@ The maintainer approved the exact Servo exceptions and the guarded frontend grap
 
 On Windows x64, the final lockfile passed guarded clean installation, `verify` (436 passed, one existing POSIX skip), the two Chromium browser tests, formatting and the real Vite workflow. Node.js 22.21.0 passed 337 compiled and loader-control cases with one POSIX skip. Runtime-only staging with `--omit=dev --ignore-scripts` served the actual bundled HTML, JavaScript, CSS and notices with no native addon or frontend build/test package installed. Full and runtime audit both exited zero. The verified 174-component CycloneDX SBOM passed upstream schema and lockfile integrity checks. [Supply-chain evidence](24-m41-dependency-review.md#installed-graph)
 
+The initial hosted run passed the supply-chain and minimum-runtime jobs. The three platform jobs exposed a missing Studio TypeScript project reference during clean-source lint. Studio now references the Control Server project explicitly, and the isolated HMR fixture copies the referenced configurations. Lint passed in a new Windows checkout copy before any declarations or build outputs existed. [Initial hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47406879288)
+
 ## Open decisions and specification gaps
 
 See [architecture decisions](16-decisions.md) for the full ADR register, proposed stack and open decisions. Review the following points before implementing the affected behavior.
