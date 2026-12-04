@@ -11,6 +11,7 @@
     "studio": "./bin/studio.mjs"
   },
   "dependencies": {
+    "@api-scenario-studio/control-server": "0.1.0",
     "@api-scenario-studio/mock-runtime": "0.1.0",
     "@api-scenario-studio/storage": "0.1.0"
   },

@@ -5,6 +5,7 @@
     { "path": "./packages/validation" },
     { "path": "./packages/storage" },
     { "path": "./packages/mock-runtime" },
+    { "path": "./packages/control-server" },
     { "path": "./apps/cli" }
   ]
 }

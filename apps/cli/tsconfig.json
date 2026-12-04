@@ -7,6 +7,10 @@
     "outDir": "./dist",
     "tsBuildInfoFile": "./dist/cli.tsbuildinfo"
   },
-  "references": [{ "path": "../../packages/mock-runtime" }, { "path": "../../packages/storage" }],
+  "references": [
+    { "path": "../../packages/control-server" },
+    { "path": "../../packages/mock-runtime" },
+    { "path": "../../packages/storage" }
+  ],
   "include": ["src/**/*.ts"]
 }

@@ -1,0 +1,25 @@
+{
+  "name": "@api-scenario-studio/control-server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.21.0 <23.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@api-scenario-studio/mock-runtime": "0.1.0",
+    "@api-scenario-studio/model": "0.1.0",
+    "@api-scenario-studio/storage": "0.1.0",
+    "fastify": "5.12.8"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7"
+  }
+}

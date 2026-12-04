@@ -162,13 +162,15 @@ test('npm test commands register every maintained runtime test in their scopes',
   const validationTests = 'packages/validation/tests/**/*.test.mjs';
   const storageTests = 'packages/storage/tests/**/*.test.mjs';
   const mockTests = 'packages/mock-runtime/tests/**/*.test.mjs';
+  const controlTests = 'packages/control-server/tests/**/*.test.mjs';
   const storageIntegration = [
     'tests/integration/storage-loading.integration.test.mjs', 'tests/integration/storage-acceptance.integration.test.mjs',
   ];
   for (const [command, patterns] of [
     ['test:foundation', ['scripts/**/check-runtime*.test.mjs', 'scripts/**/check-toolchain*.test.mjs']],
-    ['test:quality', ['scripts/**/check-quality*.test.mjs']],
-    ['test:unit', [modelTests, validationTests, storageTests, mockTests]],
+    ['test:quality', ['scripts/**/check-quality*.test.mjs', 'scripts/check-sbom.test.mjs', 'scripts/format.test.mjs',
+      'scripts/check-lightning-css.test.mjs']],
+    ['test:unit', [modelTests, validationTests, storageTests, mockTests, controlTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
     ['test:coverage', [modelTests, validationTests, storageTests, mockTests, ...storageIntegration]],
   ]) {

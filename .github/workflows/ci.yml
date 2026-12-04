@@ -48,6 +48,20 @@ jobs:
           npm ci --ignore-scripts --no-audit
       - name: Run project verification
         run: npm run verify
+      - name: Exercise the Control API under the native loader guard
+        run: node --import ./scripts/deny-lightning-css.mjs --test tests/integration/control-server.integration.test.mjs
+      - name: Check Studio CSS and HMR under the native loader guard
+        run: |
+          node scripts/check-vite-postcss.mjs .
+          npm run test:studio-vite
+      - name: Prepare local headless Chromium on Linux
+        if: runner.os == 'Linux'
+        run: npm run studio:browser -- --with-deps
+      - name: Prepare local headless Chromium on Windows and macOS
+        if: runner.os != 'Linux'
+        run: npm run studio:browser
+      - name: Run Studio browser acceptance
+        run: npm run test:e2e
       - name: Check tracked files
         run: git diff --exit-code HEAD --
 
@@ -73,7 +87,7 @@ jobs:
         with:
           node-version: '22.21.0'
           package-manager-cache: false
-      - name: Exercise built packages, HTTP mocks and the Catalog CLI
+      - name: Exercise built packages, HTTP mocks, the Catalog CLI and the Control API
         run: |
           node --version
           test "$(node -p 'process.versions.node')" = '22.21.0'
@@ -96,8 +110,10 @@ jobs:
             tests/integration/storage-loading.integration.test.mjs \
             tests/integration/storage-acceptance.integration.test.mjs \
             packages/mock-runtime/tests/matching.test.mjs \
+            packages/control-server/tests/session.test.mjs \
             tests/integration/catalog-cli.integration.test.mjs \
-            tests/integration/mock-runtime.integration.test.mjs
+            tests/integration/mock-runtime.integration.test.mjs \
+            tests/integration/control-server.integration.test.mjs
       - name: Check tracked files
         run: git diff --exit-code HEAD --
 
@@ -121,50 +137,15 @@ jobs:
           npm ci --ignore-scripts --no-audit
       - name: Audit the full npm graph online
         run: npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org
+      - name: Audit the runtime npm graph online
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm audit --json --omit=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org
       - name: Generate the installed development and runtime SBOM
         id: sbom
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          npm sbom --sbom-format=cyclonedx --include=dev > "$RUNNER_TEMP/development-sbom.cdx.json"
-          node --input-type=module - "$RUNNER_TEMP/development-sbom.cdx.json" <<'NODE'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
-          const sbom = readJson(process.argv[2]);
-          const root = readJson('package.json');
-          const lock = readJson('package-lock.json');
-          assert.equal(sbom.bomFormat, 'CycloneDX');
-          assert.equal(sbom.metadata.component.name, root.name);
-          assert.equal(sbom.metadata.component.version, root.version);
-          const components = new Set(sbom.components.map((component) => component['bom-ref']));
-          for (const [path, entry] of Object.entries(lock.packages)) {
-            if (!entry.integrity) continue;
-            const name = path.split('node_modules/').at(-1);
-            assert.ok(components.has(`${name}@${entry.version}`), path);
-          }
-          const graph = new Map(sbom.dependencies.map(({ ref, dependsOn }) => [ref, dependsOn]));
-          assert.deepEqual([...graph.get('@api-scenario-studio/cli@0.1.0')].sort(), [
-            '@api-scenario-studio/mock-runtime@0.1.0', '@api-scenario-studio/storage@0.1.0', '@types/node@22.20.7',
-          ]);
-          assert.deepEqual([...graph.get('@api-scenario-studio/mock-runtime@0.1.0')].sort(), [
-            '@api-scenario-studio/model@0.1.0', '@api-scenario-studio/storage@0.1.0', '@types/node@22.20.7',
-          ]);
-          assert.deepEqual(graph.get('@api-scenario-studio/model@0.1.0'), []);
-          assert.deepEqual([...graph.get('@api-scenario-studio/storage@0.1.0')].sort(), [
-            '@api-scenario-studio/model@0.1.0', '@api-scenario-studio/validation@0.1.0', '@types/node@22.20.7',
-          ]);
-          assert.deepEqual(graph.get('@types/node@22.20.7'), ['undici-types@6.21.0']);
-          assert.deepEqual(graph.get('undici-types@6.21.0'), []);
-          assert.equal(lock.packages['node_modules/@types/node'].dev, true);
-          assert.equal(lock.packages['node_modules/undici-types'].dev, true);
-          assert.deepEqual(graph.get('@api-scenario-studio/validation@0.1.0'),
-            ['@api-scenario-studio/model@0.1.0', 'ajv@8.20.0']);
-          assert.ok(graph.get('eslint@10.16.0').includes('ajv@6.15.0'));
-          assert.deepEqual([...graph.get('ajv@8.20.0')].sort(), [
-            'fast-deep-equal@3.1.3', 'fast-uri@3.1.9', 'json-schema-traverse@1.0.0', 'require-from-string@2.0.2',
-          ]);
-          console.log(`CycloneDX ${sbom.specVersion}: ${sbom.components.length} components`);
-          NODE
+          npm sbom --sbom-format=cyclonedx --include=dev > "$RUNNER_TEMP/npm-sbom.cdx.json"
+          node scripts/check-sbom.mjs "$RUNNER_TEMP/npm-sbom.cdx.json" "$RUNNER_TEMP/development-sbom.cdx.json"
       - name: Retain the development SBOM
         if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
