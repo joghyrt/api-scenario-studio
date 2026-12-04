@@ -73,7 +73,7 @@ jobs:
         with:
           node-version: '22.21.0'
           package-manager-cache: false
-      - name: Exercise built packages and the Catalog CLI
+      - name: Exercise built packages, HTTP mocks and the Catalog CLI
         run: |
           node --version
           test "$(node -p 'process.versions.node')" = '22.21.0'
@@ -95,7 +95,9 @@ jobs:
             tests/integration/storage-package.integration.test.mjs \
             tests/integration/storage-loading.integration.test.mjs \
             tests/integration/storage-acceptance.integration.test.mjs \
-            tests/integration/catalog-cli.integration.test.mjs
+            packages/mock-runtime/tests/matching.test.mjs \
+            tests/integration/catalog-cli.integration.test.mjs \
+            tests/integration/mock-runtime.integration.test.mjs
       - name: Check tracked files
         run: git diff --exit-code HEAD --
 

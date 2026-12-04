@@ -46,7 +46,14 @@ The request returns HTTP 200 and the JSON value from `examples/checkout/services
 {"available":true,"currency":"EUR","id":1,"name":"Synthetic notebook","priceMinor":1299}
 ```
 
-Press Ctrl+C to stop the listener. Run `npm exec --offline -- studio --help` for CLI usage. M2.1 matches exact methods and raw literal paths. Well-formed query strings do not affect matching. Unmatched requests get HTTP 404 with `NO_MATCH` and a correlation ID. Enabled rules that overlap on method and path, or require predicates, state, sequences, templates, delays or custom response headers, are refused at startup. Payments needs stateful execution.
+Press Ctrl+C to stop the listener. Run `npm exec --offline -- studio --help` for CLI usage. The shared runtime supports method and path matching, request predicates, priority, JSON and plain-text responses, delays and sequences. An unmatched request returns HTTP 404 with `NO_MATCH` and a correlation ID. Payments still requires stateful execution in M3. [Runtime and inspector contract](docs/05-mock-engine.md#m22-runtime)
+
+To see a real sequence return HTTP 503, 200 and 200 on loopback, run the demonstration from the repository root. It uses and cleans up a temporary checkout copy.
+
+```sh
+npm run build
+node --test --test-name-pattern="repeatLast demonstration" tests/integration/mock-runtime.integration.test.mjs
+```
 
 ## Verification
 
@@ -60,8 +67,8 @@ Press Ctrl+C to stop the listener. Run `npm exec --offline -- studio --help` for
 | `npm run test:quality` | Checks ESLint diagnostics and file coverage with virtual fixtures |
 | `npm run typecheck` | Strict checking of all workspaces using public declarations across package boundaries |
 | `npm run build` | Builds the workspace packages and CLI and copies the four authoritative schemas byte-for-byte into validation |
-| `npm run test:unit` | Model version, validation and bounded JSON parsing tests against the compiled packages |
-| `npm run test:integration` | Checks checkout integrity, package and schema exports, temporary filesystem I/O and real HTTP through the compiled Catalog CLI |
+| `npm run test:unit` | Model version, validation, bounded JSON parsing and HTTP matcher tests against the compiled packages |
+| `npm run test:integration` | Checks checkout integrity, package and schema exports, temporary filesystem I/O and real HTTP through the shared runtime and compiled Catalog CLI |
 | `npm run test:types` | Compiles consumers of generated public declarations, including documented negative cases |
 | `npm run test:model` | Forces a fresh build and runs the model unit and compile-time checks |
 | `npm run test:coverage` | Forces a fresh build and reports experimental Node.js coverage for loaded workspace JavaScript during unit tests and confined Storage integration tests |
@@ -74,7 +81,7 @@ The private `@api-scenario-studio/model` workspace exports JSON types, the schem
 
 ## Foundation CI and dependency checks
 
-The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises the built packages and Catalog CLI on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01, final M1.02 and merged M1.03 and M1.04 revisions. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893) · [M1.03 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46906133287) · [M1.04 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089)
+The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises the built packages, HTTP mocks and Catalog CLI on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01, final M1.02 and merged M1.03 and M1.04 revisions. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893) · [M1.03 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46906133287) · [M1.04 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089)
 
 Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
 

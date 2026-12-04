@@ -1,6 +1,18 @@
 # 05 — HTTP simulation engine
 
-The engine described here is planned. M1.01 provides the accepted static definitions for the initial Workspace v1 subset. [Workspace format and open decisions](04-workspace-format.md#fields-and-semantics)
+M2.2 implements the interactive HTTP subset of the Workspace v1 engine described here. [Workspace format and open decisions](04-workspace-format.md#fields-and-semantics)
+
+## M2.2 runtime
+
+`startMockListener(service)` takes an admitted Storage snapshot service and pins it until restart. A listener uses IPv4 loopback and accepts the HTTP methods supported by Node's HTTP parser, with `ANY` as a rule wildcard and CONNECT and upgrades refused. Active listeners are capped at 20, with up to 64 sockets and 64 active requests per listener. The request parser retains its 16 KiB limit. Responses reserve room for runtime-generated headers within the same byte and occurrence limits.
+
+The matcher keeps the raw spelling of literal path segments and validates each decoded segment once. Body predicates read bounded UTF-8 JSON only when a candidate reaches body matching. A nonempty body may omit Content-Type or use a supported JSON type. Unsupported types or encodings return 415, malformed JSON returns 400 and JSON limits return 413. An absent body is a missing value. Typed equality compares object members independent of order and preserves array order and JSON types.
+
+Static JSON responses use compact UTF-8. An explicit supported `text/plain` type sends a string verbatim. Response framing, hop-by-hop fields, Host and the correlation header are reserved. Each sequence advances synchronously during selection. An exhausted rule allows the next candidate to match without evaluating the exhausted rule's body predicates. `resetSequences()` clears that listener's counters when it is open and idle, and returns false during active requests or shutdown.
+
+`recentRequests()` returns up to 100 completion-ordered summaries, oldest first. Each summary has a correlation ID, method, status and elapsed time. It includes a configured route pattern and rule ID for a match, a one-based sequence position when applicable, or a no-match reason for a 404. The reason is the furthest stage reached by any candidate. The inspector retains no raw targets, parameter values, headers, query fields or payloads. Parser-level rejections and rejected connections occur outside application inspection. An interrupted response has null status if headers were never sent. Shutdown gives active responses two seconds to finish and releases their sockets and timers at the deadline.
+
+State predicates, initial state, effects, templates and configured connection-close faults are deferred. The maintained Payments service requires M3's stateful execution.
 
 ## Request lifecycle
 

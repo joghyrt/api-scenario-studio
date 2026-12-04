@@ -204,15 +204,17 @@ test('valid definitions requiring deferred features fail before the listener sta
   const workspace = await copyCheckout(t);
   const catalog = await readFile(join(workspace, 'services', 'catalog.json'), 'utf8');
   const cases = [
-    [(rule) => { rule.match.path = '/products/{id}'; }, /requires a literal path/],
-    [(rule) => { rule.match.method = 'ANY'; }, /unsupported HTTP method/],
-    [(rule) => { rule.match.query = [{ name: 'mode', op: 'exists' }]; }, /unsupported request predicates/],
-    [(rule) => { rule.sequence = { policy: 'cycle', responses: [rule.response] }; delete rule.response; }, /response sequence/],
+    [(rule) => { rule.match.method = 'CONNECT'; }, /unsupported HTTP method/],
+    [(rule) => { rule.match.state = [{ pointer: '/phase', op: 'exists' }]; }, /unsupported state predicates/],
     [(rule) => { rule.response = { status: 200, bodyTemplate: { kind: 'literal', value: 1 } }; }, /response templates/],
-    [(rule) => { rule.response.delayMs = 1; }, /response delay/],
-    [(rule) => { rule.response.headers = { 'x-product': 'test' }; }, /custom response headers/],
+    [(rule) => {
+      rule.sequence = { policy: 'cycle', responses: [rule.response, {
+        status: 201, headerTemplates: { 'x-product': { kind: 'single', parts: ['sample'] } },
+      }] };
+      delete rule.response;
+    }, /response templates/],
+    [(rule) => { rule.response.headers = { 'Transfer-Encoding': 'chunked' }; }, /header reserved by the runtime/],
     [(rule) => { rule.effects = [{ op: 'set', pointer: '/phase', value: 'ready' }]; }, /unsupported state effects/],
-    [(rule, service) => { service.rules.push({ ...rule, id: 'alternate' }); }, /Priority is unsupported/],
   ];
   for (const [edit, diagnostic] of cases) {
     const service = JSON.parse(catalog);
