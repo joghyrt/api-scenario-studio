@@ -59,7 +59,10 @@ node --test --test-name-pattern="repeatLast demonstration" tests/integration/moc
 
 | Command | What it checks |
 |---|---|
-| `npm run verify` | Runs the runtime and toolchain guards, lint and typecheck, then the complete test suite |
+| `npm run verify` | Runs the runtime and toolchain guards, read-only formatting, lint, typecheck and the Node test suite |
+| `npm run format:check` | Checks Studio and Control Server JS, TS and TSX source and their tests without writing files |
+| `npm run format` | Applies ESLint Stylistic fixes to the scoped Studio and Control Server files |
+| `npm run test:lightningcss` | Checks the native loader guard across ESM, CommonJS, a Worker and a Node subprocess |
 | `npm test` | Forces a fresh production build, then runs foundation, quality, unit, integration and compile-time checks in that order |
 | `npm run lint` | Read-only lint with zero warnings. Checks Node.js scripts and tests, type-aware production TypeScript and workspace package boundaries |
 | `npm run lint:fix` | Modifies files with applicable ESLint fixes and reports any remaining errors or warnings |
@@ -75,9 +78,43 @@ node --test --test-name-pattern="repeatLast demonstration" tests/integration/moc
 
 After installation, run `npm run verify`. For standalone `test:unit`, `test:integration` and `test:types`, first run `npm run build -- --force` to refresh the compiled packages and schema assets. Run these checks sequentially when they share build output.
 
-Use UTF-8, LF and two-space indentation for maintained source. Follow `.editorconfig` and `.gitattributes` for the documented exceptions. The maintainer approved retaining ESLint and these text conventions through M1–M3. Dedicated formatting is an M4 prerequisite before substantial React and UI component implementation. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
+Use UTF-8, LF and two-space indentation for maintained source. The Studio and Control Server formatting commands use the exact ESLint Stylistic 6.0.1 distribution. Follow `.editorconfig` and `.gitattributes` for CSS, JSON and Markdown. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
 
-The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. In `@api-scenario-studio/storage`, call `authorizeWorkspaceRoot` with a canonical target approval callback, then pass the returned token to `loadWorkspace`. The package also exports `loadWorkspaceCandidate` for individually validated documents, `parseJsonText` for bounded JSON input and `serializeCanonicalJson` for bounded canonical output. Scenario execution, template evaluation and the Studio remain planned. [Workspace format](docs/04-workspace-format.md) · [Validation exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts) · [Storage API](docs/18-storage.md#public-api-diagnostics-and-compatibility) · [Serializer API](docs/19-canonical-revision.md#public-storage-api)
+## Open Studio
+
+```sh
+npm run build
+npm exec --offline -- studio ui ./examples/checkout
+```
+
+Open the one-time launch link printed by the CLI. Keep the process running while using Studio. The workspace overview links to the read-only service definitions. Open Catalog, start its loopback listener and select **Send request**. The inspector shows the live HTTP status, selected rule, correlation ID and bounded response preview. Use **Stop listener** to release the port. Restart Studio to load edited workspace files or to issue a fresh launch link.
+
+The CLI serves the bundled browser assets and local notices. Studio supports an explicit GET to an enabled literal rule on a listener it owns. The inspector also shows requests from other local clients. Scenario execution, state transitions, editing and OpenAPI import are outside M4.1. [Control API contract](docs/14-api-cli.md#m41-local-control-checkpoint)
+
+## Studio development and browser checks
+
+```sh
+npm run studio:dev
+npm run test:studio-vite
+npm run studio:browser
+npm run test:e2e
+```
+
+The Vite development server exercises the frontend and hot reload on loopback. Use `studio ui` for the integrated authenticated Control API. The browser test requires a prior build and the explicit headless Chromium installation above. Linux developers missing system libraries can run `npm run studio:browser -- --with-deps`. Browser tests use a synthetic checkout, deny external page traffic, and write six viewport screenshots under the ignored `.cache/studio-screenshots/` directory.
+
+Vite runs through the Lightning CSS loader guard with PostCSS and CSS minification disabled. `npm run test:lightningcss` tests denied loader attempts. `node scripts/check-vite-postcss.mjs .` additionally checks the real installed JS and addon entrypoints. [Dependency qualification](docs/24-m41-dependency-review.md#guarded-postcss-qualification)
+
+## Exercise the local Control API
+
+After building, run its checkout integration suite. It opens the validated synthetic workspace, exchanges a one-time Studio launch token, starts Catalog on an independent loopback port, sends an HTTP request, reads the shared mock journal and stops the listeners. The suite also checks request authorization and workspace diagnostics.
+
+```sh
+npm run build
+node --test tests/integration/control-server.integration.test.mjs
+```
+
+
+The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. In `@api-scenario-studio/storage`, call `authorizeWorkspaceRoot` with a canonical target approval callback, then pass the returned token to `loadWorkspace`. The package also exports `loadWorkspaceCandidate` for individually validated documents, `parseJsonText` for bounded JSON input and `serializeCanonicalJson` for bounded canonical output. Scenario execution and template evaluation remain planned. [Workspace format](docs/04-workspace-format.md) · [Validation exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts) · [Storage API](docs/18-storage.md#public-api-diagnostics-and-compatibility) · [Serializer API](docs/19-canonical-revision.md#public-storage-api)
 
 ## Foundation CI and dependency checks
 
@@ -88,10 +125,11 @@ Run the online dependency audit separately from ordinary verification. Generate 
 ```sh
 npm audit --include=dev --audit-level=info
 node -e "require('node:fs').mkdirSync('.cache', { recursive: true })"
-npm sbom --sbom-format=cyclonedx --include=dev > .cache/development-sbom.cdx.json
+npm sbom --sbom-format=cyclonedx --include=dev > .cache/npm-sbom.cdx.json
+node scripts/check-sbom.mjs .cache/npm-sbom.cdx.json .cache/development-sbom.cdx.json
 ```
 
-In Windows PowerShell, use `cmd.exe /d /c 'npm.cmd sbom --sbom-format=cyclonedx --include=dev > .cache\development-sbom.cdx.json'` for byte-preserving redirection. The SBOM covers the installed development and runtime dependency graph, including both Ajv versions. Release artifacts, bundled meta-schemas and CI tool dependencies have separate attribution or inventory requirements. [Audit and SBOM policy](docs/11-delivery.md#foundation-ci-and-supply-chain)
+In Windows PowerShell, use `cmd.exe /d /c 'npm.cmd sbom --sbom-format=cyclonedx --include=dev > .cache\npm-sbom.cdx.json'` for byte-preserving redirection. The verifier retains installation paths and checks SHA-512 entries against the lockfile. It merges repeated npm references for identical distributions only when their metadata and outgoing edges agree. Release artifacts, bundled meta-schemas and CI tool dependencies have separate attribution or inventory requirements. [Audit and SBOM policy](docs/11-delivery.md#foundation-ci-and-supply-chain)
 
 ## Checkout reference workspace
 

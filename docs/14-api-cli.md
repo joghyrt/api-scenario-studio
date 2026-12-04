@@ -32,6 +32,25 @@ All endpoints under `/api/v1` on the separate loopback control listener, protect
 
 Use SSE or polling for run updates; initial release may use polling (stop when terminal, backoff on errors). Pagination cursor opaque and tied to query/snapshot. No arbitrary remote URLs accepted by runner/importer. Request sizes and errors are bounded. Repeated start/stop/cancel actions are idempotent where safe. Explicit state-changing requests require session and CSRF validation. Do not expose internal stack traces.
 
+### M4.1 local Control checkpoint
+
+`startControlServer(workspacePath, assets?)` accepts a host-selected workspace path. It authorizes the selection and loads one immutable Storage snapshot. Restart to open a different selection or refresh after files change. The API returns workspace identity and revision, service and scenario summaries, full service definitions and bounded mock traces. Storage validation failures return safe diagnostic codes and source slots. The listener binds to `127.0.0.1` on an OS-assigned port and uses separate sockets for mock traffic.
+
+| Method and path | Implemented behavior |
+|---|---|
+| `POST /api/v1/session` | Exchange the one-time launch fragment token using `X-Studio-Bootstrap` and the exact local Origin. Issues separate session and CSRF tokens. |
+| `GET /api/v1/health` | Returns Control listener readiness and API version after session authentication. |
+| `GET /api/v1/workspace` | Returns the pinned workspace overview or a safe load diagnostic. |
+| `GET /api/v1/services/:id` | Returns a validated service and current mock listener state. |
+| `GET /api/v1/services/:id/requests` | Returns the shared mock journal and listener state. The journal lasts for the active mock listener. |
+| `POST /api/v1/services/:id/start` | Starts the shared runtime or returns the current address. A service requiring unavailable M3 semantics yields an unsupported-service response. |
+| `POST /api/v1/services/:id/stop` | Closes the mock listener. An already stopped service succeeds. A simultaneous action yields a conflict until the current action settles. |
+| `POST /api/v1/services/:id/requests/:rule` | Sends an explicit GET to an enabled literal route of the running service's admitted rule. Returns its HTTP status, correlation ID and a plain-text preview bounded to 32 KiB. |
+
+After exchange, send `Authorization: Bearer <sessionToken>` on every authenticated API request and `X-Studio-Csrf: <csrfToken>` plus the exact Origin on POST. These routes take empty request bodies. Token values have process lifetime and travel outside query strings, server-generated pages and cookies. The browser removes the launch fragment before exchange and keeps credentials in memory. The server serves four explicitly supplied in-memory Studio assets from trusted host code. Absolute workspace paths and file content outside admitted representations stay server-side.
+
+The probe accepts a service and rule identifier only. Control derives the GET path from the loaded definition and the port from that service's owned IPv4 loopback listener. It forwards zero browser credentials, takes no redirect, and accepts one active probe per service. The UI displays the result from the runtime journal with the returned correlation ID. `studio ui <workspace>` prints the one-time link and stops the server and its owned listeners on process shutdown. [Architecture decision](16-decisions.md#adr-023--studio-control-boundary) · [Dependency review](24-m41-dependency-review.md)
+
 ## Error contract
 
 ```json

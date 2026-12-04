@@ -75,6 +75,10 @@ Legacy ESLint configuration would add a second configuration approach. Syntax-on
 
 The ESLint tooling expands the development graph. Recheck engine, peer, license, bundled component and advisory evidence when pins change. The static rules cover the model's current layout and explicit host access. Maintain representative negative tests as new Node.js and browser workspaces define their own environments. The maintainer accepted M0.04 in its revised scope through the M0.05 task submission.
 
+**M4.1 amendment approved on 2026-12-04**
+
+Pin ESLint Stylistic 6.0.1 as a root development dependency. Use a scoped syntax-only flat configuration for Studio and Control Server JS, TS and TSX and their tests. Retain the existing type-aware correctness lint and do not send CSS, JSON, Markdown, generated output, lockfiles or `design/` through the formatter. Keep the check read-only in `verify` and expose fixes through `format`. Preserve the two embedded MIT notices. [Formatter results](implementation-status.md#m41-local-checkpoint) · [Bundled notices](../THIRD_PARTY_NOTICES.md#eslint-stylistic-601-bundled-mit-notices)
+
 ## ADR-014 — Testing foundation
 
 **Context**
@@ -276,6 +280,22 @@ M1.04c verifies workspace round-trip, revision determinism and both expansion bo
 **Proposal** Use a minimal first-party Node-API adapter to qualify admitted profiles and verify metadata under the existing Storage ownership boundary. Retain the single same-parent rename for profiles that prove stage eligibility and equivalent final metadata. Require affirmative parent, stage and marker ownership and confidentiality, per-operation file and namespace evidence and bounded post-write checks. A separately approved managed profile can serve as a fallback. Keep other workspaces read-only. Require assisted reconciliation and a reviewed recovery path before general activation.
 
 **Consequences and gates** Operating-system privileges and namespace capabilities may exclude otherwise ordinary installations. Each enabled tuple requires proven metadata coverage, trusted installation, applicable Node compatibility, fault and recovery acceptance, and explicit release approval. A changed native mutation primitive requires an ADR-020 amendment. This proposal leaves ADR-020 and ADR-021 in their accepted private scopes. It adds no component, runtime behavior or public API. [Contract, feasibility and sequencing](22-filesystem-metadata.md)
+
+## ADR-023 — Studio control boundary
+
+**Status** Proposed boundary for maintainer and independent review. The M4.1 approval covers the exact Fastify 5.12.8 pin and required local protections.
+
+**Context** Studio needs an authenticated local API while workspace-defined mock traffic may include arbitrary responses. Browser cookies are shared across ports on the same host, and DNS rebinding can direct an unexpected Host to a loopback listener.
+
+**Decision** Run Fastify on an IPv4 loopback ephemeral port with exact socket peer and raw Host matching, no proxy trust, exact Origin on mutation and rejection of other browser Fetch Metadata sites. A one-time launch-fragment token exchanges for an independent bearer and CSRF token. Use authorization headers instead of ambient cookies. Keep token state in process memory with one session per launch. Use a cookie-free CSP-restricted asset origin. Accept four explicit trusted host assets without mapping a URL to disk. Pin one Storage snapshot and delegate each mock listener and its request journal to the shared Mock Runtime. Hold per-service start and stop ownership until the operation settles and drain all owned listeners on shutdown.
+
+**Alternatives considered** A cookie-only session would require additional protection against same-host mock-port exposure. Serving UI through the mock listener would put untrusted simulated content at the API's origin. A trusted host may supply prebuilt UI assets to the separate server without a production Vite dev server.
+
+**Consequences** Opening a different workspace or accepting file changes requires restart. A lost session requires a fresh launch. Local malware and access to the launch link are outside the browser-origin boundary. Independent review, a browser launch client and hosted verification are pending. [Implemented API](14-api-cli.md#m41-local-control-checkpoint) · [Local verification](implementation-status.md#m41-local-checkpoint)
+
+**Frontend build decision on 2026-12-04** The maintainer approved React and React DOM 19.3.1, Vite 8.4.1, Playwright Core 1.65.2, and the exact React declarations. Vite uses `css.transformer: 'postcss'` and `build.cssMinify: false`. The maintained launcher preloads the guard before Vite resolves configuration. It rejects Lightning CSS JS and addon loads and fails the enclosing workflow if a worker records an attempt. Build-only npm dependencies include React and React DOM, with their shipped browser code and notices in the CLI asset bundle. Vite, Rolldown, Lightning CSS and Playwright stay outside the runtime npm installation. The accepted residual risk covers only the approved build graph and guarded configuration. [Qualification and exception scope](24-m41-dependency-review.md#guarded-postcss-qualification)
+
+**Browser and listener decisions for independent review** `studio ui` serves the static frontend through the existing Control listener. The client removes the launch fragment and keeps credentials in memory. The same-origin API exposes a bounded, authenticated GET probe identified by service and rule. Control supplies the actual loopback destination from its owned listener and the path from an enabled literal rule. The probe forwards no browser credentials, does not follow redirects and returns only HTTP status, correlation ID and a bounded text preview. All match decisions continue to come from the shared Mock Runtime. Opening a fresh session requires a new process launch.
 
 ## Checkout reference workspace
 

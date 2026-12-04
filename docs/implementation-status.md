@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M2 HTTP engine and CLI. M1 completion merged with the guarded public save path. [PR #11](https://github.com/joghyrt/api-scenario-studio/pull/11) · [Approved product roadmap](23-product-first-mvp.md)
+- **Current phase** M4.1c Studio Shell implementation and acceptance. Independent source review remains open. [Studio evidence](#m41c-studio-shell) · [Approved product roadmap](23-product-first-mvp.md)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -24,7 +24,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Private coordination is merged. The approved portable public save and recovery are implemented in the M1 completion change. [M1.05 final closure](#m105-final-closure) · [Public editing](20-workspace-persistence.md#public-editing-in-v01) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | M2.1 was squash-merged in PR #12 and passed all five checks on main. M2.2 adds predicates, configured responses, sequences and bounded request inspection to the shared runtime. [Quickstart](../README.md#start-the-catalog-mock) · [M2.1 main CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47311606085) |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
-| M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
+| M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | M4.1c adds the read-only Studio and Catalog request journey. Independent acceptance remains open. [Studio evidence](#m41c-studio-shell) |
 | M5 Contract import | Limited OpenAPI 3.0/3.1 import, preview, diagnostics and schema fixtures | Deferred until after the core MVP |
 | M6 Release readiness | Docs, packages, CI, security, licensing and release process | Planned |
 
@@ -773,6 +773,73 @@ Local Windows verification used Node.js 22.23.5 and npm 10.9.9. The guards, lint
 ### M1.06d.1 metadata architecture proposal
 
 ADR-022 proposed a first-party platform adapter for qualifying ordinary local Git workspaces on Windows, Linux and macOS, with a possible separately approved managed-profile fallback. Controlled NTFS, overlayfs and ext4-volume probes demonstrated metadata loss under plain replacement despite exact content. No production profile is qualified. Local macOS experiments were unavailable. Hosted macOS enabled directory sync for the controlled marker profile, and the subprocess replacement profile classified definition-parent sync as unavailable. Public Storage remains read-only. Native work is stopped for v0.1. Q03, Q04, Q05 and Q14 retain their product acceptance criteria. [Historical contract and feasibility evidence](22-filesystem-metadata.md) · [Portable save proposal](23-product-first-mvp.md#proposed-portable-save-contract)
+
+## M4.1 local checkpoint
+
+The local changes are on `feat/m4-01-studio-shell` for independent review. The verified source increment covers the formatter and the protected Control API. The Vite/Lightning CSS gate blocks the React shell and associated browser acceptance. [Dependency review and advisory disposition](24-m41-dependency-review.md) · [ADR-023](16-decisions.md#adr-023--studio-control-boundary)
+
+### Deferred M0.04 formatting criteria
+
+| Criterion | Local result and evidence |
+|---|---|
+| 06 | Pass. Installed exact ESLint Stylistic 6.0.1 through the root lockfile with scripts disabled. Verified declared engine and peer compatibility, inspected its two bundled versions and preserved both MIT notices. |
+| 32 | Pass. The scope and layout rules live in `eslint.format.config.mjs` and the read-only command is part of `verify`. |
+| 33 | Pass. The regression detects and corrects JS, TS and TSX in the Studio/Control source and corresponding integration and browser-test paths. Current Control Server source and tests pass the actual command. |
+| 34 | Pass. The read-only command exited zero on the working baseline. The regression applies the fix twice and compares the resulting bytes. |
+| 35 | Pass. The negative fixture exits one and reports JSX-quote and line-ending violations without writing files. `format` corrects them, and the next check passes. |
+| 36 | Pass. A formatted fixture passes the ordinary ESLint configuration. Full zero-warning lint and type checking also pass. |
+| 37 | Pass. The regression preserves byte-identical lockfile, generated source, declaration and build artifacts, design references, CSS, JSON, Markdown and unrelated source files. |
+
+These are Windows x64 execution results. Linux and macOS formatter regressions remain pending hosted verification.
+
+### Product and verification criteria
+
+| Criterion | Local result |
+|---|---|
+| Real workspace and shared runtime | Pass for Control API. The synthetic checkout loads through Storage and Validation. Its Catalog listener serves the real product, the journal contains its matched rule and correlation ID, and shutdown releases both ports. |
+| Loopback and Host, Origin, session and CSRF protections | Pass on real HTTP. Tests also cover replay, wrong or absent credentials, a different port's browser origin, body limits, no CORS exposure and static workspace-file denial. |
+| Loading, empty and error states | The API returns a valid empty workspace and bounded diagnostics for invalid input. Browser states remain blocked at the frontend gate. |
+| Studio navigation, real services/endpoints/rules, desktop/tablet/mobile, themes, keyboard and long values | Blocked at the frontend dependency gate. |
+| Runtime external requests and Playwright acceptance | The Control module uses local filesystem APIs and loopback listeners. Browser launch, viewport and network assertions, screenshots and `test:e2e` await the frontend. Invoking `npm run test:e2e` returns the missing-script diagnostic at this checkpoint. |
+| Clean installation | Both development guards, `npm ci --ignore-scripts --no-audit` and `npm ls --all` passed from the root with Node.js 22.23.5 and npm 10.9.9. The lockfile SHA-256 stayed unchanged. A source-only copy also passed clean installation, formatting, lint before its first build, build and the four Control tests. |
+| `npm run verify` and `npm run format:check` | Pass on Windows x64. There are 430 passing Node cases, one existing POSIX-only case skipped, zero failures, and the declaration consumer suites pass. |
+| Minimum Node.js | The official Windows x64 Node.js 22.21.0 ZIP matched the release's published SHA-256. The guard and the compiled suite passed 331 cases with one existing POSIX-only skip and no failures. |
+| Dependency audit and SBOM | Both online npm audits exited zero with zero known findings for the installed graph. The verified CycloneDX 1.5 SBOM has 153 unique components and 260 dependency edges after folding repeated references for identical npm distributions. It passes the upstream JSON Schema check and verifies all installed external lockfile paths and checksums. The isolated candidate includes additional embedded matches documented separately. |
+| Git whitespace | `git diff --check` passed. A separate trailing-whitespace check passed for new files. |
+| CI and independent review | The five existing job names and the 22.21.0 floor remain configured. The minimum-version job exercises the Control tests. Hosted runs and independent review are pending. |
+
+The read-only Control API pins the loaded revision for the process, holds one session per launch, and requires restart after a workspace change. Payments reports the shared runtime's unsupported stateful behavior. Scenario execution, state transitions, editing and OpenAPI import retain their later milestone scope. [API contract](14-api-cli.md#m41-local-control-checkpoint)
+
+### M4.1 PostCSS qualification follow-up
+
+The maintainer approved the PostCSS transformer and disabled CSS minification. The exact Servo exceptions remain on review, and the branch lockfile SHA-256 stayed `57cac850396c169110a893550730cad9525647976b562992b40a4e5d3b9dd604`. The workspace keeps the verified formatter and Control Server implementation. [Exact Servo provenance](24-m41-dependency-review.md#exact-servo-exceptions-for-review)
+
+| Acceptance area | Follow-up result |
+|---|---|
+| Fail-closed guard | Six test cases pass on Windows x64, covering permitted dependencies, ESM, CommonJS, native loading, workers and child processes. Node.js 22.21.0 runs the same controls. |
+| Candidate Vite | Windows and Linux pass the positive controls against installed JS and native entries, resolved config and dev asset requests, CSS imports, real CSS HMR and production build. No denied load was observed during those ordinary workflows. |
+| Runtime distribution | A staged Windows install of the currently compiled Control Server with `--omit=dev --ignore-scripts` started safely under the guard with the synthetic checkout. The staging scan found no native addons or Vite, Rolldown, Lightning CSS, Playwright, ESLint or TypeScript packages. The future Studio distribution remains pending. |
+| Native inventory and advisories | Reviewed tagged Rolldown/Oxc registry sources and Windows addon identifiers. Recorded the Git fork boundary and the known Lightning CSS and Playwright matches. The native Lightning CSS advisory remains a development-graph residual risk. |
+| Local verification | Clean installation, `verify`, formatting, lint and whitespace checks passed. The Windows development suite passed 436 test cases with one existing POSIX skip. The minimum runtime passed 337 cases with the same skip. Both npm audits returned zero findings for the branch graph. The 153-component SBOM passed dependency, integrity and CycloneDX schema checks. |
+| Cross-platform and browser | macOS candidate execution, React Studio, `test:e2e`, Chromium preparation, viewport and accessibility checks, screenshots and hosted CI remain open. |
+| Independent review | The current CI matrix adds a guarded Control API run within the existing platform jobs. Five check names remain preserved. The frontend dependency decision and independent review remain open. |
+
+### M4.1c Studio Shell
+
+The maintainer approved the exact Servo exceptions and the guarded frontend graph. `studio ui` opens one validated workspace, prints a one-time link and serves the production React bundle through the trusted Control API. The browser keeps an in-memory session. The application exposes overview and services navigation, endpoints and rule definitions, mock lifecycle, and a request inspector with runtime evidence. [ADR-023](16-decisions.md#adr-023--studio-control-boundary) · [Dependency gate and residual risks](24-m41-dependency-review.md)
+
+| Criterion | Acceptance evidence |
+|---|---|
+| Workspace, navigation and rules | Browser opens synthetic Checkout, navigates to Catalog and shows its actual literal endpoint and rule. Storage and Validation remain the source of accepted definitions. |
+| Real HTTP and diagnostics | A CSRF-protected probe sends a GET to the owned mock port, returns HTTP 200 and Synthetic notebook, and shows the shared journal's product-found selection and correlation ID. A local connection fails after Stop. |
+| Layout and interaction | Six Chromium captures at 1440×900, 1024×768 and 390×844, in light and dark. Tests check keyboard-only operation and visible focus, 200% CSS zoom, reduced motion and long workspace names without page overflow. |
+| Loading, empty, error and disconnected | Browser tests hold a real workspace response briefly, open an empty valid and an invalid synthetic workspace, and visit without a launch fragment. |
+| Browser isolation | Test asserts a route-contained loopback origin, zero external requests and console errors in the Catalog journey, no cookies or web-storage credentials, and no credentials in request URLs, Referer or rendered markup. |
+| Guard and native acceptance | The production build and browser test run through the guard. The real Studio Vite dev server transforms TSX, imports design tokens and emits a CSS HMR event under guard. Positive loader controls use installed JS and native entrypoints. |
+| M3 and later features | Scenario counts come from the workspace. Scenario execution, state transitions, OpenAPI and editing are outside the shell scope. |
+| Independent review | Draft review intentionally precedes M4.1 acceptance. The five existing CI check names retain baseline and minimum-runtime coverage. |
+
+On Windows x64, the final lockfile passed guarded clean installation, `verify` (436 passed, one existing POSIX skip), the two Chromium browser tests, formatting and the real Vite workflow. Node.js 22.21.0 passed 337 compiled and loader-control cases with one POSIX skip. Runtime-only staging with `--omit=dev --ignore-scripts` served the actual bundled HTML, JavaScript, CSS and notices with no native addon or frontend build/test package installed. Full and runtime audit both exited zero. The verified 174-component CycloneDX SBOM passed upstream schema and lockfile integrity checks. [Supply-chain evidence](24-m41-dependency-review.md#installed-graph)
 
 ## Open decisions and specification gaps
 

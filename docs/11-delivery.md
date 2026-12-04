@@ -93,7 +93,13 @@ Complete dedicated formatter selection and integration at the beginning of M4, b
 3. Configure the approved formatter and provide real read-only and fix commands. Wire the read-only check into maintained verification after validating the configuration and its interaction with ESLint, EditorConfig and Git attributes.
 4. Verify a passing baseline, a meaningful failing input, the fix and idempotence, file exclusions and ESLint compatibility on the supported platforms. Record the results against the seven deferred M0.04 criteria.
 
-Prettier 3.10.1 and ESLint Stylistic 6.0.1 remain outside the M0 installation. Formatter checks are deferred to M4. [Historical outcomes](implementation-status.md#current-scope-acceptance) · [Candidate review](../THIRD_PARTY_NOTICES.md#m007a-formatter-review)
+M4.1 selects ESLint Stylistic 6.0.1. `npm run format` applies layout fixes in Studio, Control Server and their tests. `npm run format:check` runs the same rules read-only and is required by `npm run verify`. CSS, JSON and Markdown follow EditorConfig and Git. Lockfiles, generated sources, build output and `design/` are outside the formatter's scope. [Local criteria results](implementation-status.md#m41-local-checkpoint) · [Formatter notices](../THIRD_PARTY_NOTICES.md#eslint-stylistic-601-bundled-mit-notices)
+
+## M4.1 delivery checkpoint
+
+1. Complete formatting and review the exact dependency graph. The approved Vite development path uses PostCSS, disables CSS minification and requires a fail-closed loader guard for the residual Lightning CSS advisory.
+2. Verify the separate local Control Server against real Storage and Mock Runtime and run the security regressions on its HTTP socket.
+3. Once the frontend graph is cleared, bundle Studio, provision local headless Chromium explicitly, and run browser acceptance against the built UI and the synthetic checkout. Keep the existing five required CI job names and the minimum Node.js 22.21.0 command. [Dependency findings](24-m41-dependency-review.md) · [Control contract](14-api-cli.md#m41-local-control-checkpoint)
 
 ## Test architecture
 
