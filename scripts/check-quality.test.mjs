@@ -161,15 +161,16 @@ test('npm test commands register every maintained runtime test in their scopes',
   const modelTests = 'packages/model/tests/**/*.test.mjs';
   const validationTests = 'packages/validation/tests/**/*.test.mjs';
   const storageTests = 'packages/storage/tests/**/*.test.mjs';
+  const mockTests = 'packages/mock-runtime/tests/**/*.test.mjs';
   const storageIntegration = [
     'tests/integration/storage-loading.integration.test.mjs', 'tests/integration/storage-acceptance.integration.test.mjs',
   ];
   for (const [command, patterns] of [
     ['test:foundation', ['scripts/**/check-runtime*.test.mjs', 'scripts/**/check-toolchain*.test.mjs']],
     ['test:quality', ['scripts/**/check-quality*.test.mjs']],
-    ['test:unit', [modelTests, validationTests, storageTests]],
+    ['test:unit', [modelTests, validationTests, storageTests, mockTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
-    ['test:coverage', [modelTests, validationTests, storageTests, ...storageIntegration]],
+    ['test:coverage', [modelTests, validationTests, storageTests, mockTests, ...storageIntegration]],
   ]) {
     const files = [];
     for await (const file of glob(patterns, { cwd })) {
@@ -201,6 +202,8 @@ test('Storage parser and canonical serializer participate in the build, public c
   assert.ok(registered.has('tests/integration/storage-loading.integration.test.mjs'));
   assert.ok(registered.has('tests/integration/storage-acceptance.integration.test.mjs'));
   assert.ok(registered.has('tests/integration/catalog-cli.integration.test.mjs'));
+  assert.ok(registered.has('tests/integration/mock-runtime.integration.test.mjs'));
+  assert.ok(registered.has('packages/mock-runtime/tests/matching.test.mjs'));
   assert.ok(registered.has('packages/storage/tests/workspace-revision.test.mjs'));
   assert.ok(scripts.typecheck.includes('packages/storage/tsconfig.parser.json'));
   assert.equal(pure.extends, '../../tsconfig.base.json');

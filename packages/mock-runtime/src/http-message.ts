@@ -1,0 +1,100 @@
+import { Buffer } from 'node:buffer';
+import type { ResponseDefinition } from '@api-scenario-studio/model';
+import type { DeepReadonly } from '@api-scenario-studio/storage';
+import { isUnsafeKey } from './request-target.js';
+
+export const MAX_BODY_BYTES = 1_048_576;
+export const MAX_HEADER_BYTES = 16_384;
+const MAX_HEADER_COUNT = 128;
+const defaultContentType = 'application/json; charset=utf-8';
+const correlationIdLength = 36;
+const reservedHeaders = new Set([
+  'connection', 'content-length', 'host', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+  'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'x-correlation-id',
+]);
+const bodyFree = new Set([204, 205, 304]);
+const jsonType = /^application\/(?:json|[!#$%&'*+.^_`|~0-9a-z-]+\+json)$/;
+const utf8Parameter = /^charset[ \t]*=[ \t]*(?:utf-8|"utf-8")$/;
+
+function trimOws(value: string): string {
+  return value.replace(/^[ \t]+|[ \t]+$/g, '');
+}
+
+export function contentMode(value: string): 'json' | 'text' | undefined {
+  const [type, parameter, ...extra] = value.toLowerCase().split(';');
+  if (type === undefined || extra.length > 0 ||
+      (parameter !== undefined && !utf8Parameter.test(trimOws(parameter)))) return undefined;
+  const mediaType = trimOws(type);
+  if (mediaType === 'text/plain') return 'text';
+  return jsonType.test(mediaType) ? 'json' : undefined;
+}
+
+export function requestHeaders(raw: readonly string[]): Map<string, string[]> | 'too-many' | 'too-large' | 'invalid' {
+  if (raw.length > MAX_HEADER_COUNT * 2) return 'too-many';
+  const headers = new Map<string, string[]>();
+  let bytes = 2; // The final CRLF.
+  for (let index = 0; index < raw.length; index += 2) {
+    const name = raw[index]?.toLowerCase();
+    const value = raw[index + 1];
+    if (name === undefined || value === undefined || isUnsafeKey(name)) return 'invalid';
+    bytes += name.length + 4 + value.length;
+    if (bytes > MAX_HEADER_BYTES) return 'too-large';
+    const items = headers.get(name);
+    if (items === undefined) headers.set(name, [value]);
+    else items.push(value);
+  }
+  return headers;
+}
+
+export interface PreparedResponse {
+  readonly status: number;
+  readonly headers: ReadonlyMap<string, readonly string[]>;
+  readonly body: string | undefined;
+  readonly delayMs: number;
+}
+
+export function prepareResponse(
+  definition: DeepReadonly<ResponseDefinition>, refuse: (detail: string) => Error,
+): PreparedResponse {
+  const { status, body, delayMs = 0 } = definition;
+  if (definition.bodyTemplate !== undefined || definition.headerTemplates !== undefined) {
+    throw refuse('requires unsupported response templates.');
+  }
+  if (bodyFree.has(status) && body !== undefined) throw refuse('has a body on a body-free status.');
+  if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 10_000) throw refuse('exceeds the response delay limit.');
+
+  const headers = new Map<string, readonly string[]>();
+  for (const [name, value] of Object.entries(definition.headers ?? {})) {
+    const normalized = name.toLowerCase();
+    if (reservedHeaders.has(normalized)) throw refuse('uses a response header reserved by the runtime.');
+    headers.set(normalized, typeof value === 'string' ? [value] : [...value]);
+  }
+
+  let text: string | undefined;
+  if (body !== undefined) {
+    const type = headers.get('content-type')?.[0] ?? defaultContentType;
+    const mode = contentMode(type);
+    if (mode === 'json') text = JSON.stringify(body);
+    else if (mode === 'text' && typeof body === 'string') text = body;
+    else throw refuse('has an unsupported response content type or body.');
+    headers.set('content-type', [type]);
+  }
+  const length = text === undefined ? 0 : Buffer.byteLength(text);
+  if (length > MAX_BODY_BYTES) throw refuse('exceeds the 1 MiB response limit.');
+  if (status !== 204 && status !== 304) headers.set('content-length', [String(length)]);
+
+  // Budget the largest managed connection fields Node may generate, plus Date if omitted.
+  let count = 3; // Connection, Keep-Alive and X-Correlation-Id.
+  let bytes = 2 + 'Connection: keep-alive\r\nKeep-Alive: timeout=5\r\n'.length +
+    'X-Correlation-Id: \r\n'.length + correlationIdLength;
+  if (!headers.has('date')) {
+    count += 1;
+    bytes += 'Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n'.length;
+  }
+  for (const [name, values] of headers) {
+    count += values.length;
+    for (const value of values) bytes += Buffer.byteLength(value) + name.length + 4;
+  }
+  if (count > MAX_HEADER_COUNT || bytes > MAX_HEADER_BYTES) throw refuse('exceeds the HTTP response header limits.');
+  return { status, headers, body: text, delayMs };
+}

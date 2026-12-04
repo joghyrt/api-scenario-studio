@@ -15,7 +15,7 @@ Start one Workspace v1 service on IPv4 loopback (127.0.0.1).
 
 The listener uses the service's configured port. Port 0 lets the OS assign one.
 The listening URL is printed to stdout after startup. Press Ctrl+C to stop.
-Supports exact methods, literal paths and fixed JSON responses.
+Supports rule predicates, path parameters, JSON and text, delays and response sequences.
 `;
 
 function configError(message: string): number {

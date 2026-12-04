@@ -1,5 +1,5 @@
 import { startMockListener } from '@api-scenario-studio/mock-runtime';
-import type { MockListener } from '@api-scenario-studio/mock-runtime';
+import type { MockListener, NoMatchReason, RequestRecord } from '@api-scenario-studio/mock-runtime';
 import type { WorkspaceSnapshot } from '@api-scenario-studio/storage';
 
 async function serveCatalog(snapshot: WorkspaceSnapshot): Promise<string | undefined> {
@@ -7,8 +7,11 @@ async function serveCatalog(snapshot: WorkspaceSnapshot): Promise<string | undef
   if (service === undefined) return undefined;
   const listener: MockListener = await startMockListener(service);
   const url: string = listener.url;
+  const reset: boolean = listener.resetSequences();
+  const records: readonly RequestRecord[] = listener.recentRequests();
+  const reason: NoMatchReason | undefined = records[0]?.noMatchReason;
   await listener.close();
-  return url;
+  return reset || reason === 'SEQUENCE_EXHAUSTED' ? url : undefined;
 }
 
 declare const snapshot: WorkspaceSnapshot;
@@ -16,3 +19,12 @@ declare const snapshot: WorkspaceSnapshot;
 startMockListener(snapshot);
 // @ts-expect-error A lookup may fail and must be checked before passing the selection to the runtime.
 startMockListener(snapshot.getService('missing'));
+
+declare const listener: MockListener;
+declare const record: RequestRecord;
+// @ts-expect-error The recent-record snapshot is read-only.
+listener.recentRequests().push(record);
+// @ts-expect-error Inspector records are immutable.
+record.status = 200;
+// @ts-expect-error Request values are not part of the inspector's public contract.
+void record.body;
