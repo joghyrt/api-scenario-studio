@@ -73,7 +73,7 @@ jobs:
         with:
           node-version: '22.21.0'
           package-manager-cache: false
-      - name: Exercise built packages through their public APIs
+      - name: Exercise built packages and the Catalog CLI
         run: |
           node --version
           test "$(node -p 'process.versions.node')" = '22.21.0'
@@ -94,7 +94,8 @@ jobs:
             packages/storage/tests/workspace-consistency.test.mjs \
             tests/integration/storage-package.integration.test.mjs \
             tests/integration/storage-loading.integration.test.mjs \
-            tests/integration/storage-acceptance.integration.test.mjs
+            tests/integration/storage-acceptance.integration.test.mjs \
+            tests/integration/catalog-cli.integration.test.mjs
       - name: Check tracked files
         run: git diff --exit-code HEAD --
 
@@ -140,6 +141,12 @@ jobs:
             assert.ok(components.has(`${name}@${entry.version}`), path);
           }
           const graph = new Map(sbom.dependencies.map(({ ref, dependsOn }) => [ref, dependsOn]));
+          assert.deepEqual([...graph.get('@api-scenario-studio/cli@0.1.0')].sort(), [
+            '@api-scenario-studio/mock-runtime@0.1.0', '@api-scenario-studio/storage@0.1.0', '@types/node@22.20.7',
+          ]);
+          assert.deepEqual([...graph.get('@api-scenario-studio/mock-runtime@0.1.0')].sort(), [
+            '@api-scenario-studio/model@0.1.0', '@api-scenario-studio/storage@0.1.0', '@types/node@22.20.7',
+          ]);
           assert.deepEqual(graph.get('@api-scenario-studio/model@0.1.0'), []);
           assert.deepEqual([...graph.get('@api-scenario-studio/storage@0.1.0')].sort(), [
             '@api-scenario-studio/model@0.1.0', '@api-scenario-studio/validation@0.1.0', '@types/node@22.20.7',

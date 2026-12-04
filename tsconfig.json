@@ -3,6 +3,8 @@
   "references": [
     { "path": "./packages/model" },
     { "path": "./packages/validation" },
-    { "path": "./packages/storage" }
+    { "path": "./packages/storage" },
+    { "path": "./packages/mock-runtime" },
+    { "path": "./apps/cli" }
   ]
 }
