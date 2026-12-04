@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M1 File model and storage. M0 and M1.01–M1.05 are accepted within their approved scopes. Private M1.06a–c.1 is merged. The M1 completion change adds a guarded public save path and combines activation with M1.07 and M1.08. [Public editing](20-workspace-persistence.md#public-editing-in-v01) · [Approved product roadmap](23-product-first-mvp.md)
+- **Current phase** M2 HTTP engine and CLI. M1 completion merged with the guarded public save path. [PR #11](https://github.com/joghyrt/api-scenario-studio/pull/11) · [Approved product roadmap](23-product-first-mvp.md)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -22,7 +22,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 |---|---|---|
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
 | M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Private coordination is merged. The approved portable public save and recovery are implemented in the M1 completion change. [M1.05 final closure](#m105-final-closure) · [Public editing](20-workspace-persistence.md#public-editing-in-v01) |
-| M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | Planned |
+| M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | M2.1 serves Catalog through the shared loopback runtime. Executable integration tests cover the admitted response, changed definitions, raw matching, rejected input and port release. [Quickstart](../README.md#start-the-catalog-mock) |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | Planned |
 | M5 Contract import | Limited OpenAPI 3.0/3.1 import, preview, diagnostics and schema fixtures | Deferred until after the core MVP |

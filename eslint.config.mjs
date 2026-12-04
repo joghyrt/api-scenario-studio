@@ -326,7 +326,7 @@ export default defineConfig(
   },
   {
     name: 'development/node-esm',
-    files: ['scripts/**/*.{js,mjs}'],
+    files: ['scripts/**/*.{js,mjs}', 'apps/cli/bin/*.mjs'],
     ignores: ['scripts/**/*.test.{js,mjs}'],
     ...nodeEsm,
   },

@@ -200,6 +200,7 @@ test('Storage parser and canonical serializer participate in the build, public c
   assert.ok(registered.has('tests/integration/storage-package.integration.test.mjs'));
   assert.ok(registered.has('tests/integration/storage-loading.integration.test.mjs'));
   assert.ok(registered.has('tests/integration/storage-acceptance.integration.test.mjs'));
+  assert.ok(registered.has('tests/integration/catalog-cli.integration.test.mjs'));
   assert.ok(registered.has('packages/storage/tests/workspace-revision.test.mjs'));
   assert.ok(scripts.typecheck.includes('packages/storage/tsconfig.parser.json'));
   assert.equal(pure.extends, '../../tsconfig.base.json');

@@ -1,0 +1,20 @@
+{
+  "name": "@api-scenario-studio/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.21.0 <23.0.0"
+  },
+  "bin": {
+    "studio": "./bin/studio.mjs"
+  },
+  "dependencies": {
+    "@api-scenario-studio/mock-runtime": "0.1.0",
+    "@api-scenario-studio/storage": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7"
+  }
+}
