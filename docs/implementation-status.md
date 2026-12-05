@@ -14,7 +14,17 @@
 
 Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 and the supported range is `>=22.21.0 <23.0.0`. Verify dependency and tool compatibility using actual package metadata and applicable tests. A major version change requires explicit maintainer approval and a documented architecture decision. The maintainer approved the runtime requirement on 2026-12-01 in [ADR-001](16-decisions.md#adr-001--nodejs-22-runtime). The rest of the proposed stack remains subject to review.
 
-Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and `.nvmrc`. The root `package.json` declares the supported Node.js range and pins npm 10.9.9. `.npmrc` enables `engine-strict=true` and `save-exact=true`. Run `npm run check:runtime` and `npm run check:toolchain` before a verified install. New workspace packages use the same runtime range and one root lockfile.
+Node.js 22.21.0 is pinned for development and CI in `.node-version` and `.nvmrc`. The root `package.json` declares the supported Node.js range and pins bundled npm 10.9.4. `.npmrc` enables `engine-strict=true` and `save-exact=true`. Run `npm run check:runtime` and `npm run check:toolchain` before a verified install. New workspace packages use the same runtime range and one root lockfile.
+
+### 2026-12-05 toolchain maintenance
+
+Windows x64 verified the active Node.js 22.21.0 and npm 10.9.4 binaries, both guards and two clean scripts-disabled full installations. The structural comparison of all 217 lockfile entries found only the root npm engine change. Declared Node.js engines cover the stable supported range. The full and runtime-only registry audits each returned zero findings for the application dependencies.
+
+On the same host, npm 10.9.4 and the prior npm 10.9.9 produced identical verified CycloneDX 1.5 component inventories and dependency edges. Each raw inventory had 183 component rows. The verifier retained 174 unique components, 289 edges and 176 installed external package paths with SHA-512 integrity. Both npm versions use the checkout directory basename for the root display name, so the controlled comparison used clean checkouts named `api-scenario-studio`. The SBOM verifier and normalization required no changes. [CI amendment](16-decisions.md#adr-015--foundation-ci-and-supply-chain-verification) · [Security review](10-security.md#2026-12-05-toolchain-downgrade)
+
+`npm run verify` passed lint with zero warnings, type checks, a production build and 441 of 442 tests. Windows skipped the existing POSIX-only permissions test. The separate compiled compatibility suite passed 335 of 336 tests with the same skip. The foundation suite passed all 39 tests, all six native-loader guard tests passed, and the guarded Studio Vite checks passed. All five local Chromium cases passed and produced six screenshots. Coverage passed 302 of 303 tests with the same POSIX skip and recorded 97.53% lines, 92.08% branches and 98.65% functions for the selected compiled files. The previous official Node.js binary passed the runtime guard, and the exact toolchain guard rejected both old pins.
+
+An isolated `npm ci --omit=dev --ignore-scripts --no-audit` installation passed 12 checks against the prebuilt CLI, Control Server and Catalog runtime. The compiled Studio launcher served HTML, JavaScript, CSS and offline notices. Its authenticated Control session started Catalog, returned the synthetic product over HTTP, matched the journal correlation ID and released the listener. The installation had 57 external package paths, zero native addons and no Vite, Rolldown, Lightning CSS or Playwright. Hosted checks are tracked separately on the maintenance PR.
 
 ## Milestones
 

@@ -31,9 +31,13 @@
 
 The project needs a shared compatibility policy for development, testing, builds, CI/CD and production runtime. The maintainer approved Node.js 22 in M0.01 and verified Node.js 22.23.5 with npm 10.9.9 on Windows in M0.01a.
 
-**Decision on 2026-12-01**
+**Original decision on 2026-12-01**
 
 The maintainer approved the foundation through M0.02. Support Node.js `>=22.21.0 <23.0.0`, pin Node.js 22.23.5 for development and CI, and pin npm 10.9.9 for development. Use strict TypeScript and ESM. Use npm workspaces under `apps/*` and `packages/*`, with internal names under `@api-scenario-studio/*` and a single npm-generated root `package-lock.json`. The root package is private at version 0.1.0. Save dependency versions exactly. Use UTF-8 and LF for project text, with CRLF for Windows batch scripts.
+
+**Toolchain amendment approved on 2026-12-05**
+
+Pin Node.js 22.21.0 and its bundled npm 10.9.4 for development, package installation, builds, tests and baseline CI. These pins supersede Node.js 22.23.5 and npm 10.9.9. The application runtime range remains `>=22.21.0 <23.0.0`. Keep the exact toolchain guard separate from the runtime guard. npm updated only the root npm engine in lockfile version 3. The version pins are approved, with the security downgrade pending independent maintainer review before merge. [Official Node.js release](https://nodejs.org/en/blog/release/v22.21.0) · [Local verification](implementation-status.md#2026-12-05-toolchain-maintenance) · [Downgrade security review](10-security.md#2026-12-05-toolchain-downgrade)
 
 **M0.03 amendment on 2026-12-01, accepted through the M0.04 task submission**
 
@@ -107,7 +111,7 @@ Verification needs no external services after installation by design. Coverage u
 
 The first Foundation packages need reproducible verification on the three supported operating systems. Development uses exact Node.js and npm pins, while the compiled model declares a lower runtime boundary.
 
-**Decision**
+**Original decision**
 
 Use the reviewed official Actions below on GitHub-hosted Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Run the existing root verification commands with Node.js selected from `.node-version` and its bundled npm 10.9.9. Keep an independent check for the compiled model on Ubuntu at Node.js 22.21.0. Use a single online audit and installed development SBOM job. Grant `contents: read`, disable checkout credential persistence and cache restoration, and keep only the SBOM artifact for seven days.
 
@@ -118,6 +122,10 @@ Use the reviewed official Actions below on GitHub-hosted Ubuntu 24.04 x64, Windo
 | `actions/upload-artifact` | [v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2), [`cf430e030ddbb5b0abf93d22962f4752f3646cd9`](https://github.com/actions/upload-artifact/commit/cf430e030ddbb5b0abf93d22962f4752f3646cd9) | MIT |
 
 GitHub tag refs resolve directly to those commits. The actions use internal Node.js 24 and require runners compatible with that action runtime. Checkout and setup-node document Actions Runner 2.327.1 or later. Artifact upload uses the GitHub.com artifact service.
+
+**Toolchain amendment approved on 2026-12-05**
+
+All five jobs select Node.js 22.21.0 from `.node-version` and use its bundled npm 10.9.4. Each job logs both versions and runs both guards before installation. The independent Ubuntu compiled compatibility job explicitly asserts Node.js 22.21.0 when running its existing tests. The build already uses that version, so one setup step serves the whole job. Preserve the required check names, the three-platform matrix, the browser checks and screenshot artifacts, both online audits and verified SBOM generation. The action pins and their internal runtime are unchanged. [Current workflow](../.github/workflows/ci.yml)
 
 **Alternatives and rationale**
 
