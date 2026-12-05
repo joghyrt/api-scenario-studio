@@ -28,7 +28,7 @@ An isolated `npm ci --omit=dev --ignore-scripts --no-audit` installation passed 
 
 #### PR #16 review corrections
 
-Independent review of `ffb5e6262b6cd5e72dadfead54372f8304632c3f` confirmed all five hosted jobs and accepted the version and CI changes. The corrective pass keeps the exact Node.js 22.21.0 and npm 10.9.4 pins, the runtime range, and the dependency graph. Neither the old job results nor this correction constitute acceptance of the residual security risks. [Draft PR #16](https://github.com/joghyrt/api-scenario-studio/pull/16)
+Independent review of `ffb5e6262b6cd5e72dadfead54372f8304632c3f` confirmed all five hosted jobs and accepted the version and CI changes. The corrective pass kept the exact Node.js 22.21.0 and npm 10.9.4 pins, the runtime range and the dependency graph. Residual risk acceptance remained pending at that stage. [PR #16](https://github.com/joghyrt/api-scenario-studio/pull/16)
 
 The Windows x64 loopback regressions exercised unsafe names before and after authentication, including session exchange, and verified credential privacy, bootstrap survival, later successful authorization and shutdown. Duplicate mixed-case Host, Origin, Fetch Metadata, bearer, bootstrap and CSRF fields are rejected. The tests exercise 128 and 129 occurrences, 16 KiB and one byte over at the application boundary, and native oversized rejection. Review of installed Fastify 5.12.8 covered routing, request headers and content-type handling. Scans found no `headersDistinct` references in first-party production code or the isolated runtime dependency install.
 
@@ -37,6 +37,12 @@ Both guards and the scripts-disabled install passed. The focused run passed 7 te
 The follow-up added checks for missing and incorrect credentials across bootstrap, session and CSRF, plus the 1,024-byte body boundary and the first byte over it. The same Windows x64 verification, browser and supply-chain checks passed again. The isolated production-only recheck passed 15 cases, including bundled Studio assets and notices, an authenticated Catalog probe and listener shutdown. The SBOM matched the prior component records and dependency edges.
 
 The application mitigation leaves the Node.js binary and npm's bundled vulnerabilities in place. Installed source inspection found that archive extraction proceeds while integrity is checked on the incoming compressed stream. The downgrade assessment records the archive trust assumptions, remaining HTTP/TLS and toolchain risks, and the M6.1 review gate. [Downgrade assessment](10-security.md#2026-12-05-toolchain-downgrade)
+
+#### PR #16 final acceptance
+
+On 2026-12-05, the independent technical review returned **APPROVE** at `a1e9f9488b61778bf3b91f65ebb646e4800e1e85`. The review accepted the source changes, functional regression coverage, toolchain configuration, preserved dependency graph and documentation. All five required hosted checks passed on that head: Verify on Windows, Ubuntu and macOS, Model on Node.js 22.21.0, and Dependency audit and development SBOM. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47511970301)
+
+The maintainer accepted Node.js 22.21.0 and npm 10.9.4 for development and CI and retained the runtime range `>=22.21.0 <23.0.0`. Conditional acceptance of the documented residual risks applies to current local development and existing hosted CI with trusted synthetic fixtures, reviewed workspaces, the reviewed lockfile and dependency archives, and the existing installation, loopback-only network and M4.1 dependency and browser restrictions. Public distribution, untrusted inputs and future dependency versions require separate review. Unresolved upstream findings remain documented, and a fresh toolchain and dependency security review is mandatory before M6.1. [Acceptance scope and release requirements](10-security.md#maintainer-acceptance-and-release-requirements)
 
 ## Milestones
 

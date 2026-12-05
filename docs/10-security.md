@@ -28,7 +28,21 @@ Source inspection of the installed npm 10.9.4 bundle confirmed that Arborist pas
 
 The reviewed lockfile pins 202 external archives to official HTTPS registry URLs with SHA-512 integrity. Local verification confirmed effective `strict-ssl=true`. Use the official Node.js distribution and verify its release checksums. Install in a disposable, unprivileged workspace with no sensitive files or package-manager credentials. Keep `npm ci --ignore-scripts --no-audit` and run the audit separately. Review dependency, lockfile and registry changes before trusted installation. A local VM or container can apply CPU, memory, disk and wall-time limits. Hosted jobs have 15-minute timeouts and runner resource limits, use no repository secrets on pull requests, grant read-only contents access and disable checkout credential persistence and dependency cache restoration. These controls bound exposure to an untrusted build without supplying a limit inside tar extraction. [Official Node.js distribution](https://nodejs.org/en/blog/release/v22.21.0) · [Hosted workflow](../.github/workflows/ci.yml)
 
-The npm audits and development SBOM cover the application dependency graph. The selected Node.js binary, embedded libraries and bundled npm tools require their own review. Material residual risks, including archive exhaustion and native HTTP parser exposure, require separate maintainer acceptance before merge. Before M6.1, review fresh Node.js and npm advisories, both bundles and intended release artifacts. Prefer a patched supported Node.js 22 distribution for external use. Changing either exact development pin requires a separate decision. [M4.1 dependency restrictions](24-m41-dependency-review.md)
+The npm audits and development SBOM cover the application dependency graph. The selected Node.js binary, embedded libraries and bundled npm tools require their own review.
+
+### Maintainer acceptance and release requirements
+
+On 2026-12-05, the independent PR #16 technical review returned **APPROVE** at `a1e9f9488b61778bf3b91f65ebb646e4800e1e85`. All five required hosted checks passed on that head. The maintainer confirmed Node.js 22.21.0 and npm 10.9.4 for development and CI, with runtime compatibility retained at `>=22.21.0 <23.0.0`. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47511970301)
+
+The documented residual upstream findings remain unresolved. The maintainer conditionally accepted the risks, including archive exhaustion and native HTTP parser exposure, for the current development stage under all of the following conditions.
+
+- Local development and existing hosted CI.
+- Trusted synthetic fixtures and reviewed workspaces.
+- The reviewed lockfile and dependency archives.
+- The existing installation and loopback-only network restrictions.
+- The existing M4.1 dependency and browser restrictions. [M4.1 dependency review](24-m41-dependency-review.md)
+
+Public distribution, untrusted inputs and future dependency versions require separate review and approval. Before M6.1, perform a fresh toolchain and dependency security review covering current Node.js and npm advisories, both distributions and their bundled components, application dependencies and intended release artifacts. Record the disposition of unresolved findings and obtain maintainer acceptance of material residual risk. Prefer a patched supported Node.js 22 distribution for external use. Changing either exact development pin requires a separate decision.
 
 ## Local control plane
 
