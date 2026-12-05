@@ -1,32 +1,34 @@
 import { METHODS } from 'node:http';
-import type { SequencePolicy, ServiceDefinition } from '@api-scenario-studio/model';
+import type { SequencePolicy, ServiceDefinition, StateEffect } from '@api-scenario-studio/model';
 import type { DeepReadonly, ReadonlyJsonValue } from '@api-scenario-studio/storage';
 import { prepareResponse } from './http-message.js';
 import type { PreparedResponse } from './http-message.js';
+import { matchesJson } from './json-predicate.js';
+import { MAX_EFFECTS } from './limits.js';
+import type { WorkBudget } from './limits.js';
 import { matchesBody, matchRequestHead, prepareMatch } from './matching.js';
 import type { PreparedMatch, RequestMismatch } from './matching.js';
 import type { RequestTarget } from './request-target.js';
 
 export class UnsupportedServiceError extends Error {
   constructor(serviceId: string, detail: string) {
-    super(`Service "${serviceId}" is unsupported in M2.2. ${detail}`);
+    super(`Service "${serviceId}" is unsupported by the mock runtime. ${detail}`);
     this.name = 'UnsupportedServiceError';
   }
 }
 
-interface PreparedRule {
+export interface PreparedRule {
   readonly id: string;
   readonly priority: number;
   readonly route: string;
   readonly match: PreparedMatch;
   readonly responses: readonly PreparedResponse[];
   readonly policy: SequencePolicy | undefined;
+  readonly effects: readonly DeepReadonly<StateEffect>[];
 }
 
 export function prepareRules(service: DeepReadonly<ServiceDefinition>): readonly PreparedRule[] {
   const unsupported = (detail: string) => new UnsupportedServiceError(service.id, detail);
-  if (service.initialState !== undefined) throw unsupported('Initial state requires stateful execution.');
-
   const rules: PreparedRule[] = [];
   for (const rule of service.rules) {
     if (rule.enabled === false) continue;
@@ -35,19 +37,19 @@ export function prepareRules(service: DeepReadonly<ServiceDefinition>): readonly
     if (match.method !== 'ANY' && (!METHODS.includes(match.method) || match.method === 'CONNECT')) {
       throw refuse('requires an unsupported HTTP method.');
     }
-    if (rule.match.state !== undefined) throw refuse('requires unsupported state predicates.');
-    if (rule.effects !== undefined) throw refuse('requires unsupported state effects.');
+    if ((rule.effects?.length ?? 0) > MAX_EFFECTS) throw refuse('exceeds the 256 effect limit.');
     const responses = rule.response === undefined ? rule.sequence.responses : [rule.response];
     rules.push({
       id: rule.id, route: rule.match.path, priority: rule.priority, match,
       responses: responses.map((response) => prepareResponse(response, refuse)),
       policy: rule.sequence?.policy,
+      effects: structuredClone(rule.effects ?? []),
     });
   }
   return rules.sort((left, right) => right.priority - left.priority);
 }
 
-export type NoMatchReason = RequestMismatch | 'BODY_MISMATCH' | 'SEQUENCE_EXHAUSTED' | 'NO_ENABLED_RULES';
+export type NoMatchReason = RequestMismatch | 'BODY_MISMATCH' | 'STATE_MISMATCH' | 'SEQUENCE_EXHAUSTED' | 'NO_ENABLED_RULES';
 
 const mismatchDepth: Record<NoMatchReason, number> = {
   NO_ENABLED_RULES: 0,
@@ -56,7 +58,8 @@ const mismatchDepth: Record<NoMatchReason, number> = {
   HEADER_MISMATCH: 3,
   QUERY_MISMATCH: 4,
   BODY_MISMATCH: 5,
-  SEQUENCE_EXHAUSTED: 6,
+  STATE_MISMATCH: 6,
+  SEQUENCE_EXHAUSTED: 7,
 };
 
 interface InvalidBody {
@@ -73,6 +76,8 @@ interface SelectedResponse {
   readonly ruleId: string;
   readonly response: PreparedResponse;
   readonly sequencePosition?: number;
+  readonly nextPosition?: number;
+  readonly effects: readonly DeepReadonly<StateEffect>[];
 }
 
 type Selection = SelectedResponse
@@ -80,16 +85,18 @@ type Selection = SelectedResponse
   | { readonly kind: 'invalid-body'; readonly error: InvalidBody };
 
 export function selectResponse(
-  rules: readonly PreparedRule[], positions: Map<string, number>, method: string, target: RequestTarget,
-  headers: ReadonlyMap<string, readonly string[]>, readBody: () => RequestBody,
+  rules: readonly PreparedRule[], positions: ReadonlyMap<string, number>, method: string, target: RequestTarget,
+  headers: ReadonlyMap<string, readonly string[]>, readBody: () => RequestBody, state: ReadonlyJsonValue,
+  budget: WorkBudget,
 ): Selection {
   let reason: NoMatchReason = 'NO_ENABLED_RULES';
   let body: RequestBody | undefined;
   const note = (candidate: NoMatchReason) => {
     if (mismatchDepth[candidate] > mismatchDepth[reason]) reason = candidate;
   };
-  for (const { id, route, match, responses, policy } of rules) {
-    const mismatch = matchRequestHead(match, method, target, headers);
+  for (const { id, route, match, responses, policy, effects } of rules) {
+    budget.spend();
+    const mismatch = matchRequestHead(match, method, target, headers, budget);
     if (mismatch !== undefined) {
       note(mismatch);
       continue;
@@ -104,20 +111,21 @@ export function selectResponse(
     if (match.body.length > 0) {
       body ??= readBody();
       if (!body.ok) return { kind: 'invalid-body', error: body };
-      if (!matchesBody(match, body.value)) {
+      if (!matchesBody(match, body.value, budget)) {
         note('BODY_MISMATCH');
         continue;
       }
     }
-
-    const selected = { kind: 'response', ruleId: id, route, response } as const;
+    if (!matchesJson(match.state, state, budget)) {
+      note('STATE_MISMATCH');
+      continue;
+    }
+    const selected = { kind: 'response', ruleId: id, route, response, effects } as const;
     if (policy === undefined) return selected;
-    // Reserve the entry in the same synchronous turn as matching, before any response delay.
     const next = position + 1;
-    if (policy === 'repeatLast') positions.set(id, Math.min(next, responses.length - 1));
-    else if (policy === 'cycle') positions.set(id, next % responses.length);
-    else positions.set(id, next);
-    return { ...selected, sequencePosition: next };
+    const nextPosition = policy === 'repeatLast' ? Math.min(next, responses.length - 1)
+      : policy === 'cycle' ? next % responses.length : next;
+    return { ...selected, sequencePosition: next, nextPosition };
   }
   return { kind: 'no-match', reason };
 }

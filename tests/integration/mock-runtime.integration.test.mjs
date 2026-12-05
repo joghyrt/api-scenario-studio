@@ -198,6 +198,44 @@ test('response headers are admitted with room for generated HTTP fields', option
   await assert.rejects(startMockListener(reserved), UnsupportedServiceError);
 });
 
+test('real HTTP distinguishes the represented request header limit from the native parser ceiling', options, async (t) => {
+  const define = await copyCatalog(t);
+  const listener = await listen(t, await define([fixed('headers', 'GET', '/items/{id}', 200)]));
+  const host = new URL(listener.url).host;
+  const headers = (fill) => ['Host', host, 'Connection', 'close', 'X-Fill', 'x'.repeat(fill)];
+  const represented = 16_384 - Buffer.byteLength(`Host: ${host}\r\nConnection: close\r\nX-Fill: \r\n\r\n`);
+  assert.equal((await call(listener, '/items/1', { headers: headers(represented) })).status, 200);
+  const overflow = await call(listener, '/items/1', { headers: headers(represented + 1) });
+  assert.equal(overflow.status, 431);
+  assert.equal(JSON.parse(overflow.body).code, 'REQUEST_HEADERS_TOO_LARGE');
+
+  const path = '/items/' + 'a'.repeat(8_192 - '/items/'.length);
+  const parserLimit = 16_384 - Buffer.byteLength(path + 'Host' + host + 'ConnectioncloseX-Fill');
+  assert.equal((await call(listener, path, { headers: headers(parserLimit - 1) })).status, 200);
+  const nativeOverflow = await call(listener, path, { headers: headers(parserLimit) });
+  assert.equal(nativeOverflow.status, 431);
+  assert.equal(nativeOverflow.headers['x-correlation-id'], undefined);
+  assert.equal(listener.recentRequests().length, 3);
+});
+
+test('real HTTP delivers the largest admitted keep-alive response below the native parser ceiling', options, async (t) => {
+  const define = await copyCatalog(t);
+  const status = 431;
+  const parserLimit = 16_384 - Buffer.byteLength('Request Header Fields Too Large' +
+    'connectionkeep-alivekeep-alivetimeout=5content-length0x-correlation-id' + '0'.repeat(36) +
+    'dateThu, 01 Jan 1970 00:00:00 GMTx-fill');
+  const rules = (fill) => [fixed('headers', 'GET', '/', status, {
+    response: { status, headers: { 'x-fill': 'x'.repeat(fill) } },
+  })];
+  const listener = await listen(t, await define(rules(parserLimit - 1)));
+  const response = await call(listener, '/', { headers: { connection: 'keep-alive' } });
+  assert.equal(response.status, status);
+  assert.deepEqual(response.headers['keep-alive'], ['timeout=5']);
+  assert.equal(response.headers['x-fill'][0].length, parserLimit - 1);
+  const overflow = await define(rules(parserLimit));
+  await assert.rejects(startMockListener(overflow), { name: 'UnsupportedServiceError', message: /response header limits/ });
+});
+
 test('repeatLast demonstration serves 503, 200, 200 over HTTP and restarts on reset', options, async (t) => {
   const define = await copyCatalog(t);
   const service = await define([sequence('retry', 'repeatLast', [
@@ -264,11 +302,11 @@ test('the per-listener inspector retains bounded summaries without client values
   const [hit, miss] = records.slice(-2);
   assert.deepEqual({ ...hit, durationMs: 0 }, {
     method: 'POST', route: '/safe/{id}', matchedRuleId: 'safe', status: 200, durationMs: 0,
-    correlationId: matched.headers['x-correlation-id'][0],
+    correlationId: matched.headers['x-correlation-id'][0], delivery: 'completed',
   });
   assert.deepEqual({ ...miss, durationMs: 0 }, {
     method: 'GET', status: 404, noMatchReason: 'PATH_MISMATCH', durationMs: 0,
-    correlationId: missed.headers['x-correlation-id'][0],
+    correlationId: missed.headers['x-correlation-id'][0], delivery: 'completed',
   });
   assert.ok(Number.isFinite(hit.durationMs) && hit.durationMs >= 0);
   assert.ok(!JSON.stringify(records).includes('private-'));

@@ -1,11 +1,12 @@
 import { Buffer } from 'node:buffer';
-import type { ResponseDefinition } from '@api-scenario-studio/model';
-import type { DeepReadonly } from '@api-scenario-studio/storage';
+import { STATUS_CODES, validateHeaderName, validateHeaderValue } from 'node:http';
+import type { HeaderMap, ResponseDefinition } from '@api-scenario-studio/model';
+import type { DeepReadonly, ReadonlyJsonValue } from '@api-scenario-studio/storage';
 import { isUnsafeKey } from './request-target.js';
 
 export const MAX_BODY_BYTES = 1_048_576;
 export const MAX_HEADER_BYTES = 16_384;
-const MAX_HEADER_COUNT = 128;
+export const MAX_HEADER_COUNT = 128;
 const defaultContentType = 'application/json; charset=utf-8';
 const correlationIdLength = 36;
 const reservedHeaders = new Set([
@@ -51,6 +52,44 @@ export interface PreparedResponse {
   readonly headers: ReadonlyMap<string, readonly string[]>;
   readonly body: string | undefined;
   readonly delayMs: number;
+  readonly workBytes: number;
+}
+
+export function staticHeaders(
+  definition: HeaderMap | undefined, kind: 'request' | 'response', refuse: (detail: string) => Error,
+): Map<string, string[]> {
+  const headers = new Map<string, string[]>();
+  for (const [name, value] of Object.entries(definition ?? {})) {
+    const normalized = name.toLowerCase();
+    if (reservedHeaders.has(normalized)) throw refuse(`uses a ${kind} header reserved by the runtime.`);
+    const values = typeof value === 'string' ? [value] : [...value];
+    try {
+      validateHeaderName(normalized);
+      for (const item of values) validateHeaderValue(normalized, item);
+    } catch {
+      throw refuse('has an invalid HTTP header.');
+    }
+    if (isUnsafeKey(normalized) || headers.has(normalized)) throw refuse('has an unsafe or duplicate HTTP header.');
+    headers.set(normalized, values);
+  }
+
+  return headers;
+}
+
+export function staticBody(
+  body: ReadonlyJsonValue | undefined, headers: Map<string, string[]>, refuse: (detail: string) => Error,
+): { text: string | undefined; length: number } {
+  if (body === undefined) return { text: undefined, length: 0 };
+  const type = headers.get('content-type')?.[0] ?? defaultContentType;
+  const mode = contentMode(type);
+  let text: string;
+  if (mode === 'json') text = JSON.stringify(body);
+  else if (mode === 'text' && typeof body === 'string') text = body;
+  else throw refuse('has an unsupported HTTP content type or body.');
+  headers.set('content-type', [type]);
+  const length = Buffer.byteLength(text);
+  if (length > MAX_BODY_BYTES) throw refuse('exceeds the 1 MiB HTTP body limit.');
+  return { text, length };
 }
 
 export function prepareResponse(
@@ -60,41 +99,30 @@ export function prepareResponse(
   if (definition.bodyTemplate !== undefined || definition.headerTemplates !== undefined) {
     throw refuse('requires unsupported response templates.');
   }
+  if (!Number.isInteger(status) || status < 200 || status > 599) throw refuse('has an invalid response status.');
   if (bodyFree.has(status) && body !== undefined) throw refuse('has a body on a body-free status.');
   if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 10_000) throw refuse('exceeds the response delay limit.');
-
-  const headers = new Map<string, readonly string[]>();
-  for (const [name, value] of Object.entries(definition.headers ?? {})) {
-    const normalized = name.toLowerCase();
-    if (reservedHeaders.has(normalized)) throw refuse('uses a response header reserved by the runtime.');
-    headers.set(normalized, typeof value === 'string' ? [value] : [...value]);
-  }
-
-  let text: string | undefined;
-  if (body !== undefined) {
-    const type = headers.get('content-type')?.[0] ?? defaultContentType;
-    const mode = contentMode(type);
-    if (mode === 'json') text = JSON.stringify(body);
-    else if (mode === 'text' && typeof body === 'string') text = body;
-    else throw refuse('has an unsupported response content type or body.');
-    headers.set('content-type', [type]);
-  }
-  const length = text === undefined ? 0 : Buffer.byteLength(text);
-  if (length > MAX_BODY_BYTES) throw refuse('exceeds the 1 MiB response limit.');
+  const headers = staticHeaders(definition.headers, 'response', refuse);
+  const { text, length } = staticBody(body, headers, refuse);
   if (status !== 204 && status !== 304) headers.set('content-length', [String(length)]);
 
-  // Budget the largest managed connection fields Node may generate, plus Date if omitted.
-  let count = 3; // Connection, Keep-Alive and X-Correlation-Id.
-  let bytes = 2 + 'Connection: keep-alive\r\nKeep-Alive: timeout=5\r\n'.length +
-    'X-Correlation-Id: \r\n'.length + correlationIdLength;
-  if (!headers.has('date')) {
-    count += 1;
-    bytes += 'Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n'.length;
-  }
-  for (const [name, values] of headers) {
+  // Budget the largest managed fields Node may generate, plus Date if omitted.
+  const managed = new Map([
+    ['connection', ['keep-alive']], ['keep-alive', ['timeout=5']],
+    ['x-correlation-id', ['0'.repeat(correlationIdLength)]],
+  ]);
+  if (!headers.has('date')) managed.set('date', ['Thu, 01 Jan 1970 00:00:00 GMT']);
+  let count = 0;
+  let fieldBytes = 0;
+  for (const [name, values] of [...managed, ...headers]) {
     count += values.length;
-    for (const value of values) bytes += Buffer.byteLength(value) + name.length + 4;
+    for (const value of values) fieldBytes += Buffer.byteLength(value) + name.length;
   }
-  if (count > MAX_HEADER_COUNT || bytes > MAX_HEADER_BYTES) throw refuse('exceeds the HTTP response header limits.');
-  return { status, headers, body: text, delayMs };
+  const bytes = fieldBytes + count * 4 + 2;
+  // The native parser counts reason phrase and field bytes, and rejects at its ceiling.
+  const parserBytes = fieldBytes + (STATUS_CODES[status] ?? 'unknown').length;
+  if (count > MAX_HEADER_COUNT || bytes > MAX_HEADER_BYTES || parserBytes >= MAX_HEADER_BYTES) {
+    throw refuse('exceeds the HTTP response header limits.');
+  }
+  return { status, headers, body: text, delayMs, workBytes: length + bytes };
 }

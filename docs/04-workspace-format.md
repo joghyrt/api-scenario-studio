@@ -84,6 +84,8 @@ The maintainer accepted the M1.01 TypeScript contracts for the initial static Wo
 
 Higher rule priority wins. Stored array order breaks ties. Omission of `enabled` means enabled at runtime. Overlap and duplicate matching diagnostics belong to the engine. A mutable service state instance is created from initial state per service and context. State effects are applied to a validated copy and committed atomically. Sequence counters share the service, rule and execution-context scope.
 
+M3.1 uses an empty object when `initialState` is omitted. Effects resolve existing intermediate containers. An object set may create an own member, and an array set may replace an existing canonical index. Only set with a JSON object can replace the root. Remove requires an existing member or index and compacts an array. Increment accepts finite JavaScript numbers and requires a finite result. The runtime checks intermediate and final state against the depth and compact UTF-8 limits. These execution requirements use the existing Workspace v1 definitions. [Mock runtime](05-mock-engine.md#m31a-state-and-contexts)
+
 Responses with a body default to `application/json`. A string is rendered as plain text with an explicitly supported text content type in `headers`. Transport normalization and body eligibility are runtime responsibilities. Repeated headers preserve their values as separate entries.
 
 ### Runtime validation requirements

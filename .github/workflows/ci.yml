@@ -100,7 +100,7 @@ jobs:
           npm run check:toolchain
           npm ci --ignore-scripts --no-audit
           npm run build
-      - name: Exercise built packages, HTTP mocks, the Catalog CLI and the Control API
+      - name: Exercise built packages, HTTP mocks, CLI scenarios and the Control API
         run: |
           node --version
           test "$(node -p 'process.versions.node')" = '22.21.0'
@@ -123,10 +123,14 @@ jobs:
             tests/integration/storage-loading.integration.test.mjs \
             tests/integration/storage-acceptance.integration.test.mjs \
             packages/mock-runtime/tests/matching.test.mjs \
+            packages/mock-runtime/tests/state.test.mjs \
+            packages/mock-runtime/tests/scenario-http.test.mjs \
             packages/control-server/tests/session.test.mjs \
             packages/control-server/tests/response-preview.test.mjs \
             tests/integration/catalog-cli.integration.test.mjs \
             tests/integration/mock-runtime.integration.test.mjs \
+            tests/integration/mock-context.integration.test.mjs \
+            tests/integration/scenario-runner.integration.test.mjs \
             tests/integration/control-server.integration.test.mjs
       - name: Exercise the native loader guard on the minimum runtime
         run: node --test scripts/check-lightning-css.test.mjs

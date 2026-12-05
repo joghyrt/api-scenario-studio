@@ -174,7 +174,7 @@ test('a partial set of headers reaches the server deadline', { timeout: 15_000 }
   assert.equal((await makeRequest(url, '/products/1')).status, 200);
 });
 
-test('help, invalid arguments, invalid workspaces and unsupported Payments have distinct outcomes',
+test('help, invalid arguments and invalid workspaces have distinct outcomes',
   { timeout: 20_000 }, async (t) => {
     const workspace = await copyCheckout(t);
     const help = await launch(t, ['--help']).closed();
@@ -184,7 +184,6 @@ test('help, invalid arguments, invalid workspaces and unsupported Payments have 
     const cases = [
       [launch(t, ['serve', workspace]), /Expected studio serve/],
       [serve(t, workspace, 'unknown'), /Unknown service "unknown"/],
-      [serve(t, workspace, 'payments'), /Service "payments" is unsupported.*Initial state/],
       [serve(t, join(workspace, 'services')), /WORKSPACE_MANIFEST_MISSING/],
     ];
     for (const [child, diagnostic] of cases) {
@@ -200,12 +199,18 @@ test('help, invalid arguments, invalid workspaces and unsupported Payments have 
     assert.match(invalid.stderr, /service\[0\]: INVALID_JSON_SYNTAX/);
   });
 
+test('the compiled serve command runs the maintained Payments transitions', { timeout: 20_000 }, async (t) => {
+  const url = await serve(t, await copyCheckout(t), 'payments').url();
+  for (const status of [503, 200, 404]) {
+    assert.equal((await makeRequest(url, '/payments', { method: 'POST' })).status, status);
+  }
+});
+
 test('valid definitions requiring deferred features fail before the listener starts', { timeout: 30_000 }, async (t) => {
   const workspace = await copyCheckout(t);
   const catalog = await readFile(join(workspace, 'services', 'catalog.json'), 'utf8');
   const cases = [
     [(rule) => { rule.match.method = 'CONNECT'; }, /unsupported HTTP method/],
-    [(rule) => { rule.match.state = [{ pointer: '/phase', op: 'exists' }]; }, /unsupported state predicates/],
     [(rule) => { rule.response = { status: 200, bodyTemplate: { kind: 'literal', value: 1 } }; }, /response templates/],
     [(rule) => {
       rule.sequence = { policy: 'cycle', responses: [rule.response, {
@@ -214,7 +219,6 @@ test('valid definitions requiring deferred features fail before the listener sta
       delete rule.response;
     }, /response templates/],
     [(rule) => { rule.response.headers = { 'Transfer-Encoding': 'chunked' }; }, /header reserved by the runtime/],
-    [(rule) => { rule.effects = [{ op: 'set', pointer: '/phase', value: 'ready' }]; }, /unsupported state effects/],
   ];
   for (const [edit, diagnostic] of cases) {
     const service = JSON.parse(catalog);

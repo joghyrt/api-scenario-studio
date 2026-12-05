@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M4.1 Studio Shell independently accepted. M3.1 State Engine & Transitions is the next architecture review. [M4.1 acceptance](#m41-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
+- **Current phase** M4.1 Studio Shell and M3.1 State Engine and Static HTTP Scenario Runner independently accepted. [M4.1 acceptance](#m41-final-independent-acceptance) · [M3.1 acceptance](#m31-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -927,3 +927,50 @@ Future package versions, browser provisioning and cross-platform execution check
 - Audited executable resolution from PowerShell 7.6.9 with Git 2.56.1.windows.1. Both `npm --version` and `npm version --json` succeeded, and npm reported the same Node.js version as the active shell.
 - Verified 50 relative links and 6 plain-text documentation references. SHA-256 confirmed the repository license and all 24 blueprint files were unchanged. Git whitespace checks passed for tracked changes and all 24 new files. `git check-ignore` confirmed 15 ignored paths and 14 visible paths, including the planned runtime configuration and lockfile.
 - Application builds, tests and dependency installation are outside M0.01. No application tooling or dependencies were added.
+
+## M3.1 state engine and static scenarios
+
+M3.1a adds owned mock contexts and synchronous atomic state transitions to the existing shared runtime. M3.1b adds `runScenario()` and `studio run <root> --scenario <id>`. The original Storage snapshot stays pinned through execution. Public context and runner outcomes, resource admission and mismatch precedence follow [ADR-024](16-decisions.md#adr-024--atomic-state-owned-mock-contexts-and-static-http-scenarios). M4.1 Control safeguards and Workspace v1 remain in force.
+
+The maintained checkout runs through the compiled CLI at revision `42e759adeb64b72a09c4c31be48379b877bedbc7033479924e75dfbf0ecc52ed`. The real HTTP requests return 200, 503 and 200, all four assertions pass and the CLI exits 0. Selected rules show the Payments guards for ready and recovering. A fourth HTTP step on a copied fixture observes complete. The compiled CLI regression compares the exact source bytes and revision before and after the maintained run.
+
+The boundary regressions cover listener, context and run admission; per-context and aggregate logical state accounting; depth, effects and work; request and response budgets; socket and request capacity; and journal eviction. On Windows x64, Node.js 22.23.5, a 1,048,576-byte candidate with 10,000 nested objects and UTF-8 compact padding rejected a one-byte increase. One increment measured about 3.3 MB additional live heap immediately after planning and about 0.68 MB additional heap after explicit GC while the original and new candidates were held. The RSS deltas were about 3.7 MB immediately and 2.6 MB after GC. These are point-in-time observations for that fixture. The 32 MiB logical state ceiling is tested at the registry boundary. The 20-listener cap constrains the number of contexts that can simultaneously host nonempty service state.
+
+Before the toolchain merge, local Windows verification used Node.js 22.23.5 and npm 10.9.9. M3.1a passed `npm run verify` with 450 runtime passes. Pre-merge M3.1 passed it with 470 runtime passes and strict public declaration checks. The final focused run passed 29 cases, the separate browser suite passed five, and the guarded Control suite passed four. Guarded Vite, the installed Lightning CSS entrypoint checks and read-only formatting passed. The compiled Node.js 22.21.0 suite passed 371 cases, including the native loader guard. Each Windows verification that includes public Storage saves skips the POSIX-only permissions test. Full and runtime npm audits reported zero findings. CycloneDX 1.5 verification reported 174 unique components and 289 edges. The dependency lockfile and maintained checkout bytes matched the main baseline at that point.
+
+### M3.1 integration and review corrections
+
+The M3.1 branch merged main at `f883a4abe87731491faf15ae56a973cab441fc98`. The merged workflow uses the approved Node.js 22.21.0 and npm 10.9.4 for all five checks and retains the M3.1 compiled runtime tests. The merged root scripts retain the M3.1 test lists alongside the new pins. The Control Server retains PR #16's raw-header authorization and regression suite and the M3.1 interactive Payments check.
+
+M31-R01 accounts for the native parser's exclusive byte ceiling in runner request preflight and response admission. Real HTTP tests cover represented headers at 16 KiB, native requests just below and at the ceiling with a long target, and response reason phrases and generated keep-alive fields. M31-R02 keeps context-local commit ordinals with the newest 1,000 completion entries. Production-context tests cover cross-service order, independent contexts, interrupted delivery, no ordinal on rollback or no match, eviction and idle reset. The public inspector and runner reports retain their existing fields. [Mock engine](05-mock-engine.md#m31a-state-and-contexts) · [Scenario runner](06-scenario-runner.md#m31-static-http-runner)
+
+On Windows x64, both runtime and toolchain guards and the scripts-disabled install passed. `npm run verify` passed 476 runtime tests, strict public declaration checks and lint with zero warnings. Windows skipped the existing POSIX-only permissions test. Read-only formatting, all six Lightning CSS guard cases, guarded Vite, all six guarded Control cases and all five Chromium cases passed. The first verification run exposed an overly strict Payments teardown assertion. The corrected test checks the socket error code and passed on rerun.
+
+The standalone minimum-runtime check passed 370 compiled tests and all six native-loader guard tests. Coverage passed 310 tests and reported 91.13% lines, 91.42% branches and 97.16% functions across the selected compiled files. Both runs had the same POSIX-only skip. Git whitespace checks passed.
+
+The compiled CLI again ran the unchanged checkout at revision `42e759adeb64b72a09c4c31be48379b877bedbc7033479924e75dfbf0ecc52ed` with HTTP 200, 503 and 200, four passing assertions and exit code 0. The suite verifies the same revision and workspace bytes, the Payments transitions from ready through recovering to complete and closure of both run-owned listeners. Authenticated Control exercises Catalog and Payments, including listener shutdown and direct connection refusal after stop.
+
+The lockfile is byte-identical to merged main. Comparison against pre-merge M3.1 found a single change to the root npm engine across 217 lockfile entries. The verified development SBOM matches the component records and dependency edges from both pre-merge M3.1 and the accepted PR #16 inventory on Windows x64. It contains 174 distinct components and 289 edges. Full and runtime dependency audits returned zero application-graph findings.
+
+The separate first post-merge Windows run for PR #16 passed project verification and four of five browser cases. A Chromium launch exceeded 15 seconds in the browser acceptance step. The browser pin, launch timeout and assertions remain in place. [Post-merge PR #16 run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47527895536)
+
+### M3.1 final independent acceptance
+
+The independent source review returned **APPROVE** for PR #15 head `2b79a17a8e1b1b48a0242f840a30f7fdf8e8e034`, which incorporates main at `f883a4abe87731491faf15ae56a973cab441fc98`. The reviewer accepted M31-R01 and M31-R02 and identified no new blocking source findings. ADR-024, M3.1a and M3.1b are independently accepted. [PR #15](https://github.com/joghyrt/api-scenario-studio/pull/15) · [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984)
+
+- **M3.1a** covers atomic state transitions, typed state predicates, ordered effects and atomic publication of state and sequence counters. Acceptance includes context isolation, resource admission, bounded internal commit-order metadata and HTTP parser boundary compatibility.
+- **M3.1b** covers the static HTTP Scenario Runner, public runtime contracts, compiled CLI execution, cancellation, timeouts and cleanup of owned listeners. Acceptance includes interactive Control compatibility with the shared runtime and preservation of PR #16 safeguards. [ADR-024](16-decisions.md#adr-024--atomic-state-owned-mock-contexts-and-static-http-scenarios) · [Quality matrix](15-quality-matrix.md#m31-acceptance-coverage)
+
+All five required checks passed on the reviewed head. The independent reviewer confirmed these hosted results separately from the local Windows tests and coverage measurements above.
+
+| Hosted job | Reviewed result |
+|---|---|
+| [Windows Server 2025 x64](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194836) | 476 passed, one platform-specific skip. Five browser tests and six guarded Control integration tests passed. |
+| [Ubuntu 24.04 x64](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194835) | 475 passed, two platform-specific skips. Five browser tests and six guarded Control integration tests passed. |
+| [macOS 15 arm64](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194924) | 475 passed, two platform-specific skips. Five browser tests and six guarded Control integration tests passed. |
+| [Minimum runtime](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194899) | 369 compiled tests passed, with two platform-specific skips. All six native loader guard tests passed. |
+| [Dependency audit and SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194654) | Full and runtime audits reported zero application-graph findings. The Ubuntu development SBOM contains 175 components and 290 dependency edges. |
+
+The application dependency graph and lockfile match the integrated main revision. Development and CI use Node.js 22.21.0 and npm 10.9.4. The application runtime range is `>=22.21.0 <23.0.0`. PR #16's conditional maintainer acceptance and the existing M4.1 restrictions continue to apply within their recorded scope. A fresh toolchain and dependency security review is mandatory before M6.1. The earlier PR #16 Windows Chromium launch timeout remains a separate historical CI observation. It did not reproduce on the reviewed M3.1 head. [PR #16 acceptance](#pr-16-final-acceptance) · [Release requirements](10-security.md#maintainer-acceptance-and-release-requirements)
+
+M3.2 owns captures, templates, richer failure outcomes, seed, logical time and repeatability. M4.2 owns editing and Studio runner integration. M6.1 owns distribution. [Acceptance coverage](15-quality-matrix.md#m31-acceptance-coverage)

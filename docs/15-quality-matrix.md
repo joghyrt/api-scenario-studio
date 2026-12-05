@@ -45,6 +45,20 @@ Controlled copies of checkout cover service and scenario edits, manifest reorder
 
 ## Product acceptance criteria
 
+### M3.1 acceptance coverage
+
+| Scope | Evidence |
+|---|---|
+| Q06–Q09 matching and sequences | Existing stateless HTTP tests, plus typed state predicates, missing versus null, and effect failure without counter advancement or fallback |
+| Q10 and Q12 atomic state and ordering | Ordered object and array effects, root replacement, invalid paths, overflow, defensive ownership, atomic state and sequence publication, concurrent increments, and bounded context-local commit metadata distinct from completion order |
+| Q11 independent contexts | Concurrent runs, context and listener admission, an occupied interactive port, context-local state and counters, idle reset, busy reset rejection and repeated close |
+| Q14 checkout | Spawned compiled CLI on the unchanged workspace, 200 → 503 → 200, four passing assertions, exact revision and source bytes, plus a copied-workspace HTTP guard confirming the final state |
+| Q15 and Q26 failure and shutdown | Public runtime contracts, invalid and deferred scenarios, fail-fast assertions, real engine failures, timeouts, cancellation, interrupted delivery, partial startup, listener cleanup and reservation reuse |
+| Q19 interactive Control compatibility | The guarded Control suite exercises the shared runtime with the Payments listener and journal and retains PR #16's authorization safeguards |
+| Q20–Q22 limits and safe reporting | Pointer safety, exact resource and native HTTP parser boundaries, repeat-header assertions, no redirect following and reports free of payloads and header values |
+
+M3.1a and M3.1b passed independent source and three-platform hosted acceptance at `2b79a17a8e1b1b48a0242f840a30f7fdf8e8e034`. All five required hosted checks passed. Q13 and the remaining replay and failure requirements stay with M3.2. Q16 still requires Studio run parity in M4.2. Distribution and release-level performance retain their own gates. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984) · [Acceptance evidence](implementation-status.md#m31-final-independent-acceptance)
+
 M4.1 exercises Q19 on actual HTTP sockets, the read-only load and diagnostic portion of Q04, and the listener teardown portion of Q26. The Studio browser journey covers the shell-specific portions of Q02, Q23 and Q24, including loopback-only traffic, keyboard access, two themes, responsive layout and 200% CSS zoom. The formatter, installed graph and browser asset notices contribute to Q01 and Q25. Independent acceptance covers this M4.1 scope. The release criteria retain their existing gates. [M4.1 acceptance](implementation-status.md#m41-final-independent-acceptance)
 
 The [checkout reference workspace](../examples/checkout/README.md) provides the maintained definitions for future acceptance tests. M0.06 verifies file references, static response and assertion consistency, and relocation to a renamed temporary directory. Q14 still requires real HTTP execution, evaluated assertions and observed state changes. The UI, storage, engine, replay, CLI parity and import gates remain pending. [M0.06 evidence](implementation-status.md#m006-checkout-reference-workspace-verification)
