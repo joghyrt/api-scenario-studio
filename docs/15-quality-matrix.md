@@ -6,7 +6,7 @@ The [approved MVP allocation](23-product-first-mvp.md#studio-stack-and-release-b
 
 ## Runtime verification
 
-Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 (supported range: `>=22.21.0 <23.0.0`). Check dependency and tooling compatibility using package metadata and applicable tests. A major version change requires explicit maintainer approval and a documented architecture decision. Node.js 22.23.5 is pinned for development and CI, and npm 10.9.9 is pinned for development. Run the explicit runtime guard before the clean install.
+Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 (supported range: `>=22.21.0 <23.0.0`). Check dependency and tooling compatibility using package metadata and applicable tests. A major version change requires explicit maintainer approval and a documented architecture decision. Node.js 22.21.0 and its bundled npm 10.9.4 are pinned for development and CI. Run the explicit runtime guard before the clean install.
 
 ## Foundation evidence
 

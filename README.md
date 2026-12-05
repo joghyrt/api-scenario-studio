@@ -8,9 +8,9 @@ Start a stateful HTTP mock or run a static scenario from a validated Workspace v
 
 ## Development prerequisites
 
-Use Node.js **22.23.5** for development and CI and npm **10.9.9** for development. The application runtime and workspace packages support Node.js `>=22.21.0 <23.0.0`. `.node-version`, `.nvmrc` and the `packageManager` field record the exact toolchain versions. Automatic selection depends on the tools installed in your environment. The root lockfile pins **TypeScript 6.0.3**, **ESLint 10.16.0**, **@eslint/js 10.0.1**, **typescript-eslint 8.74.0** and **globals 17.15.0** as development dependencies.
+Use Node.js **22.21.0** and its bundled npm **10.9.4** for development and CI. The application runtime and workspace packages support Node.js `>=22.21.0 <23.0.0`. `.node-version`, `.nvmrc` and the `packageManager` field record the exact toolchain versions. Automatic selection depends on the tools installed in your environment. The root lockfile pins **TypeScript 6.0.3**, **ESLint 10.16.0**, **@eslint/js 10.0.1**, **typescript-eslint 8.74.0** and **globals 17.15.0** as development dependencies.
 
-From the repository root, confirm the active versions, run both guards, and install from the root lockfile. This sequence was verified on Windows with npm 10.9.9.
+From the repository root, confirm the active versions, run both guards, and install from the root lockfile.
 
 ```sh
 node --version
@@ -129,7 +129,7 @@ The private `@api-scenario-studio/model` workspace exports JSON types, the schem
 
 The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises the built packages, HTTP mocks and CLI scenarios on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01, final M1.02 and merged M1.03 and M1.04 revisions. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893) · [M1.03 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46906133287) · [M1.04 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089)
 
-Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
+Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory. Use a checkout directory named `api-scenario-studio` for SBOM verification. npm derives the root component display name from the directory basename.
 
 ```sh
 npm audit --include=dev --audit-level=info
