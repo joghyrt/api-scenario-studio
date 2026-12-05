@@ -10,16 +10,18 @@ const maxHeaderCount = 128;
 const maxBodyBytes = 1_024;
 const unsafeHeaderNames = new Set(['__proto__', 'constructor', 'prototype']);
 
-function readHeaders(raw: readonly string[]): ReadonlyMap<string, readonly string[]> | 'invalid' | 'limit' {
+function normalizeHeaders(raw: readonly string[]): ReadonlyMap<string, readonly string[]> | 'invalid' | 'limit' {
   if (raw.length > maxHeaderCount * 2) return 'limit';
   const headers = new Map<string, string[]>();
   let bytes = 2; // The terminating CRLF.
   for (let index = 0; index < raw.length; index += 2) {
-    const name = raw[index]?.toLowerCase();
+    const rawName = raw[index];
     const value = raw[index + 1];
-    if (name === undefined || value === undefined || unsafeHeaderNames.has(name)) return 'invalid';
+    if (rawName === undefined || value === undefined) return 'invalid';
+    const name = rawName.toLowerCase();
+    if (unsafeHeaderNames.has(name)) return 'invalid';
     // The HTTP/1 parser exposes header octets as one-byte characters.
-    bytes += name.length + value.length + 4; // Colon, space and CRLF.
+    bytes += rawName.length + value.length + 4; // Colon, space and CRLF.
     if (bytes > maxHeaderBytes) return 'limit';
     const values = headers.get(name);
     if (values === undefined) headers.set(name, [value]);
@@ -73,7 +75,7 @@ export function createSecurity() {
     });
 
     const { rawHeaders, socket, url } = request.raw;
-    const headers = readHeaders(rawHeaders);
+    const headers = normalizeHeaders(rawHeaders);
     if (typeof headers === 'string') return rejectHeaders(reply, headers);
     const authority = `${host}:${String(socket.localPort)}`;
     const hosts = headers.get('host');
@@ -115,7 +117,7 @@ export function createSecurity() {
   }
 
   function exchange(request: FastifyRequest, reply: FastifyReply): FastifyReply {
-    const headers = readHeaders(request.raw.rawHeaders);
+    const headers = normalizeHeaders(request.raw.rawHeaders);
     if (typeof headers === 'string') return rejectHeaders(reply, headers);
     if (bootstrap === undefined || !matches(headers.get('x-studio-bootstrap'), bootstrap)) {
       return fail(reply, 401, 'CONTROL_BOOTSTRAP', 'The Studio launch link is invalid or has already been used.');

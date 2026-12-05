@@ -208,27 +208,33 @@ test('Control API admits only the local Host, browser Origin, one-time bootstrap
   await expectError(await get(base + '/health', { 'x-forwarded-host': new URL(server.origin).host }), 401, 'CONTROL_SESSION');
   await expectError(await post(base + '/session', { ...boot, origin: 'http://127.0.0.1:1' }), 403, 'CONTROL_ORIGIN');
   await expectError(await post(base + '/session', { ...boot, 'sec-fetch-site': 'cross-site' }), 403, 'CONTROL_ORIGIN');
-  await expectError(await post(base + '/session', { ...boot, 'x-studio-bootstrap': 'wrong' }), 401, 'CONTROL_BOOTSTRAP');
+  await expectError(await post(base + '/session', { origin: server.origin }), 401, 'CONTROL_BOOTSTRAP');
+  const incorrectBootstrap = (token.startsWith('a') ? 'b' : 'a') + token.slice(1);
+  await expectError(await post(base + '/session', { ...boot, 'x-studio-bootstrap': incorrectBootstrap }), 401, 'CONTROL_BOOTSTRAP');
 
   const session = await exchange(server);
   assert.match(session.sessionToken, /^[\w-]{43}$/u);
   assert.match(session.csrfToken, /^[\w-]{43}$/u);
   assert.equal(new Set([token, session.sessionToken, session.csrfToken]).size, 3);
   await expectError(await post(base + '/session', boot), 401, 'CONTROL_BOOTSTRAP');
+  await expectError(await get(base + '/workspace'), 401, 'CONTROL_SESSION');
   await expectError(await get(base + '/workspace', { authorization: `Bearer ${token}` }), 401, 'CONTROL_SESSION');
   const read = { authorization: `Bearer ${session.sessionToken}` };
   const start = base + '/services/catalog/start';
   await expectError(await post(start, { ...read, 'x-studio-csrf': session.csrfToken }), 403, 'CONTROL_ORIGIN');
   await expectError(await post(start, { ...read, origin: server.origin }), 403, 'CONTROL_CSRF');
+  await expectError(await post(start, { ...read, origin: server.origin, 'x-studio-csrf': session.sessionToken }), 403, 'CONTROL_CSRF');
   await expectError(await post(start, { ...read, origin: 'null', 'x-studio-csrf': session.csrfToken }), 403, 'CONTROL_ORIGIN');
   await expectError(await get(base + '/workspace', { ...read, 'sec-fetch-site': 'same-site' }), 403, 'CONTROL_ORIGIN');
-  const body = await fetch(start, {
-    method: 'POST',
-    headers: { ...read, origin: server.origin, 'x-studio-csrf': session.csrfToken },
-    body: 'x'.repeat(1_025),
-    signal: AbortSignal.timeout(3_000),
-  });
-  await expectError(body, 413, 'CONTROL_BODY_LIMIT');
+  for (const [bytes, status, code] of [[1_024, 400, 'CONTROL_BODY'], [1_025, 413, 'CONTROL_BODY_LIMIT']]) {
+    const response = await fetch(start, {
+      method: 'POST',
+      headers: { ...read, origin: server.origin, 'x-studio-csrf': session.csrfToken },
+      body: 'x'.repeat(bytes),
+      signal: AbortSignal.timeout(3_000),
+    });
+    await expectError(response, status, code);
+  }
   const details = await (await get(base + '/services/catalog', read)).json();
   assert.deepEqual(details.listener, { state: 'stopped' });
 });

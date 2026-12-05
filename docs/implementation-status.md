@@ -34,6 +34,8 @@ The Windows x64 loopback regressions exercised unsafe names before and after aut
 
 Both guards and the scripts-disabled install passed. The focused run passed 7 tests. `npm run verify` passed 443 runtime tests and the public declaration checks, with the existing Windows skip for POSIX permissions. Formatting, six Lightning CSS guard cases, guarded Studio Vite and five browser cases passed. The production-only install passed 14 guarded CLI, Control and Catalog tests. It contained 57 external package paths and zero native addons. Full and runtime audits both reported zero application-graph findings. The verified SBOM matched the reviewed inventory of 174 components and 289 edges. Pins, lockfile, manifests and CI workflow are byte-identical to the reviewed head.
 
+The follow-up added checks for missing and incorrect credentials across bootstrap, session and CSRF, plus the 1,024-byte body boundary and the first byte over it. The same Windows x64 verification, browser and supply-chain checks passed again. The isolated production-only recheck passed 15 cases, including bundled Studio assets and notices, an authenticated Catalog probe and listener shutdown. The SBOM matched the prior component records and dependency edges.
+
 The application mitigation leaves the Node.js binary and npm's bundled vulnerabilities in place. Installed source inspection found that archive extraction proceeds while integrity is checked on the incoming compressed stream. The downgrade assessment records the archive trust assumptions, remaining HTTP/TLS and toolchain risks, and the M6.1 review gate. [Downgrade assessment](10-security.md#2026-12-05-toolchain-downgrade)
 
 ## Milestones

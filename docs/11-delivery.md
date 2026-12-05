@@ -28,6 +28,8 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 
 The core MVP releases after M6. M5 is outside that gate. Later expand graph editing, schema conformance, migration adapters, run comparison and optional integration with an actual local application. Keep work in small reviewable increments and document the supported scope.
 
+Before M6.1 release, review current advisories for the exact Node.js and npm distributions, their bundled components and the intended release artifacts. Record the disposition of unresolved findings and obtain maintainer acceptance of material residual risk. [Toolchain security assessment](10-security.md#2026-12-05-toolchain-downgrade)
+
 ### M1 work breakdown
 
 | Task | Deliverable |
