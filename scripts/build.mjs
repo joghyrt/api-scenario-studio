@@ -17,3 +17,14 @@ for (const name of ['common', 'workspace', 'service', 'scenario']) {
   copyFileSync(source, target);
   if (sha256(source) !== sha256(target)) throw new Error(`Schema artifact hash mismatch for ${relative}.`);
 }
+
+const guarded = fileURLToPath(new URL('scripts/run-guarded-node.mjs', root));
+execFileSync(process.execPath, [guarded, 'node_modules/vite/bin/vite.js', 'build', 'apps/studio'], {
+  cwd: root, stdio: 'inherit',
+});
+const sourceAssets = new URL('apps/studio/dist/', root);
+const packagedAssets = new URL('apps/cli/dist/studio/', root);
+mkdirSync(new URL('assets/', packagedAssets), { recursive: true });
+for (const path of ['index.html', 'third-party-licenses.txt', 'assets/studio.js', 'assets/studio.css']) {
+  copyFileSync(new URL(path, sourceAssets), new URL(path, packagedAssets));
+}

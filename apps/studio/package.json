@@ -1,0 +1,17 @@
+{
+  "name": "@api-scenario-studio/studio",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22.21.0 <23.0.0" },
+  "devDependencies": {
+    "@api-scenario-studio/control-server": "0.1.0",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.1"
+  }
+}

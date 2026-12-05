@@ -45,6 +45,8 @@ Controlled copies of checkout cover service and scenario edits, manifest reorder
 
 ## Product acceptance criteria
 
+M4.1 exercises Q19 on actual HTTP sockets, the read-only load and diagnostic portion of Q04, and the listener teardown portion of Q26. The Studio browser journey covers the shell-specific portions of Q02, Q23 and Q24, including loopback-only traffic, keyboard access, two themes, responsive layout and 200% CSS zoom. The formatter, installed graph and browser asset notices contribute to Q01 and Q25. Independent acceptance covers this M4.1 scope. The release criteria retain their existing gates. [M4.1 acceptance](implementation-status.md#m41-final-independent-acceptance)
+
 The [checkout reference workspace](../examples/checkout/README.md) provides the maintained definitions for future acceptance tests. M0.06 verifies file references, static response and assertion consistency, and relocation to a renamed temporary directory. Q14 still requires real HTTP execution, evaluated assertions and observed state changes. The UI, storage, engine, replay, CLI parity and import gates remain pending. [M0.06 evidence](implementation-status.md#m006-checkout-reference-workspace-verification)
 
 | ID | Priority | Verification | Pass condition |

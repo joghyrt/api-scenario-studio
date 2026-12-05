@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "types": ["node"],
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "tsBuildInfoFile": "./dist/control-server.tsbuildinfo"
+  },
+  "references": [
+    { "path": "../model" },
+    { "path": "../mock-runtime" },
+    { "path": "../storage" }
+  ],
+  "include": ["src/**/*.ts"]
+}

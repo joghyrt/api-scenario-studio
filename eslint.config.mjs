@@ -326,7 +326,7 @@ export default defineConfig(
   },
   {
     name: 'development/node-esm',
-    files: ['scripts/**/*.{js,mjs}', 'apps/cli/bin/*.mjs'],
+    files: ['scripts/**/*.{js,mjs}', 'apps/cli/bin/*.mjs', 'apps/studio/vite.config.mjs'],
     ignores: ['scripts/**/*.test.{js,mjs}'],
     ...nodeEsm,
   },
@@ -336,13 +336,19 @@ export default defineConfig(
       'scripts/**/*.test.{js,mjs}',
       '{apps,packages}/*/tests/**/*.{js,mjs}',
       'tests/integration/**/*.{js,mjs}',
+      'tests/e2e/**/*.{js,mjs}',
     ],
     ...nodeEsm,
   },
   {
     name: 'development/eslint-config',
-    files: ['eslint.config.mjs'],
+    files: ['eslint.config.mjs', 'eslint.format.config.mjs'],
     ...nodeEsm,
+  },
+  {
+    name: 'studio/browser-acceptance',
+    files: ['tests/e2e/**/*.{js,mjs}'],
+    languageOptions: { globals: { document: 'readonly', window: 'readonly', getComputedStyle: 'readonly' } },
   },
   {
     name: 'workspaces/production-typescript',

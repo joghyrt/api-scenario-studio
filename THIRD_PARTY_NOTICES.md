@@ -9,6 +9,7 @@
 | @eslint/js | 10.0.1 | MIT | [ESLint JavaScript configs](https://github.com/eslint/eslint/tree/main/packages/js) | `node_modules/@eslint/js/LICENSE` | Reviewed, direct development |
 | typescript-eslint | 8.74.0 | MIT | [typescript-eslint](https://github.com/typescript-eslint/typescript-eslint) | `node_modules/typescript-eslint/LICENSE` | Reviewed, direct development |
 | globals | 17.15.0 | MIT | [globals](https://github.com/sindresorhus/globals) | `node_modules/globals/license` | Reviewed, direct development |
+| @stylistic/eslint-plugin | 6.0.1 | MIT | [ESLint Stylistic v6.0.1](https://github.com/eslint-stylistic/eslint-stylistic/tree/v6.0.1) | `node_modules/@stylistic/eslint-plugin/LICENSE` and the bundled notices below | Direct development, formatter only |
 
 TypeScript is a root development dependency. The model's runtime output imports no compiler code. The installed third-party notice includes attributions and terms for DefinitelyTyped, Unicode and WebGL material. Preserve the upstream license and notices with any future redistribution of the compiler.
 
@@ -45,7 +46,39 @@ On 2026-12-01, the npm registry still identified Prettier 3.10.1 as the latest s
 
 The verified `@stylistic/eslint-plugin@6.0.1` archive uses MIT, supports Node.js 22 from 22.13.0 and declares an ESLint 10 peer range. Its five runtime package requirements can use versions already resolved in the development graph. The optional Oxlint peer is unnecessary with ESLint. The archive has no install hooks or native addon. Its `dist/vendor.js` includes code from `@typescript-eslint/utils@8.72.2` and `escape-string-regexp@5.0.0`, also MIT. The archive has a project license file. Separate bundled-component terms and attribution require follow-up before approval. The targeted OSV query found no matches for the plugin and the two identified bundled versions. ESLint Stylistic can lint JS, TS and JSX/TSX and provide a read-only lint check with the existing parser. Using it for JSON requires additional reviewed tooling. TypeScript 6 rule behavior, compatibility with existing lint rules and a deterministic cross-platform formatting pass remain unverified. [Registry metadata](https://registry.npmjs.org/@stylistic%2Feslint-plugin/6.0.1) · [Stylistic documentation](https://eslint.style/guide/getting-started) · [Bundling configuration](https://github.com/eslint-stylistic/eslint-stylistic/blob/v6.0.1/packages/eslint-plugin/tsdown.config.ts)
 
-M0.07a proposed retaining ESLint, EditorConfig and Git text conventions through M3. The maintainer approved that scope in M0.07b and moved the seven historical formatting criteria to the beginning of M4. Prettier 3.10.1 and ESLint Stylistic 6.0.1 remain reviewed candidates outside the installation. The existing BlueOak exceptions cover the same two exact versions. M4 requires approval of the selected exact distribution, its scope, bundled notices and the disposition of advisory findings before adding configuration, commands or CI enforcement. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
+M0.07a proposed retaining ESLint, EditorConfig and Git text conventions through M3. The maintainer approved that scope in M0.07b and moved the seven historical formatting criteria to the beginning of M4. The maintainer selected ESLint Stylistic 6.0.1 for M4. [M4 formatter prerequisite](docs/11-delivery.md#m4-formatter-prerequisite)
+
+### ESLint Stylistic 6.0.1 bundled MIT notices
+
+The archive manifest's `inlinedDependencies` and `dist/vendor.js` both identify `@typescript-eslint/utils@8.72.2` and `escape-string-regexp@5.0.0`. OSV returned no matches for the formatter and the two exact bundled versions. Retain the formatter's installed MIT text and the following upstream notices with any copy of the bundled distribution. [@typescript-eslint/utils archive](https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.72.2.tgz) · [escape-string-regexp archive](https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-5.0.0.tgz)
+
+```text
+MIT License
+
+@typescript-eslint/utils@8.72.2
+Copyright (c) 2019 typescript-eslint and other contributors
+
+escape-string-regexp@5.0.0
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ### CI actions
 
@@ -111,6 +144,10 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+### Control Server runtime
+
+Fastify 5.12.8 is a direct dependency of the private Control Server workspace. Its MIT text at `node_modules/fastify/LICENSE` carries copyright © 2016–present The Fastify team. Keep the resolved transitive licenses with the installed dependency distributions. `abstract-logging@2.0.1` declares MIT in its manifest and refers to author James Sumners's MIT copyright and terms from its installed `Readme.md`. [Fastify v5.12.8](https://github.com/fastify/fastify/tree/v5.12.8) · [abstract-logging revision](https://github.com/jsumners/abstract-logging/tree/80dfaef91ee87008f4ed2b6e78921d383bccd406) · [Author license](https://jsumners.mit-license.org/) · [Reviewed installed graph](docs/24-m41-dependency-review.md#installed-graph)
+
 ## Planned assets and dependencies
 
 The existing design prototype uses system fallback fonts. Update the inventory with final versions, copyright texts, license files and upstream URLs before distributing software.
@@ -118,8 +155,18 @@ The existing design prototype uses system fallback fonts. Update the inventory w
 | Asset/dependency | Proposed version | License status | Required action |
 |---|---|---|---|
 | Medeo Sans / Mono | 1.1.0 | OFL-1.1 verified upstream | Obtain original WOFF2 and copy upstream OFL.txt and credits; retain separately from software license |
-| React / Vite / Fastify | TBD | Audit exact versions and transitives | Record SPDX, source, notices and distributions |
+| React / React DOM / Vite | 19.3.1 / 19.3.1 / 8.4.1 | MIT root packages | Resolve Vite's native dependency gates and preserve exact browser artifact notices |
+| Playwright Core | 1.65.2 | Apache-2.0 with bundled component sidecars | Test-only. Retain the distribution notices and sidecars with the development tool. |
+| Google Chrome for Testing Headless Shell | 159.0.8154.6, Playwright revision 1255 | Chromium BSD terms and bundled licenses | Test-only. The vendor archives carry `ABOUT` (Google LLC and Chromium attribution) and `LICENSE.headless_shell` (Chromium Authors and bundled notices). Preserve both with any copy of the binary. |
 | Contract validator / YAML parser / test tools | TBD | Audit exact versions and transitives | Record SPDX, source, notices and distributions |
 | Icons | Original or vetted Lucide | Audit chosen assets | Preserve required license text |
+
+The maintainer approved the Lightning CSS 1.33.0 build-time exception and the bundled Playwright `minimatch@10.2.5` exception. The Cargo component findings, Playwright advisory ranges and residual risks are recorded in the [M4.1 dependency review](docs/24-m41-dependency-review.md).
+
+The maintainer approved MPL-2.0 exceptions for `cssparser@0.37.0`, `cssparser-color@0.5.0` and `cssparser-macros@0.7.0` inside the Lightning CSS 1.33.0 build dependency only. The archives retain their upstream source headers and share the preserved license text. The exact revision, manifest attribution and executable-form conditions are in the [Servo exception table](docs/24-m41-dependency-review.md#exact-servo-exceptions-for-review). [Preserved MPL text](docs/licenses/servo-MPL-2.0.txt) · [Native graph follow-up](docs/24-m41-dependency-review.md#rolldown-and-oxc-follow-up)
+
+## Studio browser distribution
+
+The Vite-generated `third-party-licenses.txt` accompanies the CLI's frontend assets and opens in a separate local browser tab. It retains the full MIT terms and copyright © Meta Platforms, Inc. and affiliates for React 19.3.1, React DOM 19.3.1 and Scheduler 0.28.0. The archive license texts are `node_modules/react/LICENSE`, `node_modules/react-dom/LICENSE` and `node_modules/scheduler/LICENSE`. The Vite and Rolldown build notices and Playwright Core package sidecars remain in their development/test distributions. Playwright's separate browser preparation can also provision FFmpeg revision 1013 (the Windows archive includes `COPYING.LGPLv2.1`) and Winldd revision 1007 on Windows. The application runtime and screenshots contain no test binaries. [React 19.3.1 source](https://github.com/facebook/react/tree/v19.3.1) · [Browser provenance and notices](docs/24-m41-dependency-review.md#chrome-headless-shell-provenance-and-risk)
 
 Source: https://github.com/DNFDEVS/medeo-font/blob/main/OFL.txt. Do not ship fonts under Apache-2.0. No copied competitor code in this package.
