@@ -94,9 +94,12 @@ test('real Control API opens checkout, runs Catalog and inspects the shared mock
   assert.equal(paymentStart.status, 200);
   const payments = (await paymentStart.json()).url;
   for (const status of [503, 200, 404]) {
-    assert.equal((await post(payments + '/payments')).status, status);
+    const reply = await post(payments + '/payments');
+    assert.equal(reply.status, status);
+    await reply.arrayBuffer();
   }
   assert.equal((await post(base + '/services/payments/stop', write)).status, 200);
+  await assert.rejects(post(payments + '/payments'), (error) => error.cause?.code === 'ECONNREFUSED');
   const probe = base + '/services/catalog/requests/product-found';
   await expectError(await post(probe, write), 409, 'SERVICE_BUSY');
 

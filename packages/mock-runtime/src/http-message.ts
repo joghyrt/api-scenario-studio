@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { validateHeaderName, validateHeaderValue } from 'node:http';
+import { STATUS_CODES, validateHeaderName, validateHeaderValue } from 'node:http';
 import type { HeaderMap, ResponseDefinition } from '@api-scenario-studio/model';
 import type { DeepReadonly, ReadonlyJsonValue } from '@api-scenario-studio/storage';
 import { isUnsafeKey } from './request-target.js';
@@ -106,18 +106,23 @@ export function prepareResponse(
   const { text, length } = staticBody(body, headers, refuse);
   if (status !== 204 && status !== 304) headers.set('content-length', [String(length)]);
 
-  // Budget the largest managed connection fields Node may generate, plus Date if omitted.
-  let count = 3; // Connection, Keep-Alive and X-Correlation-Id.
-  let bytes = 2 + 'Connection: keep-alive\r\nKeep-Alive: timeout=5\r\n'.length +
-    'X-Correlation-Id: \r\n'.length + correlationIdLength;
-  if (!headers.has('date')) {
-    count += 1;
-    bytes += 'Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n'.length;
-  }
-  for (const [name, values] of headers) {
+  // Budget the largest managed fields Node may generate, plus Date if omitted.
+  const managed = new Map([
+    ['connection', ['keep-alive']], ['keep-alive', ['timeout=5']],
+    ['x-correlation-id', ['0'.repeat(correlationIdLength)]],
+  ]);
+  if (!headers.has('date')) managed.set('date', ['Thu, 01 Jan 1970 00:00:00 GMT']);
+  let count = 0;
+  let fieldBytes = 0;
+  for (const [name, values] of [...managed, ...headers]) {
     count += values.length;
-    for (const value of values) bytes += Buffer.byteLength(value) + name.length + 4;
+    for (const value of values) fieldBytes += Buffer.byteLength(value) + name.length;
   }
-  if (count > MAX_HEADER_COUNT || bytes > MAX_HEADER_BYTES) throw refuse('exceeds the HTTP response header limits.');
+  const bytes = fieldBytes + count * 4 + 2;
+  // The native parser counts reason phrase and field bytes, and rejects at its ceiling.
+  const parserBytes = fieldBytes + (STATUS_CODES[status] ?? 'unknown').length;
+  if (count > MAX_HEADER_COUNT || bytes > MAX_HEADER_BYTES || parserBytes >= MAX_HEADER_BYTES) {
+    throw refuse('exceeds the HTTP response header limits.');
+  }
   return { status, headers, body: text, delayMs, workBytes: length + bytes };
 }

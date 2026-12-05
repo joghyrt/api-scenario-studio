@@ -10,9 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { openMockContext, startMockListener } from '@api-scenario-studio/mock-runtime';
 import { authorizeWorkspaceRoot, loadWorkspace } from '@api-scenario-studio/storage';
-import { listen } from '../../packages/mock-runtime/dist/listener.js';
-import { prepareRules } from '../../packages/mock-runtime/dist/rules.js';
-import { copyState } from '../../packages/mock-runtime/dist/state.js';
+import { openOwnedContext } from '../../packages/mock-runtime/dist/context.js';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
 const options = { timeout: 20_000 };
@@ -65,6 +63,12 @@ async function legacy(t, definition) {
   return listener;
 }
 
+async function openOwned(t, revision, services) {
+  const owned = await openOwnedContext(revision, services, false);
+  t.after(() => owned.context.close());
+  return owned;
+}
+
 async function until(check) {
   const signal = AbortSignal.timeout(6_000);
   while (!check()) await delay(5, undefined, { signal });
@@ -109,48 +113,37 @@ test('effect and resource failures roll back state, sequence and committed metad
     },
     rule('fallback' + path, path, 204),
   ]);
-  const initial = copyState({ n: 0, items: Array.from({ length: 4_500 }, () => 1) });
-  const commits = [];
-  let order = 0;
-  const listener = await listen({
-    port: 0, initial,
-    rules: prepareRules(service(initial.value, [...rules, guard('proof', '/check', [predicate('/n', 0)])])),
-  }, {
-    accepting: () => true, checkState() {}, commit: () => ++order,
-    record(entry, commit) { commits.push({ entry, commit }); },
-  });
-  t.after(() => listener.close());
+  const initial = { n: 0, items: Array.from({ length: 4_500 }, () => 1) };
+  const owned = await openOwned(t, '', [service(initial, [...rules, guard('proof', '/check', [predicate('/n', 0)])])]);
+  const listener = owned.context.getListener('test');
   for (const [path, , code] of failures) {
     for (let repetition = 0; repetition < 2; repetition += 1) {
-      const { status, body } = await call(listener.view, path);
+      const { status, body } = await call(listener, path);
       assert.equal(status, 500);
       assert.equal(JSON.parse(body).code, code);
     }
   }
-  assert.equal(commits.length, 6);
-  assert.ok(commits.every(({ entry, commit }) => entry.sequencePosition === undefined && commit === undefined));
-  assert.equal((await call(listener.view, '/check')).status, 204);
-  assert.equal(commits.at(-1).commit, 1);
+  const { entries } = owned.recentDecisions();
+  assert.equal(entries.length, 6);
+  assert.ok(entries.every(({ record, commitOrder }) => record.sequencePosition === undefined && commitOrder === undefined));
+  assert.equal((await call(listener, '/missing')).status, 404);
+  assert.equal(owned.recentDecisions().entries.at(-1).commitOrder, undefined);
+  assert.equal((await call(listener, '/check')).status, 204);
+  assert.equal(owned.recentDecisions().entries.at(-1).commitOrder, 1);
 });
 
 test('same-context requests commit without lost updates before delayed completion; incomplete requests leave no transition',
   options, async (t) => {
-    const initial = copyState({ n: 0 });
     const inc = { op: 'increment', pointer: '/n', value: 1 };
-    const committed = [];
-    const completed = [];
-    const listener = await listen({
-      port: 0, initial, rules: prepareRules(service(initial.value, [
-        rule('slow', '/slow', 200, { effects: [inc], response: { status: 200, delayMs: 8_000 } }),
-        rule('inc', '/inc', 200, { effects: [inc] }),
-        guard('proof', '/check', [predicate('/n', 33)]),
-      ])),
-    }, {
-      accepting: () => true, checkState() {},
-      commit() { return committed.push(committed.length + 1); },
-      record(entry, commit) { completed.push({ entry, commit }); },
-    });
-    t.after(() => listener.close());
+    const main = service({ n: 0 }, [
+      rule('slow', '/slow', 200, { effects: [inc], response: { status: 200, delayMs: 8_000 } }),
+      rule('inc', '/inc', 200, { effects: [inc] }),
+      guard('first', '/first', [predicate('/n', 1)]),
+      guard('proof', '/check', [predicate('/n', 33)]),
+    ]);
+    const sibling = { ...service({}, [rule('sibling', '/', 200)]), id: 'sibling' };
+    const [owned, independent] = await Promise.all([openOwned(t, '', [main, sibling]), openOwned(t, '', [sibling])]);
+    const listener = owned.getListener('test');
     const socket = createConnection({ host: '127.0.0.1', port: listener.port });
     t.after(() => socket.destroy());
     const signal = AbortSignal.timeout(6_000);
@@ -160,22 +153,34 @@ test('same-context requests commit without lost updates before delayed completio
     socket.end();
     socket.resume();
     await until(() => listener.idle());
-    assert.equal(committed.length, 0);
+    assert.equal(owned.recentDecisions().entries.at(-1).commitOrder, undefined);
     const abort = new AbortController();
     t.after(() => abort.abort());
     const slow = assert.rejects(call(listener.view, '/slow', { signal: abort.signal }), { code: 'ABORT_ERR' });
-    await until(() => committed.length === 1);
+    while ((await call(listener.view, '/first')).status !== 204) await delay(5, undefined, { signal });
     assert.equal(listener.resetSequences(), false);
+    assert.equal((await call(owned.context.getListener('sibling'), '/')).status, 200);
+    assert.equal((await call(independent.context.getListener('sibling'), '/')).status, 200);
+    assert.deepEqual(independent.recentDecisions().entries.map(({ commitOrder }) => commitOrder), [1]);
     const outcomes = await Promise.all(Array.from({ length: 32 }, () => call(listener.view, '/inc')));
     assert.ok(outcomes.every(({ status }) => status === 200));
     assert.equal((await call(listener.view, '/check')).status, 204);
     abort.abort();
     await slow;
     await until(() => listener.idle());
-    assert.deepEqual(completed.filter(({ commit }) => commit !== undefined).map(({ commit }) => commit),
-      [...committed.slice(1), 1]);
-    assert.equal(completed.at(-1).entry.delivery, 'interrupted');
-    assert.equal(completed.at(-1).entry.status, null);
+    const { entries: completed } = owned.recentDecisions();
+    const orders = completed.flatMap(({ commitOrder }) => commitOrder === undefined ? [] : [commitOrder]);
+    assert.deepEqual(orders.slice(0, 2), [2, 3]);
+    assert.deepEqual(orders.slice(2, -2).sort((a, b) => a - b), Array.from({ length: 32 }, (_, index) => index + 4));
+    assert.deepEqual(orders.slice(-2), [36, 1]);
+    assert.equal(completed.find(({ commitOrder }) => commitOrder === 3).record.serviceId, 'sibling');
+    assert.equal(completed.at(-1).record.delivery, 'interrupted');
+    assert.equal(completed.at(-1).record.status, null);
+    assert.ok(owned.context.recentRequests().entries.every((entry) => !('commitOrder' in entry)));
+    assert.deepEqual(owned.context.reset(), { status: 'reset' });
+    assert.deepEqual(owned.recentDecisions(), { entries: [], dropped: 0 });
+    assert.equal((await call(listener.view, '/inc')).status, 200);
+    assert.equal(owned.recentDecisions().entries[0].commitOrder, 1);
 });
 
 test('contexts expose owned journals, restore state while idle and independently close', options, async (t) => {
@@ -238,7 +243,9 @@ test('a busy context rejects reset and journals retain exact caps with explicit 
   const catalog = JSON.parse(await readFile(file, 'utf8'));
   catalog.rules.push({ ...rule('slow', '/slow', 200), response: { status: 200, delayMs: 8_000 } });
   await writeFile(file, JSON.stringify(catalog));
-  const context = await open(t, await load(workspace), { serviceIds: ['catalog'] });
+  const snapshot = await load(workspace);
+  const owned = await openOwned(t, snapshot.revision, [snapshot.getService('catalog')]);
+  const { context } = owned;
   const listener = context.getListener('catalog');
   const raw = createConnection({ host: '127.0.0.1', port: Number(new URL(listener.url).port) });
   t.after(() => raw.destroy());
@@ -259,6 +266,12 @@ test('a busy context rejects reset and journals retain exact caps with explicit 
   assert.equal((await call(listener, '/products/1')).status, 200);
   assert.equal(context.recentRequests().entries.length, 1_000);
   assert.equal(context.recentRequests().dropped, 1);
+  const { entries, dropped } = owned.recentDecisions();
+  assert.equal(dropped, 1);
+  assert.equal(entries.length, 1_000);
+  assert.deepEqual(entries.map(({ commitOrder }) => commitOrder).sort((a, b) => a - b),
+    Array.from({ length: 1_000 }, (_, index) => index + 2));
+  assert.deepEqual(entries.map(({ record }) => record), context.recentRequests().entries);
   assert.equal(listener.recentRequests().entries.length, 100);
   assert.equal(listener.recentRequests().dropped, 901);
 });

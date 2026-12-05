@@ -135,6 +135,29 @@ test('a follow-up HTTP guard observes the final complete state on the same owned
   assert.deepEqual(result.steps.map((step) => step.decision.matchedRuleId), [...matchIds, 'phase-complete']);
 });
 
+test('runner exchanges an admitted request at the native parser boundary and preflights the first rejected byte',
+  options, async (t) => {
+    const path = '/products/1?sample=' + 'a'.repeat(8_192 - '/products/1?sample='.length);
+    const parserLimit = 16_384 - Buffer.byteLength(path + 'host127.0.0.1:65535content-length0connectionclosex-fill');
+    const workspace = await fixture(t, {
+      [scenarioFile](scenario) {
+        scenario.steps[0].request.path = path;
+        scenario.steps[0].request.headers = { 'x-fill': 'x'.repeat(parserLimit - 1) };
+      },
+    });
+    assertCheckout(await runScenario(await load(workspace), id));
+
+    const file = join(workspace, scenarioFile);
+    const scenario = JSON.parse(await readFile(file, 'utf8'));
+    scenario.steps[0].request.headers['x-fill'] += 'x';
+    await writeFile(file, JSON.stringify(scenario));
+    const spy = t.mock.method(Server.prototype, 'listen');
+    const result = await runScenario(await load(workspace), id);
+    assert.equal(result.status, 'invalid');
+    assert.equal(result.code, 'INVALID_REQUEST');
+    assert.equal(spy.mock.callCount(), 0);
+  });
+
 test('preflight rejects invalid and deferred features and ignores unreferenced services', options, async (t) => {
   const path = await fixture(t, {
     [paymentsFile](service) {

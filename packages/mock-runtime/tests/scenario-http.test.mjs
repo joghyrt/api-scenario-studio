@@ -24,9 +24,11 @@ test('outgoing preflight enforces exact header and body limits, including manage
   );
   assert.ok(prepareStep(step({ headers: { 'x-fill': 'a'.repeat(atHeaderLimit) } })));
   assert.throws(() => prepareStep(step({ headers: { 'x-fill': 'a'.repeat(atHeaderLimit + 1) } })), { code: 'INVALID_REQUEST' });
-  assert.throws(() => prepareStep(step({
-    path: '/' + 'a'.repeat(8_191), headers: { 'x-fill': 'a'.repeat(atHeaderLimit) },
-  })), { code: 'INVALID_REQUEST' });
+  const path = '/' + 'a'.repeat(8_191);
+  const atParserLimit = 16_384 - Buffer.byteLength(path + 'host127.0.0.1:65535content-length0connectionclosex-fill');
+  assert.ok(prepareStep(step({ path, headers: { 'x-fill': 'a'.repeat(atParserLimit - 1) } })));
+  assert.throws(() => prepareStep(step({ path, headers: { 'x-fill': 'a'.repeat(atParserLimit) } })),
+    { code: 'INVALID_REQUEST' });
   const exact = 'é'.repeat(1_048_576 / 2);
   const headers = { 'content-type': 'text/plain' };
   assert.equal(prepareStep(step({ method: 'POST', headers, body: exact })).text, exact);

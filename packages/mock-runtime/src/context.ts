@@ -19,6 +19,12 @@ async function closeAll(listeners: Iterable<OwnedListener>): Promise<void> {
 interface OwnedContext {
   readonly context: MockContext;
   getListener(serviceId: string): OwnedListener | undefined;
+  recentDecisions(): { entries: ContextDecision[]; dropped: number };
+}
+
+interface ContextDecision {
+  readonly record: ContextJournal['entries'][number];
+  readonly commitOrder: number | undefined;
 }
 
 export async function openOwnedContext(
@@ -28,7 +34,7 @@ export async function openOwnedContext(
   // Admission counts reserved slots before any bind, including simultaneous opens.
   const reservation = reserve(services.length, 0, run);
   const listeners = new Map<string, OwnedListener>();
-  const recent = journal<ContextJournal['entries'][number]>(1_000);
+  const recent = journal<ContextDecision>(1_000);
   let accepting = false;
   let commitOrder = 0;
   let initialBytes = 0;
@@ -52,10 +58,12 @@ export async function openOwnedContext(
         commit(delta) {
           stateBytes += delta;
           reservation.publishState(stateBytes);
-          commitOrder += 1;
+          commitOrder = commitOrder === Number.MAX_SAFE_INTEGER ? 1 : commitOrder + 1;
           return commitOrder;
         },
-        record(entry) { recent.add(Object.freeze({ ...entry, serviceId })); },
+        record(entry, order) {
+          recent.add(Object.freeze({ record: Object.freeze({ ...entry, serviceId }), commitOrder: order }));
+        },
       }, signal);
       listeners.set(serviceId, listener);
     }
@@ -73,7 +81,10 @@ export async function openOwnedContext(
   const context: MockContext = {
     revision,
     getListener: (serviceId) => listeners.get(serviceId)?.view,
-    recentRequests: recent.recent,
+    recentRequests() {
+      const { entries, dropped } = recent.recent();
+      return { entries: entries.map(({ record }) => record), dropped };
+    },
     reset() {
       if (!accepting) return { status: 'closed' };
       if (run || Array.from(listeners.values()).some((listener) => !listener.idle())) return { status: 'busy' };
@@ -98,7 +109,11 @@ export async function openOwnedContext(
       return closing;
     },
   };
-  return { context: Object.freeze(context), getListener: (serviceId) => listeners.get(serviceId) };
+  return {
+    context: Object.freeze(context),
+    getListener: (serviceId) => listeners.get(serviceId),
+    recentDecisions: recent.recent,
+  };
 }
 
 export async function openMockContext(snapshot: WorkspaceSnapshot, options?: ContextOpenOptions): Promise<ContextOpenResult> {

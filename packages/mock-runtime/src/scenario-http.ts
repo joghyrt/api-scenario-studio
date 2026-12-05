@@ -48,9 +48,9 @@ export function prepareStep(step: DeepReadonly<ScenarioStep>): PreparedStep {
   const raw: string[] = [];
   for (const [name, values] of headers) for (const value of values) raw.push(name, value);
   const withHost = ['host', `${LOOPBACK}:65535`, ...raw];
-  // Node's native parser also counts the request target against its header parser limit.
+  // Node's native parser counts the target and field bytes and rejects at its ceiling.
   const parserBytes = withHost.reduce((bytes, field) => bytes + field.length, path.length);
-  if (parserBytes > MAX_HEADER_BYTES || !(requestHeaders(withHost) instanceof Map)) throw invalid();
+  if (parserBytes >= MAX_HEADER_BYTES || !(requestHeaders(withHost) instanceof Map)) throw invalid();
 
   const assertions = step.assertions.map((assertion): PreparedAssertion => {
     if (assertion.kind === 'status') return assertion;
