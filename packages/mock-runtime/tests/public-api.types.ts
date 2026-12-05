@@ -1,5 +1,7 @@
-import { openMockContext, startMockListener } from '@api-scenario-studio/mock-runtime';
-import type { MockListener, MockListenerView, NoMatchReason, RequestRecord } from '@api-scenario-studio/mock-runtime';
+import { openMockContext, runScenario, startMockListener } from '@api-scenario-studio/mock-runtime';
+import type {
+  MockListener, MockListenerView, NoMatchReason, RequestRecord, RuntimeErrorCode, ScenarioResult,
+} from '@api-scenario-studio/mock-runtime';
 import type { WorkspaceSnapshot } from '@api-scenario-studio/storage';
 
 async function serveCatalog(snapshot: WorkspaceSnapshot): Promise<string | undefined> {
@@ -44,3 +46,27 @@ if (opened.status === 'opened') {
   // @ts-expect-error Failure never exposes a partially initialized context.
   void opened.context;
 }
+
+const run: ScenarioResult = await runScenario(snapshot, 'checkout-recovery', { signal: new AbortController().signal });
+if (run.status === 'infrastructure_error') {
+  const failure: RuntimeErrorCode = run.code;
+  void failure;
+}
+if (run.status === 'passed') {
+  // @ts-expect-error A passed run does not have a terminal error code.
+  void run.code;
+}
+for (const step of run.steps) {
+  if (step.status === 'passed') {
+    void step.decision.correlationId;
+    void step.observedStatus;
+    // @ts-expect-error A step result never exposes the raw response body.
+    void step.body;
+  }
+  if (step.status === 'skipped') {
+    // @ts-expect-error A skipped step has no assertions.
+    void step.assertions;
+  }
+}
+// @ts-expect-error Runner input pins the whole admitted Storage snapshot.
+void runScenario(snapshot.getScenario('checkout-recovery'), 'checkout-recovery');

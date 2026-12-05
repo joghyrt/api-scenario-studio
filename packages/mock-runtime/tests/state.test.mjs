@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_REQUEST_WORK, MAX_STATE_BYTES, reserve, WorkBudget } from '../dist/limits.js';
+import { prepareRules } from '../dist/rules.js';
 import { copyState, planState } from '../dist/state.js';
 
 const set = (pointer, value) => ({ op: 'set', pointer, value });
@@ -68,4 +69,19 @@ test('work and aggregate logical state accounting reject limit plus one and rele
   reservations.at(-1).release();
   last.checkState(MAX_STATE_BYTES);
   last.publishState(MAX_STATE_BYTES);
+});
+
+test('rules admit 256 ordered effects and reject a 257th effect', () => {
+  const effects = Array.from({ length: 256 }, () => increment('/n', 1));
+  const definition = { id: 's', rules: [{
+    id: 'r', priority: 1, match: { method: 'GET', path: '/' }, response: { status: 200 }, effects,
+  }] };
+  assert.equal(transition(copyState({ n: 0 }), prepareRules(definition)[0].effects).value.n, 256);
+  definition.rules[0].response.delayMs = 10_000;
+  assert.equal(prepareRules(definition)[0].responses[0].delayMs, 10_000);
+  definition.rules[0].response.delayMs += 1;
+  assert.throws(() => prepareRules(definition), { name: 'UnsupportedServiceError', message: /delay limit/ });
+  definition.rules[0].response.delayMs = 0;
+  effects.push(increment('/n', 1));
+  assert.throws(() => prepareRules(definition), { name: 'UnsupportedServiceError', message: /256 effect limit/ });
 });

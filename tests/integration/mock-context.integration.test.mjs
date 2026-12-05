@@ -4,7 +4,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,14 @@ async function load(path) {
   const loaded = await loadWorkspace(root.root);
   assert.equal(loaded.status, 'loaded', JSON.stringify(loaded.diagnostics));
   return loaded.snapshot;
+}
+
+async function copyWorkspace(t) {
+  const folder = await mkdtemp(join(tmpdir(), 'studio-context-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const workspace = join(folder, 'copy');
+  await cp(checkout, workspace, { recursive: true });
+  return workspace;
 }
 
 function call({ url }, path, { method = 'GET', signal = AbortSignal.timeout(6_000) } = {}) {
@@ -197,17 +205,15 @@ test('contexts expose owned journals, restore state while idle and independently
 
 test('listener reservations are shared and partial startup, in-flight cancellation and close restore admission',
   options, async (t) => {
-    const folder = await mkdtemp(join(tmpdir(), 'studio-context-'));
-    t.after(() => rm(folder, { recursive: true, force: true }));
-    const file = join(folder, 'copy', 'services', 'payments.json');
-    await cp(checkout, dirname(dirname(file)), { recursive: true });
+    const workspace = await copyWorkspace(t);
+    const file = join(workspace, 'services', 'payments.json');
     const snapshot = await load(checkout);
     const catalog = snapshot.getService('catalog');
     const blocker = await legacy(t, catalog);
     const payments = JSON.parse(await readFile(file, 'utf8'));
     payments.listen.port = Number(new URL(blocker.url).port);
     await writeFile(file, JSON.stringify(payments));
-    const conflicting = await load(dirname(dirname(file)));
+    const conflicting = await load(workspace);
     assert.deepEqual(await openMockContext(conflicting), { status: 'infrastructure_error', code: 'LISTENER_START_FAILED' });
     const abort = new AbortController();
     const opening = openMockContext(snapshot, { signal: abort.signal });
@@ -225,3 +231,97 @@ test('listener reservations are shared and partial startup, in-flight cancellati
     await empty[0].close();
     await open(t, snapshot, { serviceIds: [] });
   });
+
+test('a busy context rejects reset and journals retain exact caps with explicit truncation', options, async (t) => {
+  const workspace = await copyWorkspace(t);
+  const file = join(workspace, 'services', 'catalog.json');
+  const catalog = JSON.parse(await readFile(file, 'utf8'));
+  catalog.rules.push({ ...rule('slow', '/slow', 200), response: { status: 200, delayMs: 8_000 } });
+  await writeFile(file, JSON.stringify(catalog));
+  const context = await open(t, await load(workspace), { serviceIds: ['catalog'] });
+  const listener = context.getListener('catalog');
+  const raw = createConnection({ host: '127.0.0.1', port: Number(new URL(listener.url).port) });
+  t.after(() => raw.destroy());
+  await once(raw, 'connect', { signal: AbortSignal.timeout(3_000) });
+  raw.write(`GET /slow HTTP/1.1\r\nHost: ${new URL(listener.url).host}\r\nContent-Length: 2\r\n\r\nx`);
+  await until(() => context.reset().status === 'busy');
+  assert.equal(context.reset().status, 'busy');
+  raw.destroy();
+  await until(() => context.reset().status === 'reset');
+  for (let count = 0; count < 1_000; count += 25) {
+    const responses = await Promise.all(Array.from({ length: 25 }, () => call(listener, '/products/1')));
+    assert.ok(responses.every((response) => response.status === 200));
+  }
+  assert.equal(context.recentRequests().entries.length, 1_000);
+  assert.equal(context.recentRequests().dropped, 0);
+  assert.equal(listener.recentRequests().entries.length, 100);
+  assert.equal(listener.recentRequests().dropped, 900);
+  assert.equal((await call(listener, '/products/1')).status, 200);
+  assert.equal(context.recentRequests().entries.length, 1_000);
+  assert.equal(context.recentRequests().dropped, 1);
+  assert.equal(listener.recentRequests().entries.length, 100);
+  assert.equal(listener.recentRequests().dropped, 901);
+});
+
+test('combined initial service state fits exactly at one MiB and limit plus one fails admission', options, async (t) => {
+  const workspace = await copyWorkspace(t);
+  for (const serviceId of ['catalog', 'payments']) {
+    const file = join(workspace, 'services', `${serviceId}.json`);
+    const item = JSON.parse(await readFile(file, 'utf8'));
+    item.initialState = { x: 'x'.repeat(524_288 - 8) };
+    await writeFile(file, JSON.stringify(item));
+  }
+  const context = await open(t, await load(workspace));
+  assert.ok(context.getListener('catalog'));
+  assert.ok(context.getListener('payments'));
+  await context.close();
+  const file = join(workspace, 'services', 'catalog.json');
+  const item = JSON.parse(await readFile(file, 'utf8'));
+  item.initialState.x += 'x';
+  await writeFile(file, JSON.stringify(item));
+  const snapshot = await load(workspace);
+  assert.deepEqual(await openMockContext(snapshot), { status: 'infrastructure_error', code: 'RESOURCE_LIMIT' });
+  await open(t, snapshot, { serviceIds: ['catalog'] });
+});
+
+test('a pipelined 65th active request receives 503 while the first 64 keep their response plans', options, async (t) => {
+  const listener = await legacy(t, service({}, [
+    { ...rule('delayed', '/bounded', 204), response: { status: 204, delayMs: 1_000 } },
+  ]));
+  const endpoint = new URL(listener.url);
+  const socket = createConnection({ port: Number(endpoint.port), host: endpoint.hostname });
+  t.after(() => socket.destroy());
+  const signal = AbortSignal.timeout(6_000);
+  await once(socket, 'connect', { signal });
+  let text = '';
+  socket.setEncoding('ascii').on('data', (chunk) => { text += chunk; });
+  const done = once(socket, 'end', { signal });
+  socket.write(`GET /bounded HTTP/1.1\r\nHost: ${endpoint.host}\r\n\r\n`.repeat(65));
+  await done;
+  assert.equal(Array.from(text.matchAll(/HTTP\/1\.1 204 /g)).length, 64);
+  assert.equal(Array.from(text.matchAll(/HTTP\/1\.1 503 /g)).length, 1);
+  assert.match(text, /LISTENER_BUSY/);
+  assert.equal(listener.recentRequests().length, 64);
+});
+
+test('a listener keeps 64 incomplete connections and releases the excess socket', options, async (t) => {
+  const listener = await legacy(t, service({}, [rule('bounded', '/bounded', 204)]));
+  const endpoint = new URL(listener.url);
+  const sockets = [];
+  t.after(() => sockets.forEach((socket) => socket.destroy()));
+  const signal = AbortSignal.timeout(5_000);
+  try {
+    for (let index = 0; index < 65; index += 1) {
+      const socket = createConnection({ port: Number(endpoint.port), host: endpoint.hostname });
+      sockets.push(socket);
+      await once(socket, 'connect', { signal });
+      socket.resume();
+      socket.on('error', () => {}); // The excess connection can close with a reset on some platforms.
+    }
+    await until(() => sockets.some((socket) => socket.destroyed));
+    assert.equal(sockets.filter((socket) => !socket.destroyed).length, 64);
+    assert.equal(listener.recentRequests().length, 0);
+  } finally {
+    sockets.forEach((socket) => socket.destroy());
+  }
+});

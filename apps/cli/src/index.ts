@@ -3,24 +3,32 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
 import { startControlServer } from '@api-scenario-studio/control-server';
-import { startMockListener, UnsupportedServiceError } from '@api-scenario-studio/mock-runtime';
+import { runScenario, startMockListener, UnsupportedServiceError } from '@api-scenario-studio/mock-runtime';
+import type { ScenarioResult } from '@api-scenario-studio/mock-runtime';
 import { authorizeWorkspaceRoot, loadWorkspace } from '@api-scenario-studio/storage';
 import type { StorageDiagnostic } from '@api-scenario-studio/storage';
 
 const { stderr, stdout } = process;
 const help = `Usage: studio serve <workspace> --service <id>
+       studio run <workspace> --scenario <id>
        studio ui <workspace>
 
 Start one Workspace v1 service on IPv4 loopback (127.0.0.1).
   <workspace>     Directory containing studio.json
   --service <id>  Service identifier from the workspace
+  --scenario <id> Scenario identifier from the workspace
   -h, --help      Show this help
 
 The listener uses the service's configured port. Port 0 lets the OS assign one.
 The listening URL is printed to stdout after startup. Press Ctrl+C to stop.
 Supports rule predicates, path parameters, JSON and text, delays and response sequences.
+The run command executes a static scenario over loopback and prints one JSON result.
 The ui command prints a one-time Studio launch URL. Open it in your browser.
 `;
+
+const scenarioExitCode: Record<ScenarioResult['status'], number> = {
+  passed: 0, assertion_failed: 1, invalid: 2, infrastructure_error: 3, cancelled: 4,
+};
 
 function configError(message: string): number {
   stderr.write(`studio: ${message}\n`);
@@ -46,6 +54,7 @@ async function main(): Promise<number> {
       options: {
         help: { type: 'boolean', short: 'h' },
         service: { type: 'string', multiple: true },
+        scenario: { type: 'string', multiple: true },
       },
     });
   } catch (error) {
@@ -59,9 +68,12 @@ async function main(): Promise<number> {
   }
   const [command, workspace] = args.positionals;
   const [serviceId] = args.values.service ?? [];
-  if (!workspace || args.positionals.length !== 2 ||
-      (command === 'ui' ? args.values.service !== undefined : command !== 'serve' || !serviceId || args.values.service?.length !== 1)) {
-    return configError('Expected studio serve <workspace> --service <id> or studio ui <workspace>. Run studio --help for usage.');
+  const [scenarioId] = args.values.scenario ?? [];
+  const serve = command === 'serve' && serviceId && args.values.service?.length === 1 && args.values.scenario === undefined;
+  const run = command === 'run' && scenarioId && args.values.scenario?.length === 1 && args.values.service === undefined;
+  const ui = command === 'ui' && args.values.service === undefined && args.values.scenario === undefined;
+  if (!workspace || args.positionals.length !== 2 || !(serve || run || ui)) {
+    return configError('Expected studio serve <workspace> --service <id>, studio run <workspace> --scenario <id> or studio ui <workspace>. Run studio --help for usage.');
   }
 
   const shutdown = new AbortController();
@@ -70,7 +82,7 @@ async function main(): Promise<number> {
   process.on('SIGTERM', stop);
   try {
     const { signal } = shutdown;
-    if (command === 'ui') {
+    if (ui) {
       const asset = (path: string) => readFile(new URL(`./studio/${path}`, import.meta.url), 'utf8');
       const [html, javascript, stylesheet, licenses] = await Promise.all([
         asset('index.html'), asset('assets/studio.js'), asset('assets/studio.css'), asset('third-party-licenses.txt'),
@@ -92,6 +104,12 @@ async function main(): Promise<number> {
     const loaded = await loadWorkspace(authorized.root, { signal });
     if (signal.aborted) return 4;
     if (loaded.status !== 'loaded') return workspaceError(loaded.status, loaded.diagnostics);
+
+    if (run && scenarioId !== undefined) {
+      const result = await runScenario(loaded.snapshot, scenarioId, { signal });
+      stdout.write(`${JSON.stringify(result)}\n`);
+      return scenarioExitCode[result.status];
+    }
 
     const service = serviceId === undefined ? undefined : loaded.snapshot.getService(serviceId);
     if (service === undefined) return configError(`Unknown service ${JSON.stringify(serviceId)}.`);

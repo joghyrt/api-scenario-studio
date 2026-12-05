@@ -4,7 +4,7 @@
 
 API Scenario Studio is a proposed open-source workbench for building reproducible HTTP service simulations and verifying integration behavior. It combines a local visual editor, a deterministic stateful mock engine, a scenario runner, request-level explanations and Git-friendly artifacts. No account or cloud service is required for the core experience.
 
-Start the Catalog HTTP mock from a validated Workspace v1 directory. Storage also supports coordinated saves of one existing JSON definition and rejects stale edits while preserving the draft. [Implementation status](docs/implementation-status.md) · [MVP roadmap](docs/23-product-first-mvp.md)
+Start a stateful HTTP mock or run a static scenario from a validated Workspace v1 directory. Storage also supports coordinated saves of one existing JSON definition and rejects stale edits while preserving the draft. [Implementation status](docs/implementation-status.md) · [MVP roadmap](docs/23-product-first-mvp.md)
 
 ## Development prerequisites
 
@@ -46,7 +46,7 @@ The request returns HTTP 200 and the JSON value from `examples/checkout/services
 {"available":true,"currency":"EUR","id":1,"name":"Synthetic notebook","priceMinor":1299}
 ```
 
-Press Ctrl+C to stop the listener. Run `npm exec --offline -- studio --help` for CLI usage. The shared runtime supports method and path matching, request predicates, priority, JSON and plain-text responses, delays and sequences. An unmatched request returns HTTP 404 with `NO_MATCH` and a correlation ID. Payments still requires stateful execution in M3. [Runtime and inspector contract](docs/05-mock-engine.md#m22-runtime)
+Press Ctrl+C to stop the listener. Run `npm exec --offline -- studio --help` for CLI usage. The shared runtime supports method and path matching, request and state predicates, priority, JSON and plain-text responses, delays, sequences and atomic state effects. An unmatched request returns HTTP 404 with `NO_MATCH` and a correlation ID. [Runtime and inspector contract](docs/05-mock-engine.md#m31a-state-and-contexts)
 
 To see a real sequence return HTTP 503, 200 and 200 on loopback, run the demonstration from the repository root. It uses and cleans up a temporary checkout copy.
 
@@ -54,6 +54,15 @@ To see a real sequence return HTTP 503, 200 and 200 on loopback, run the demonst
 npm run build
 node --test --test-name-pattern="repeatLast demonstration" tests/integration/mock-runtime.integration.test.mjs
 ```
+
+## Run checkout recovery
+
+```sh
+npm run build
+npm exec --offline -- studio run ./examples/checkout --scenario checkout-recovery
+```
+
+The CLI starts owned loopback listeners and runs Catalog and Payments over HTTP. The checkout receives 200, 503 and 200, passes four assertions and exits 0. The JSON result includes the Workspace revision, ordered steps and correlation IDs. The runner closes its listeners and leaves the workspace files intact. [Runner and CLI contracts](docs/14-api-cli.md#m31-run-command)
 
 ## Verification
 
@@ -71,7 +80,7 @@ node --test --test-name-pattern="repeatLast demonstration" tests/integration/moc
 | `npm run typecheck` | Strict checking of all workspaces using public declarations across package boundaries |
 | `npm run build` | Builds the workspace packages and CLI and copies the four authoritative schemas byte-for-byte into validation |
 | `npm run test:unit` | Model version, validation, bounded JSON parsing and HTTP matcher tests against the compiled packages |
-| `npm run test:integration` | Checks checkout integrity, package and schema exports, temporary filesystem I/O and real HTTP through the shared runtime and compiled Catalog CLI |
+| `npm run test:integration` | Checks checkout integrity, package and schema exports, temporary filesystem I/O, and real HTTP through the shared runtime and compiled CLI |
 | `npm run test:types` | Compiles consumers of generated public declarations, including documented negative cases |
 | `npm run test:model` | Forces a fresh build and runs the model unit and compile-time checks |
 | `npm run test:coverage` | Forces a fresh build and reports experimental Node.js coverage for loaded workspace JavaScript during unit tests and confined Storage integration tests |
@@ -89,7 +98,7 @@ npm exec --offline -- studio ui ./examples/checkout
 
 Open the one-time launch link printed by the CLI. Keep the process running while using Studio. The workspace overview links to the read-only service definitions. Open Catalog, start its loopback listener and select **Send request**. The inspector shows the live HTTP status, selected rule, correlation ID and bounded response preview. Use **Stop listener** to release the port. Restart Studio to load edited workspace files or to issue a fresh launch link.
 
-The CLI serves the bundled browser assets and local notices. Studio supports an explicit GET to an enabled literal rule on a listener it owns. The inspector also shows requests from other local clients. Scenario execution, state transitions, editing and OpenAPI import are outside M4.1. [Control API contract](docs/14-api-cli.md#m41-local-control-checkpoint)
+The CLI serves the bundled browser assets and local notices. Studio supports an explicit GET to an enabled literal rule on a listener it owns. The inspector also shows requests from other local clients. Studio uses the shared runtime for stateful mocks. Scenario execution is available through the CLI. M4.2 retains editing and Studio run results, and OpenAPI import remains deferred. [Control API contract](docs/14-api-cli.md#m41-local-control-checkpoint)
 
 ## Studio development and browser checks
 
@@ -114,11 +123,11 @@ node --test tests/integration/control-server.integration.test.mjs
 ```
 
 
-The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. In `@api-scenario-studio/storage`, call `authorizeWorkspaceRoot` with a canonical target approval callback, then pass the returned token to `loadWorkspace`. The package also exports `loadWorkspaceCandidate` for individually validated documents, `parseJsonText` for bounded JSON input and `serializeCanonicalJson` for bounded canonical output. Scenario execution and template evaluation remain planned. [Workspace format](docs/04-workspace-format.md) · [Validation exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts) · [Storage API](docs/18-storage.md#public-api-diagnostics-and-compatibility) · [Serializer API](docs/19-canonical-revision.md#public-storage-api)
+The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. In `@api-scenario-studio/storage`, call `authorizeWorkspaceRoot` with a canonical target approval callback, then pass the returned token to `loadWorkspace`. The package also exports `loadWorkspaceCandidate` for individually validated documents, `parseJsonText` for bounded JSON input and `serializeCanonicalJson` for bounded canonical output. Template evaluation remains planned. [Workspace format](docs/04-workspace-format.md) · [Validation exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts) · [Storage API](docs/18-storage.md#public-api-diagnostics-and-compatibility) · [Serializer API](docs/19-canonical-revision.md#public-storage-api)
 
 ## Foundation CI and dependency checks
 
-The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises the built packages, HTTP mocks and Catalog CLI on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01, final M1.02 and merged M1.03 and M1.04 revisions. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893) · [M1.03 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46906133287) · [M1.04 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089)
+The Foundation workflow runs `npm run verify` on Ubuntu 24.04 x64, Windows Server 2025 x64 and macOS 15 arm64. Its minimum-runtime job exercises the built packages, HTTP mocks and CLI scenarios on Node.js 22.21.0. All five jobs passed on the merged Foundation, reviewed M1.01, final M1.02 and merged M1.03 and M1.04 revisions. [Workflow](.github/workflows/ci.yml) · [Foundation CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46736936015) · [Reviewed M1.01 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46744613978) · [Final M1.02 CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46878908893) · [M1.03 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46906133287) · [M1.04 post-merge CI run](https://github.com/joghyrt/api-scenario-studio/actions/runs/46969414089)
 
 Run the online dependency audit separately from ordinary verification. Generate the development SBOM after installation in the ignored `.cache/` directory.
 
@@ -133,7 +142,7 @@ In Windows PowerShell, use `cmd.exe /d /c 'npm.cmd sbom --sbom-format=cyclonedx 
 
 ## Checkout reference workspace
 
-The [synthetic checkout workspace](examples/checkout/README.md) contains the v1 reference manifest, Catalog and Payments services, a three-step recovery scenario, a product fixture and a standalone OpenAPI contract. The development commands above check the integrity of the reference definitions. The checkout CLI reads the literal Catalog response from the service definition. Scenario execution and contract import are planned.
+The [synthetic checkout workspace](examples/checkout/README.md) contains the v1 reference manifest, Catalog and Payments services, a three-step recovery scenario, a product fixture and a standalone OpenAPI contract. The development commands above check the integrity of the reference definitions. The checkout CLI reads the literal Catalog response and executes the maintained recovery scenario. Contract import remains planned.
 
 ## Try a real workspace save
 

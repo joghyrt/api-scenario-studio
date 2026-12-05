@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { parseJsonText } from '@api-scenario-studio/storage';
-import type { MockListenerView, RequestDecision, RequestRecord } from './contracts.js';
+import type { MockListenerView, RequestDecision, RequestRecord, ScenarioDecision } from './contracts.js';
 import { contentMode, MAX_BODY_BYTES, MAX_HEADER_BYTES, requestHeaders } from './http-message.js';
 import type { PreparedResponse } from './http-message.js';
 import { journal } from './journal.js';
@@ -68,6 +68,7 @@ export interface ListenerConfiguration {
 }
 
 interface ContextCallbacks {
+  readonly runOwned?: boolean;
   accepting(): boolean;
   checkState(delta: number): void;
   commit(delta: number): number;
@@ -80,25 +81,36 @@ export interface OwnedListener {
   idle(): boolean;
   resetSequences(this: void): boolean;
   reset(): void;
+  expectDecision(port: number, receive: (decision: ScenarioDecision) => void): () => void;
   close(): Promise<void>;
 }
 
 export async function listen(
-  { rules, port, initial }: ListenerConfiguration, context: ContextCallbacks, signal?: AbortSignal,
+  configuration: ListenerConfiguration, context: ContextCallbacks, signal?: AbortSignal,
 ): Promise<OwnedListener> {
   signal?.throwIfAborted();
+  const { port } = configuration;
+  let { rules, initial } = configuration;
   let state = copyState(initial.value);
   const usesBody = rules.some(({ match }) => match.body.length > 0);
   const positions = new Map<string, number>();
   const recent = journal<RequestRecord>(inspectorCapacity);
   const sockets = new Map<Socket, Set<() => void>>();
+  const expected = new Map<number, (decision: ScenarioDecision) => void>();
   let authority = '';
   let activeRequests = 0;
   let closing: Promise<void> | undefined;
 
   const handle = (request: IncomingMessage, response: ServerResponse, expectation?: 'continue' | 'reject') => {
     const correlationId = randomUUID();
-    const fail = (status: number, code: string) => { sendError(response, correlationId, status, code); };
+    const remotePort = request.socket.remotePort;
+    const receive = remotePort === undefined ? undefined : expected.get(remotePort);
+    if (remotePort !== undefined && receive !== undefined) expected.delete(remotePort);
+    const fail = (status: number, code: string, outcome: ScenarioDecision = { kind: 'request_error', correlationId }) => {
+      receive?.(outcome);
+      sendError(response, correlationId, status, code);
+    };
+    if (context.runOwned === true && receive === undefined) return fail(403, 'RUN_REQUEST_REQUIRED');
     if (!context.accepting() || activeRequests >= maxActiveRequests) return fail(503, 'LISTENER_BUSY');
     activeRequests += 1;
     const method = request.method?.toUpperCase() ?? '';
@@ -165,7 +177,7 @@ export async function listen(
         if (selected.kind === 'invalid-body') return fail(selected.error.status, selected.error.code);
         if (selected.kind === 'no-match') {
           decision = { noMatchReason: selected.reason };
-          return fail(404, 'NO_MATCH');
+          return fail(404, 'NO_MATCH', { kind: 'no_match', correlationId, reason: selected.reason });
         }
         const { route, ruleId, sequencePosition, nextPosition } = selected;
         decision = { route, matchedRuleId: ruleId };
@@ -176,6 +188,10 @@ export async function listen(
         state = candidate;
         if (nextPosition !== undefined) positions.set(ruleId, nextPosition);
         if (sequencePosition !== undefined) decision = { ...decision, sequencePosition };
+        receive?.({
+          kind: 'matched', correlationId, matchedRuleId: ruleId,
+          ...(sequencePosition === undefined ? {} : { sequencePosition }),
+        });
         const send = () => {
           try {
             sendResponse(response, correlationId, selected.response);
@@ -188,7 +204,10 @@ export async function listen(
       } catch (error) {
         const code = error instanceof RuntimeFailure ? error.code : 'RESPONSE_PREPARATION_FAILED';
         decision = { ...decision, engineError: code };
-        if (!response.headersSent) fail(500, code);
+        const { matchedRuleId } = decision;
+        if (!response.headersSent) fail(500, code, {
+          kind: 'engine_error', correlationId, code, ...(matchedRuleId === undefined ? {} : { matchedRuleId }),
+        });
         else response.destroy();
       } finally {
         chunks.length = 0;
@@ -231,6 +250,10 @@ export async function listen(
       }, shutdownGraceMs);
       server.close((error) => {
         clearTimeout(deadline);
+        state = initial = { value: {}, bytes: 2 };
+        rules = [];
+        positions.clear();
+        expected.clear();
         if (error === undefined) resolve();
         else reject(error);
       });
@@ -266,6 +289,12 @@ export async function listen(
       state = copyState(initial.value);
       positions.clear();
       recent.clear();
+    },
+    expectDecision(clientPort, receive) {
+      expected.set(clientPort, receive);
+      return () => {
+        if (expected.get(clientPort) === receive) expected.delete(clientPort);
+      };
     },
     close,
   };

@@ -1,12 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { validateHeaderName, validateHeaderValue } from 'node:http';
-import type { ResponseDefinition } from '@api-scenario-studio/model';
-import type { DeepReadonly } from '@api-scenario-studio/storage';
+import type { HeaderMap, ResponseDefinition } from '@api-scenario-studio/model';
+import type { DeepReadonly, ReadonlyJsonValue } from '@api-scenario-studio/storage';
 import { isUnsafeKey } from './request-target.js';
 
 export const MAX_BODY_BYTES = 1_048_576;
 export const MAX_HEADER_BYTES = 16_384;
-const MAX_HEADER_COUNT = 128;
+export const MAX_HEADER_COUNT = 128;
 const defaultContentType = 'application/json; charset=utf-8';
 const correlationIdLength = 36;
 const reservedHeaders = new Set([
@@ -55,6 +55,43 @@ export interface PreparedResponse {
   readonly workBytes: number;
 }
 
+export function staticHeaders(
+  definition: HeaderMap | undefined, kind: 'request' | 'response', refuse: (detail: string) => Error,
+): Map<string, string[]> {
+  const headers = new Map<string, string[]>();
+  for (const [name, value] of Object.entries(definition ?? {})) {
+    const normalized = name.toLowerCase();
+    if (reservedHeaders.has(normalized)) throw refuse(`uses a ${kind} header reserved by the runtime.`);
+    const values = typeof value === 'string' ? [value] : [...value];
+    try {
+      validateHeaderName(normalized);
+      for (const item of values) validateHeaderValue(normalized, item);
+    } catch {
+      throw refuse('has an invalid HTTP header.');
+    }
+    if (isUnsafeKey(normalized) || headers.has(normalized)) throw refuse('has an unsafe or duplicate HTTP header.');
+    headers.set(normalized, values);
+  }
+
+  return headers;
+}
+
+export function staticBody(
+  body: ReadonlyJsonValue | undefined, headers: Map<string, string[]>, refuse: (detail: string) => Error,
+): { text: string | undefined; length: number } {
+  if (body === undefined) return { text: undefined, length: 0 };
+  const type = headers.get('content-type')?.[0] ?? defaultContentType;
+  const mode = contentMode(type);
+  let text: string;
+  if (mode === 'json') text = JSON.stringify(body);
+  else if (mode === 'text' && typeof body === 'string') text = body;
+  else throw refuse('has an unsupported HTTP content type or body.');
+  headers.set('content-type', [type]);
+  const length = Buffer.byteLength(text);
+  if (length > MAX_BODY_BYTES) throw refuse('exceeds the 1 MiB HTTP body limit.');
+  return { text, length };
+}
+
 export function prepareResponse(
   definition: DeepReadonly<ResponseDefinition>, refuse: (detail: string) => Error,
 ): PreparedResponse {
@@ -65,33 +102,8 @@ export function prepareResponse(
   if (!Number.isInteger(status) || status < 200 || status > 599) throw refuse('has an invalid response status.');
   if (bodyFree.has(status) && body !== undefined) throw refuse('has a body on a body-free status.');
   if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 10_000) throw refuse('exceeds the response delay limit.');
-
-  const headers = new Map<string, readonly string[]>();
-  for (const [name, value] of Object.entries(definition.headers ?? {})) {
-    const normalized = name.toLowerCase();
-    if (reservedHeaders.has(normalized)) throw refuse('uses a response header reserved by the runtime.');
-    const values = typeof value === 'string' ? [value] : [...value];
-    try {
-      validateHeaderName(normalized);
-      for (const item of values) validateHeaderValue(normalized, item);
-    } catch {
-      throw refuse('has an invalid response header.');
-    }
-    if (isUnsafeKey(normalized)) throw refuse('has an unsafe response header.');
-    headers.set(normalized, values);
-  }
-
-  let text: string | undefined;
-  if (body !== undefined) {
-    const type = headers.get('content-type')?.[0] ?? defaultContentType;
-    const mode = contentMode(type);
-    if (mode === 'json') text = JSON.stringify(body);
-    else if (mode === 'text' && typeof body === 'string') text = body;
-    else throw refuse('has an unsupported response content type or body.');
-    headers.set('content-type', [type]);
-  }
-  const length = text === undefined ? 0 : Buffer.byteLength(text);
-  if (length > MAX_BODY_BYTES) throw refuse('exceeds the 1 MiB response limit.');
+  const headers = staticHeaders(definition.headers, 'response', refuse);
+  const { text, length } = staticBody(body, headers, refuse);
   if (status !== 204 && status !== 304) headers.set('content-length', [String(length)]);
 
   // Budget the largest managed connection fields Node may generate, plus Date if omitted.

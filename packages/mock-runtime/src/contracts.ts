@@ -66,3 +66,46 @@ export type ContextOpenResult =
   | { readonly status: 'invalid'; readonly code: InvalidContextCode }
   | { readonly status: 'infrastructure_error'; readonly code: 'RESOURCE_LIMIT' | 'LISTENER_START_FAILED' }
   | { readonly status: 'cancelled'; readonly code: 'CANCELLED' };
+
+export type ScenarioDecision =
+  | { readonly kind: 'matched'; readonly correlationId: string; readonly matchedRuleId: string; readonly sequencePosition?: number }
+  | { readonly kind: 'no_match'; readonly correlationId: string; readonly reason: NoMatchReason }
+  | { readonly kind: 'engine_error'; readonly correlationId: string; readonly code: EngineErrorCode; readonly matchedRuleId?: string }
+  | { readonly kind: 'request_error'; readonly correlationId: string };
+
+export type AssertionOutcome =
+  | { readonly status: 'passed'; readonly index: number }
+  | { readonly status: 'failed'; readonly index: number; readonly code:
+    'PREDICATE_MISMATCH' | 'JSON_BODY_MISSING' | 'JSON_BODY_UNSUPPORTED' | 'JSON_BODY_INVALID' };
+
+type ScenarioInfrastructureCode = EngineErrorCode | 'LISTENER_START_FAILED' | 'STEP_TIMEOUT' | 'RUN_TIMEOUT'
+  | 'HTTP_FAILED' | 'DECISION_UNAVAILABLE';
+
+interface ScenarioObservation {
+  readonly observedStatus?: number;
+  readonly decision?: ScenarioDecision;
+}
+
+export type ScenarioStepResult = { readonly stepId: string } & (
+  | ({ readonly status: 'passed' | 'assertion_failed'; readonly assertions: readonly AssertionOutcome[];
+      readonly observedStatus: number; readonly decision: ScenarioDecision })
+  | (ScenarioObservation & { readonly status: 'infrastructure_error'; readonly code: ScenarioInfrastructureCode })
+  | (ScenarioObservation & { readonly status: 'cancelled'; readonly code: 'CANCELLED' })
+  | { readonly status: 'skipped' }
+);
+
+export type ScenarioResult = {
+  readonly revision: string;
+  readonly scenarioId: string;
+  readonly steps: readonly ScenarioStepResult[];
+} & (
+  | { readonly status: 'passed' }
+  | { readonly status: 'assertion_failed' }
+  | { readonly status: 'invalid'; readonly code: 'SCENARIO_NOT_FOUND' | 'UNKNOWN_SERVICE' | 'UNSUPPORTED_CAPABILITY' | 'INVALID_REQUEST' }
+  | { readonly status: 'infrastructure_error'; readonly code: ScenarioInfrastructureCode }
+  | { readonly status: 'cancelled'; readonly code: 'CANCELLED' }
+);
+
+export interface ScenarioRunOptions {
+  readonly signal?: AbortSignal;
+}

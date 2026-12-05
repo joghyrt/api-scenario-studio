@@ -43,7 +43,7 @@ Use SSE or polling for run updates; initial release may use polling (stop when t
 | `GET /api/v1/workspace` | Returns the pinned workspace overview or a safe load diagnostic. |
 | `GET /api/v1/services/:id` | Returns a validated service and current mock listener state. |
 | `GET /api/v1/services/:id/requests` | Returns the shared mock journal and listener state. The journal lasts for the active mock listener. |
-| `POST /api/v1/services/:id/start` | Starts the shared runtime or returns the current address. A service requiring unavailable M3 semantics yields an unsupported-service response. |
+| `POST /api/v1/services/:id/start` | Starts the shared runtime or returns the current address. A service requiring a deferred capability such as templates yields an unsupported-service response. |
 | `POST /api/v1/services/:id/stop` | Closes the mock listener. An already stopped service succeeds. A simultaneous lifecycle action or probe yields a conflict until the current operation settles. |
 | `POST /api/v1/services/:id/requests/:rule` | Sends an explicit GET to an enabled literal route of the running service's admitted rule. Returns HTTP status, correlation ID and a redacted JSON preview or a fixed omission message. `truncated` indicates a source or output above 32 KiB. |
 
@@ -65,6 +65,20 @@ The probe accepts a service and rule identifier only. Control derives the GET pa
 ```
 
 HTTP mappings: 400 invalid input, 401 missing session, 403 forbidden origin/path, 404 missing entity, 409 state or revision conflict, 412 invalid precondition if chosen consistently, 413 too large, 422 invalid semantics, 429 resource limit, 500 internal failure. Return 503 for control service unavailable, independent of deliberately simulated 503 on mock listener. JSON schemas for requests/responses are versioned and tested. Error codes stable; human text may change. Log correlation but redact values. Do not expose file locations outside selected root.
+
+## M3.1 run command
+
+`studio run <root> --scenario <id>` loads the selected workspace once, executes a static scenario and writes one JSON result to stdout. Argument and workspace load diagnostics go to stderr. Ctrl+C cancels the active run and waits for its listeners and requests to close.
+
+| Exit code | Outcome |
+|---|---|
+| 0 | All executed assertions passed |
+| 1 | Assertion failure |
+| 2 | Invalid arguments, workspace or scenario, or deferred capability |
+| 3 | Infrastructure or engine error, including `STEP_TIMEOUT` or `RUN_TIMEOUT` |
+| 4 | Cancelled |
+
+The result includes the pinned revision, scenario ID, ordered steps, observed status, assertion outcomes and decision identifiers. A simulated HTTP 503 can pass when asserted. M4.2 adds runner integration to Studio and the Control API. [Runner contract](06-scenario-runner.md#m31-static-http-runner)
 
 ## CLI target commands
 

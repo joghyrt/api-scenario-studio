@@ -44,6 +44,8 @@ function inspect(value: ReadonlyJsonValue, copy: boolean, budget?: WorkBudget): 
       }
       return array;
     }
+    const prototype: unknown = Object.getPrototypeOf(item);
+    if (prototype !== Object.prototype && prototype !== null) throw new RuntimeFailure('STATE_EFFECT_FAILED');
     const object: JsonObject = {};
     let first = true;
     for (const key of Object.keys(item)) {

@@ -46,6 +46,7 @@ export async function openOwnedContext(
     stateBytes = initialBytes;
     for (const [serviceId, configuration] of configurations) {
       const listener = await listen(configuration, {
+        runOwned: run,
         accepting: () => accepting,
         checkState: (delta) => { reservation.checkState(stateBytes + delta); },
         commit(delta) {

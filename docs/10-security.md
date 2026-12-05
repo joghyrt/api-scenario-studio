@@ -34,20 +34,23 @@ The response policy compares decoded object keys after lowercasing and removing 
 
 Redaction is best-effort. The policy does not infer secrets in free-form values, arbitrary keys, object key names, unlabelled array elements or encoded strings. Match metadata and journals are outside this body-preview policy. The authenticated service definition remains a workspace read, and the rule pane displays metadata without literal bodies, templates or headers. Mock responses still serve the original configured payload. [Control API contract](14-api-cli.md#m41-local-control-checkpoint)
 
-## Resource limits (initial targets)
+## Resource limits
 
 | Resource | Default / policy |
 |---|---|
-| Request or rendered response | 1 MiB maximum; reject with 413 or controlled render failure |
-| Headers | 16 KiB, count bounded |
+| Request or rendered response | 1 MiB maximum. Reject oversized requests with 413 and reject unsupported static plans before binding. |
+| Headers | 16 KiB and at most 128 field occurrences. The Node parser applies its separate byte ceiling. |
 | Workspace file | 5 MiB; total import 25 MiB, depth 64, 10k rules/workspace hard cap |
 | Delay | 0–10 s; cancel on shutdown |
-| Contexts | 100, max state 1 MiB each; global budget enforced |
-| Journal | 1,000 entries per context, capped total memory; oldest eviction with marker |
-| Runner | 200 steps, 30 s per step max, 10 min total; at most 4 simultaneous runs default |
-| Listener | max 20 active services; connection/time limits |
+| Contexts | 100 contexts, 1 MiB logical JSON state per context and 32 MiB logical state process-wide. JSON depth 64. |
+| Effects and work | 256 effects per rule and 1,000,000 work units per request. Linear string and byte work uses 64-unit blocks. |
+| Journal | 100 entries per listener and 1,000 per context, with oldest-first eviction and dropped counts. |
+| Runner | 200 steps, 30 s per step, 10 min per run and at most four concurrent runs. |
+| Listener | 20 active or reserved listeners, with 64 sockets and 64 active requests per listener. |
 
-Measure and tune these limits before release. Fail closed on validation errors. Add cancellation for pending timers, graceful socket shutdown with hard timeout. Test memory growth and repeated start/stop. Make logs and failures distinguish simulated errors from app errors.
+M3.1 reserves all listener slots and initial logical state before opening the first socket. Transactions check intermediate and final state before publication, and shutdown bounds grace for active requests. Logical UTF-8 bytes account for serialized state. V8 allocations depend on object shape and execution. Release-level performance and repeated start/stop coverage remain open. [Boundary evidence](implementation-status.md#m31-state-engine-and-static-scenarios)
+
+The scenario runner resolves only run-owned IPv4 loopback listeners and uses one fresh direct connection per step. No redirect, proxy, retry or external authority participates. Private decision registration ties the accepted request to its connection and correlation ID. Reports retain outcome codes and decision identifiers without copying request targets, header values, bodies or state. The M4.1 Control routes keep their Host, Origin, session and CSRF checks. [Runner contract](06-scenario-runner.md#m31-static-http-runner)
 
 ## Validation controls
 
