@@ -44,7 +44,7 @@ The test boundary reduces exposure by using only the trusted synthetic checkout,
 
 ## Exact Servo exceptions for review
 
-The maintainer approved the PostCSS transformer and disabled CSS minification, with Lightning CSS 1.33.0 conditionally present as a mandatory Vite development dependency. The three exact MPL-2.0 exceptions below were approved for that build graph. Independent implementation review remains pending. [Preserved upstream license](licenses/servo-MPL-2.0.txt)
+The maintainer approved the PostCSS transformer and disabled CSS minification, with Lightning CSS 1.33.0 conditionally present as a mandatory Vite development dependency. The three exact MPL-2.0 exceptions below were approved for that build graph and reconfirmed at final M4.1 acceptance. [Preserved upstream license](licenses/servo-MPL-2.0.txt) · [Scoped acceptance and open follow-ups](implementation-status.md#m41-final-independent-acceptance)
 
 All three official crates.io archives have SHA-256 values matching the Lightning CSS 1.33.0 Cargo lock and record upstream revision `4c49486494fb24dc01390e3baca9698ef1744c71` in `.cargo_vcs_info.json`. Each archive carries the full MPL-2.0 text and the MPL Exhibit A header on its implementation modules. Those headers have no separate named copyright line. The table records the manifest author where available without assigning ownership beyond the published notices. [Servo source revision](https://github.com/servo/rust-cssparser/tree/4c49486494fb24dc01390e3baca9698ef1744c71) · [Lightning CSS release lock](https://github.com/parcel-bundler/lightningcss/blob/v1.33.0/Cargo.lock)
 

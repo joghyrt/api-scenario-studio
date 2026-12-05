@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M4.1c Studio Shell implementation and acceptance. Independent source review remains open. [Studio evidence](#m41c-studio-shell) · [Approved product roadmap](23-product-first-mvp.md)
+- **Current phase** M4.1 Studio Shell independently accepted. M3.1 State Engine & Transitions is the next architecture review. [M4.1 acceptance](#m41-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -24,7 +24,7 @@ Node.js 22.23.5 is pinned for development and baseline CI in `.node-version` and
 | M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Private coordination is merged. The approved portable public save and recovery are implemented in the M1 completion change. [M1.05 final closure](#m105-final-closure) · [Public editing](20-workspace-persistence.md#public-editing-in-v01) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | M2.1 was squash-merged in PR #12 and passed all five checks on main. M2.2 adds predicates, configured responses, sequences and bounded request inspection to the shared runtime. [Quickstart](../README.md#start-the-catalog-mock) · [M2.1 main CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47311606085) |
 | M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
-| M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | M4.1c adds the read-only Studio and Catalog request journey. Independent acceptance remains open. [Studio evidence](#m41c-studio-shell) |
+| M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | M4.1 accepted for the read-only Studio and Catalog request journey. The remaining M4 tasks and release-level gates are open. [M4.1 acceptance](#m41-final-independent-acceptance) |
 | M5 Contract import | Limited OpenAPI 3.0/3.1 import, preview, diagnostics and schema fixtures | Deferred until after the core MVP |
 | M6 Release readiness | Docs, packages, CI, security, licensing and release process | Planned |
 
@@ -837,7 +837,7 @@ The maintainer approved the exact Servo exceptions and the guarded frontend grap
 | Browser isolation | Test asserts a route-contained loopback origin, zero external requests and console errors in the Catalog journey, no cookies or web-storage credentials, and no credentials in request URLs, Referer or rendered markup. |
 | Guard and native acceptance | The production build and browser test run through the guard. The real Studio Vite dev server transforms TSX, imports design tokens and emits a CSS HMR event under guard. Positive loader controls use installed JS and native entrypoints. |
 | M3 and later features | Scenario counts come from the workspace. Scenario execution, state transitions, OpenAPI and editing are outside the shell scope. |
-| Independent review | Draft review intentionally precedes M4.1 acceptance. The five existing CI check names retain baseline and minimum-runtime coverage. |
+| Independent review | The Studio shell entered independent review as a draft. The five existing CI check names retain baseline and minimum-runtime coverage. [Final review outcome](#m41-final-independent-acceptance) |
 
 On Windows x64, the final lockfile passed guarded clean installation, `verify` (436 passed, one existing POSIX skip), the two Chromium browser tests, formatting and the real Vite workflow. Node.js 22.21.0 passed 337 compiled and loader-control cases with one POSIX skip. Runtime-only staging with `--omit=dev --ignore-scripts` served the actual bundled HTML, JavaScript, CSS and notices with no native addon or frontend build/test package installed. Full and runtime audit both exited zero. The verified 174-component CycloneDX SBOM passed upstream schema and lockfile integrity checks. [Supply-chain evidence](24-m41-dependency-review.md#installed-graph)
 
@@ -857,7 +857,23 @@ The independent review of `8808ec25620b8d049315faa9d494e4b66019b588` requested c
 | Production distribution | An isolated `npm ci --omit=dev --ignore-scripts --no-audit` install had no native addon or frontend build/test package. Its guarded CLI served the bundled HTML, JavaScript, CSS and MIT notices, opened checkout, and exercised Catalog start, probe, journal and stop over loopback. |
 | Screenshots | The existing Ubuntu verify job uploads six PNGs from the maintained synthetic checkout under `studio-screenshots`. The capture test checks credential absence in markup, path absence in rendered text and a PNG chunk allowlist. The artifact includes the six explicit image filenames. |
 
-The review fixes passed all five hosted checks at `be75141ea440cd16660fe8a31ef882402072c91c`. Guarded Vite, Chrome Headless Shell and the browser regressions ran on Ubuntu x64, Windows x64 and macOS 15 ARM64. The Ubuntu minimum-runtime job executed all six loader guard cases on Node.js 22.21.0. GitHub retained the verified development SBOM and the six-image synthetic screenshots archive. The downloaded screenshots archive matched the published SHA-256 digest and contained exactly the six expected PNGs. M4.1 remains open for repeat independent review. [Hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423394909) · [macOS ARM64 job](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423394909/job/145357511511) · [Screenshots artifact](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423394909/artifacts/15889671782) · [Browser provenance and dependency disposition](24-m41-dependency-review.md#chrome-headless-shell-provenance-and-risk)
+The review fixes passed all five hosted checks at `be75141ea440cd16660fe8a31ef882402072c91c`. Guarded Vite, Chrome Headless Shell and the browser regressions ran on Ubuntu x64, Windows x64 and macOS 15 ARM64. The Ubuntu minimum-runtime job executed all six loader guard cases on Node.js 22.21.0. GitHub retained the verified development SBOM and the six-image synthetic screenshots archive. The downloaded screenshots archive matched the published SHA-256 digest and contained exactly the six expected PNGs. Repeat independent review was still pending at this checkpoint. [Hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423394909) · [macOS ARM64 job](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423394909/job/145357511511) · [Screenshots artifact](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423394909/artifacts/15889671782) · [Browser provenance and dependency disposition](24-m41-dependency-review.md#chrome-headless-shell-provenance-and-risk)
+
+### M4.1 final independent acceptance
+
+On 2026-12-05 the maintainer recorded the repeat independent source review of PR #14 at `88298bce313fd7d8d6ce6607c26217b76b354396`. The technical review result was **APPROVE**. The reviewer accepted M41-R01–M41-R08 and found no new blockers. The review covered the diff since the previous review, the local Chromium launcher, response preview redaction, listener lifecycle, polling, action ownership and race handling, regression tests, the updated ADR, the security specification and the dependency review. [PR #14](https://github.com/joghyrt/api-scenario-studio/pull/14) · [ADR-023](16-decisions.md#adr-023--studio-control-boundary)
+
+All five required checks passed on that exact head. The reviewer verified all five E2E cases on Windows x64, Ubuntu x64 and macOS 15 ARM64, and all six loader guard regressions on Node.js 22.21.0. The independent review downloaded the screenshots ZIP, verified SHA-256 `ce8751250a328d0fbe4a6da3e9785e236efbe1821073cb9cd3ea8983f896767e`, and inspected the dimensions and visual content of all six PNGs. The light and dark captures use 1440×900, 1024×768 and 390×844 viewports. [Hosted run on the reviewed head](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423915505) · [Reviewed screenshots artifact](https://github.com/joghyrt/api-scenario-studio/actions/runs/47423915505/artifacts/15889907463)
+
+The maintainer reconfirmed the exact license exceptions and guarded Lightning CSS restrictions. The residual-risk approval for Playwright Core 1.65.2 and Chrome Headless Shell 159.0.8154.6 applies exclusively to the current local and hosted test workflows with trusted synthetic fixtures. Vulnerabilities remain **unresolved with compensating controls**. Production distribution, untrusted content, remote browser connections and future dependency versions require separate review and approval. The remaining M4 tasks and release-level quality criteria retain their existing gates. [Dependency evidence](24-m41-dependency-review.md) · [Product quality criteria](15-quality-matrix.md#product-acceptance-criteria)
+
+Open follow-up tasks:
+
+- Replace Lightning CSS with a reviewed fixed version and requalify the build and license scope.
+- Update Playwright and Chromium after a separate dependency review.
+- Evaluate enabling the Chromium sandbox on the supported test platforms.
+- Add automated integrity verification for provisioned browser binaries.
+- Reassess the documented residual risks before M6.
 
 ## Open decisions and specification gaps
 
