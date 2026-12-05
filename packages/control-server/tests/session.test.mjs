@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createSecurity } from '../dist/security.js';
 
 function request(name, values) {
-  return { raw: { headersDistinct: { [name]: values } } };
+  return { raw: { rawHeaders: values.flatMap((value) => [name, value]) } };
 }
 
 function reply() {

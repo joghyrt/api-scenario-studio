@@ -4,8 +4,35 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ControlDiagnostic, ControlError, ControlSession } from './api.js';
 
 export const host = '127.0.0.1';
+export const maxHeaderBytes = 16_384;
 const sessionPath = '/api/v1/session';
+const maxHeaderCount = 128;
 const maxBodyBytes = 1_024;
+const unsafeHeaderNames = new Set(['__proto__', 'constructor', 'prototype']);
+
+function readHeaders(raw: readonly string[]): ReadonlyMap<string, readonly string[]> | 'invalid' | 'limit' {
+  if (raw.length > maxHeaderCount * 2) return 'limit';
+  const headers = new Map<string, string[]>();
+  let bytes = 2; // The terminating CRLF.
+  for (let index = 0; index < raw.length; index += 2) {
+    const name = raw[index]?.toLowerCase();
+    const value = raw[index + 1];
+    if (name === undefined || value === undefined || unsafeHeaderNames.has(name)) return 'invalid';
+    // The HTTP/1 parser exposes header octets as one-byte characters.
+    bytes += name.length + value.length + 4; // Colon, space and CRLF.
+    if (bytes > maxHeaderBytes) return 'limit';
+    const values = headers.get(name);
+    if (values === undefined) headers.set(name, [value]);
+    else values.push(value);
+  }
+  return headers;
+}
+
+function rejectHeaders(reply: FastifyReply, reason: 'limit' | 'invalid'): FastifyReply {
+  return reason === 'limit'
+    ? fail(reply, 431, 'CONTROL_HEADER_LIMIT', 'This Control API request exceeds its header limits.')
+    : fail(reply, 400, 'CONTROL_HEADERS', 'Studio could not read this request header.');
+}
 
 export function fail(
   reply: FastifyReply,
@@ -24,7 +51,7 @@ function token(): string {
   return randomBytes(32).toString('base64url');
 }
 
-function matches(values: string[] | undefined, expected: string): boolean {
+function matches(values: readonly string[] | undefined, expected: string): boolean {
   const actual = values?.length === 1 && values[0] !== undefined ? Buffer.from(values[0]) : undefined;
   const wanted = Buffer.from(expected);
   return actual !== undefined && actual.length === wanted.length && timingSafeEqual(actual, wanted);
@@ -45,16 +72,19 @@ export function createSecurity() {
       'x-frame-options': 'DENY',
     });
 
-    const { headersDistinct: headers, socket, url } = request.raw;
+    const { rawHeaders, socket, url } = request.raw;
+    const headers = readHeaders(rawHeaders);
+    if (typeof headers === 'string') return rejectHeaders(reply, headers);
     const authority = `${host}:${String(socket.localPort)}`;
-    if (socket.remoteAddress !== host || headers.host?.length !== 1 || headers.host[0] !== authority) {
+    const hosts = headers.get('host');
+    if (socket.remoteAddress !== host || hosts?.length !== 1 || hosts[0] !== authority) {
       return fail(reply, 403, 'CONTROL_HOST', 'Use the exact local address printed by Studio.');
     }
     if (url === undefined || url.length > 512 || !/^\/(?!\/)[a-zA-Z0-9/._-]*$/u.test(url)) {
       return fail(reply, 400, 'CONTROL_TARGET', 'Use a supported Control API or Studio path.');
     }
-    const browserSite = headers['sec-fetch-site'];
-    const origin = headers.origin;
+    const browserSite = headers.get('sec-fetch-site');
+    const origin = headers.get('origin');
     const mutates = request.method !== 'GET' && request.method !== 'HEAD';
     if ((browserSite !== undefined && (browserSite.length !== 1 || !['same-origin', 'none'].includes(browserSite[0] ?? '')))
       || ((origin !== undefined || mutates) && (origin?.length !== 1 || origin[0] !== `http://${authority}`))) {
@@ -62,24 +92,32 @@ export function createSecurity() {
     }
 
     const route = request.routeOptions.url;
-    if (route?.startsWith('/api/v1/') && route !== sessionPath) {
-      if (bootstrap !== undefined || !matches(headers.authorization, `Bearer ${session.sessionToken}`)) {
-        return fail(reply, 401, 'CONTROL_SESSION', 'Open Studio using the launch link from the terminal.');
-      }
-      if (mutates && !matches(headers['x-studio-csrf'], session.csrfToken)) {
-        return fail(reply, 403, 'CONTROL_CSRF', 'The Studio session could not authorize this action.');
-      }
+    const protectedRoute = route?.startsWith('/api/v1/') === true && route !== sessionPath;
+    const authorization = headers.get('authorization');
+    if ((authorization?.length ?? 0) > 1 || (protectedRoute && (bootstrap !== undefined
+      || !matches(authorization, `Bearer ${session.sessionToken}`)))) {
+      return fail(reply, 401, 'CONTROL_SESSION', 'Open Studio using the launch link from the terminal.');
     }
-    const bodyLength = Number(headers['content-length']?.[0] ?? '0');
+    const csrf = headers.get('x-studio-csrf');
+    if ((csrf?.length ?? 0) > 1 || (protectedRoute && mutates && !matches(csrf, session.csrfToken))) {
+      return fail(reply, 403, 'CONTROL_CSRF', 'The Studio session could not authorize this action.');
+    }
+    if ((headers.get('x-studio-bootstrap')?.length ?? 0) > 1) {
+      return fail(reply, 401, 'CONTROL_BOOTSTRAP', 'The Studio launch link is invalid or has already been used.');
+    }
+    const lengths = headers.get('content-length');
+    const bodyLength = Number(lengths?.[0] ?? '0');
     if (bodyLength > maxBodyBytes) return fail(reply, 413, 'CONTROL_BODY_LIMIT', 'This Control API request exceeds its size limit.');
-    if (bodyLength !== 0 || headers['transfer-encoding'] !== undefined) {
+    if (bodyLength !== 0 || (lengths?.length ?? 0) > 1 || headers.has('transfer-encoding')) {
       return fail(reply, 400, 'CONTROL_BODY', 'This Control API route accepts an empty request body.');
     }
     return undefined;
   }
 
   function exchange(request: FastifyRequest, reply: FastifyReply): FastifyReply {
-    if (bootstrap === undefined || !matches(request.raw.headersDistinct['x-studio-bootstrap'], bootstrap)) {
+    const headers = readHeaders(request.raw.rawHeaders);
+    if (typeof headers === 'string') return rejectHeaders(reply, headers);
+    if (bootstrap === undefined || !matches(headers.get('x-studio-bootstrap'), bootstrap)) {
       return fail(reply, 401, 'CONTROL_BOOTSTRAP', 'The Studio launch link is invalid or has already been used.');
     }
     bootstrap = undefined;
