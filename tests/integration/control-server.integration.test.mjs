@@ -31,6 +31,27 @@ function post(url, headers = {}) {
   return fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(3_000) });
 }
 
+function wireRequest(server, path, headers, method = 'GET') {
+  const endpoint = new URL(path, server.origin);
+  const framing = method === 'POST' ? ['Content-Length', '0'] : [];
+  return new Promise((resolve, reject) => {
+    // Raw pairs keep case and repeated fields intact through the client.
+    const client = request(endpoint, {
+      method,
+      agent: false,
+      headers: ['Host', endpoint.host, 'Connection', 'close', ...framing, ...headers],
+      signal: AbortSignal.timeout(3_000),
+    }, (reply) => {
+      let text = '';
+      reply.setEncoding('utf8').on('data', (chunk) => { text += chunk; });
+      reply.once('error', reject);
+      reply.once('end', () => resolve(new Response(text, { status: reply.statusCode, headers: reply.headers })));
+    });
+    client.once('error', reject);
+    client.end();
+  });
+}
+
 async function expectError(response, status, code) {
   assert.equal(response.status, status);
   assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -39,6 +60,13 @@ async function expectError(response, status, code) {
   assert.equal(error.code, code);
   assert.match(error.correlationId, /^[\da-f-]{36}$/u);
   return error;
+}
+
+async function expectPrivateHeaderRejection(response, status, code, secrets) {
+  const text = await response.clone().text();
+  assert.ok(secrets.every((secret) => !text.includes(secret)), 'The rejection must omit header values and credentials.');
+  assert.equal(response.headers.get('set-cookie'), null);
+  await expectError(response, status, code);
 }
 
 test('real Control API opens checkout, runs Catalog and inspects the shared mock journal', { timeout: 15_000 }, async (t) => {
@@ -180,29 +208,114 @@ test('Control API admits only the local Host, browser Origin, one-time bootstrap
   await expectError(await get(base + '/health', { 'x-forwarded-host': new URL(server.origin).host }), 401, 'CONTROL_SESSION');
   await expectError(await post(base + '/session', { ...boot, origin: 'http://127.0.0.1:1' }), 403, 'CONTROL_ORIGIN');
   await expectError(await post(base + '/session', { ...boot, 'sec-fetch-site': 'cross-site' }), 403, 'CONTROL_ORIGIN');
-  await expectError(await post(base + '/session', { ...boot, 'x-studio-bootstrap': 'wrong' }), 401, 'CONTROL_BOOTSTRAP');
+  await expectError(await post(base + '/session', { origin: server.origin }), 401, 'CONTROL_BOOTSTRAP');
+  const incorrectBootstrap = (token.startsWith('a') ? 'b' : 'a') + token.slice(1);
+  await expectError(await post(base + '/session', { ...boot, 'x-studio-bootstrap': incorrectBootstrap }), 401, 'CONTROL_BOOTSTRAP');
 
   const session = await exchange(server);
   assert.match(session.sessionToken, /^[\w-]{43}$/u);
   assert.match(session.csrfToken, /^[\w-]{43}$/u);
   assert.equal(new Set([token, session.sessionToken, session.csrfToken]).size, 3);
   await expectError(await post(base + '/session', boot), 401, 'CONTROL_BOOTSTRAP');
+  await expectError(await get(base + '/workspace'), 401, 'CONTROL_SESSION');
   await expectError(await get(base + '/workspace', { authorization: `Bearer ${token}` }), 401, 'CONTROL_SESSION');
   const read = { authorization: `Bearer ${session.sessionToken}` };
   const start = base + '/services/catalog/start';
   await expectError(await post(start, { ...read, 'x-studio-csrf': session.csrfToken }), 403, 'CONTROL_ORIGIN');
   await expectError(await post(start, { ...read, origin: server.origin }), 403, 'CONTROL_CSRF');
+  await expectError(await post(start, { ...read, origin: server.origin, 'x-studio-csrf': session.sessionToken }), 403, 'CONTROL_CSRF');
   await expectError(await post(start, { ...read, origin: 'null', 'x-studio-csrf': session.csrfToken }), 403, 'CONTROL_ORIGIN');
   await expectError(await get(base + '/workspace', { ...read, 'sec-fetch-site': 'same-site' }), 403, 'CONTROL_ORIGIN');
-  const body = await fetch(start, {
-    method: 'POST',
-    headers: { ...read, origin: server.origin, 'x-studio-csrf': session.csrfToken },
-    body: 'x'.repeat(1_025),
-    signal: AbortSignal.timeout(3_000),
-  });
-  await expectError(body, 413, 'CONTROL_BODY_LIMIT');
+  for (const [bytes, status, code] of [[1_024, 400, 'CONTROL_BODY'], [1_025, 413, 'CONTROL_BODY_LIMIT']]) {
+    const response = await fetch(start, {
+      method: 'POST',
+      headers: { ...read, origin: server.origin, 'x-studio-csrf': session.csrfToken },
+      body: 'x'.repeat(bytes),
+      signal: AbortSignal.timeout(3_000),
+    });
+    await expectError(response, status, code);
+  }
   const details = await (await get(base + '/services/catalog', read)).json();
   assert.deepEqual(details.listener, { state: 'stopped' });
+});
+
+test('Control rejects unsafe header names around bootstrap and authenticated requests and keeps serving', { timeout: 15_000 }, async (t) => {
+  const server = await startControlServer(checkout);
+  t.after(() => server.close());
+  const boot = new URLSearchParams(new URL(server.launchUrl).hash.slice(1)).get('bootstrap');
+  const unsafe = ['__PrOtO__', 'Constructor', 'PROTOTYPE'];
+  const sample = 'synthetic-header-value';
+  const health = api + '/health';
+  const sessionPath = api + '/session';
+  for (const name of unsafe) {
+    const read = await wireRequest(server, health, [name, sample]);
+    await expectPrivateHeaderRejection(read, 400, 'CONTROL_HEADERS', [sample, boot]);
+    const attempted = await wireRequest(server, sessionPath, ['Origin', server.origin, 'X-Studio-Bootstrap', boot, name, sample], 'POST');
+    await expectPrivateHeaderRejection(attempted, 400, 'CONTROL_HEADERS', [sample, boot]);
+  }
+
+  // A real exchange succeeding after these rejections proves the bootstrap survived.
+  const { sessionToken, csrfToken } = await exchange(server);
+  const authorization = `Bearer ${sessionToken}`;
+  const mutation = api + '/services/catalog/start';
+  for (const name of unsafe) {
+    const secrets = [sample, boot, sessionToken, csrfToken];
+    const read = await wireRequest(server, health, ['Authorization', authorization, name, sample]);
+    await expectPrivateHeaderRejection(read, 400, 'CONTROL_HEADERS', secrets);
+    const write = ['Authorization', authorization, 'Origin', server.origin, 'X-Studio-Csrf', csrfToken, name, sample];
+    await expectPrivateHeaderRejection(await wireRequest(server, mutation, write, 'POST'), 400, 'CONTROL_HEADERS', secrets);
+  }
+  const details = await get(server.origin + api + '/services/catalog', { authorization });
+  assert.equal(details.status, 200);
+  assert.equal((await details.json()).listener.state, 'stopped');
+  await server.close();
+  await assert.rejects(get(server.origin + health, { authorization }));
+});
+
+test('Control rejects case-insensitive duplicates and applies header occurrence and byte ceilings', { timeout: 15_000 }, async (t) => {
+  const server = await startControlServer(checkout);
+  t.after(() => server.close());
+  const authority = new URL(server.origin).host;
+  const boot = new URLSearchParams(new URL(server.launchUrl).hash.slice(1)).get('bootstrap');
+  const health = api + '/health';
+  const sessionPath = api + '/session';
+  const bootHeaders = ['oRiGiN', server.origin, 'x-StUdIo-BoOtStRaP', boot];
+  await expectError(await wireRequest(server, health, ['hOsT', authority]), 403, 'CONTROL_HOST');
+  const originDuplicate = await wireRequest(server, sessionPath, [...bootHeaders, 'ORIGIN', server.origin], 'POST');
+  await expectPrivateHeaderRejection(originDuplicate, 403, 'CONTROL_ORIGIN', [boot]);
+  const bootstrapDuplicate = await wireRequest(server, sessionPath, [...bootHeaders, 'X-STUDIO-BOOTSTRAP', boot], 'POST');
+  await expectPrivateHeaderRejection(bootstrapDuplicate, 401, 'CONTROL_BOOTSTRAP', [boot]);
+  const exchanged = await wireRequest(server, sessionPath, bootHeaders, 'POST');
+  assert.equal(exchanged.status, 200);
+  const { sessionToken, csrfToken } = await exchanged.json();
+  const auth = ['aUtHoRiZaTiOn', `Bearer ${sessionToken}`];
+  const authDuplicate = await wireRequest(server, health, [...auth, 'AUTHORIZATION', auth[1]]);
+  await expectPrivateHeaderRejection(authDuplicate, 401, 'CONTROL_SESSION', [sessionToken]);
+  const fetchSiteDuplicate = await wireRequest(server, health, [...auth, 'Sec-Fetch-Site', 'same-origin', 'sEc-FeTcH-sItE', 'same-origin']);
+  await expectError(fetchSiteDuplicate, 403, 'CONTROL_ORIGIN');
+  const start = api + '/services/catalog/start';
+  const write = [...auth, 'oRiGiN', server.origin, 'x-StUdIo-CsRf', csrfToken];
+  const csrfDuplicate = await wireRequest(server, start, [...write, 'X-STUDIO-CSRF', csrfToken], 'POST');
+  await expectPrivateHeaderRejection(csrfDuplicate, 403, 'CONTROL_CSRF', [csrfToken, sessionToken]);
+
+  // Host, Connection, Authorization and 125 repeated benign fields make 128 occurrences.
+  const fill = Array.from({ length: 125 }, () => ['X-Synthetic', 'ok']).flat();
+  const atLimit = await wireRequest(server, health, [...auth, ...fill]);
+  assert.equal(atLimit.status, 200);
+  const overCount = await wireRequest(server, health, [...auth, ...fill, 'AUTHORIZATION', 'Bearer duplicate-at-end']);
+  await expectPrivateHeaderRejection(overCount, 431, 'CONTROL_HEADER_LIMIT', [sessionToken, 'duplicate-at-end']);
+  const baseline = ['Host', authority, 'Connection', 'close', ...auth, ...fill];
+  const baselineBytes = 2 + baseline.length * 2 + baseline.reduce((bytes, field) => bytes + field.length, 0);
+  const padded = 'ok' + 'a'.repeat(16_384 - baselineBytes);
+  assert.equal((await wireRequest(server, health, [...auth, ...fill.slice(0, -1), padded])).status, 200);
+  const overBytes = await wireRequest(server, health, [...auth, ...fill.slice(0, -1), padded + 'a']);
+  await expectPrivateHeaderRejection(overBytes, 431, 'CONTROL_HEADER_LIMIT', [sessionToken]);
+  const oversized = await wireRequest(server, health, [...auth, 'X-Synthetic', 'a'.repeat(16_384)]);
+  assert.equal(oversized.status, 431);
+  assert.equal((await oversized.text()).includes(sessionToken), false);
+
+  assert.equal((await wireRequest(server, start, write, 'POST')).status, 200);
+  assert.equal((await wireRequest(server, api + '/services/catalog/stop', write, 'POST')).status, 200);
 });
 
 test('Control API returns safe diagnostics for an invalid workspace and a valid empty workspace', { timeout: 10_000 }, async (t) => {

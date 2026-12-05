@@ -94,14 +94,12 @@ jobs:
           package-manager-cache: false
       - name: Build with the development toolchain
         run: |
+          node --version
+          npm --version
           npm run check:runtime
           npm run check:toolchain
           npm ci --ignore-scripts --no-audit
           npm run build
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22.21.0'
-          package-manager-cache: false
       - name: Exercise built packages, HTTP mocks, the Catalog CLI and the Control API
         run: |
           node --version
@@ -150,6 +148,8 @@ jobs:
       - name: Verify development toolchain and install
         id: install
         run: |
+          node --version
+          npm --version
           npm run check:runtime
           npm run check:toolchain
           npm ci --ignore-scripts --no-audit

@@ -28,6 +28,8 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 
 The core MVP releases after M6. M5 is outside that gate. Later expand graph editing, schema conformance, migration adapters, run comparison and optional integration with an actual local application. Keep work in small reviewable increments and document the supported scope.
 
+Before M6.1 release, review current advisories for the exact Node.js and npm distributions, their bundled components and the intended release artifacts. Record the disposition of unresolved findings and obtain maintainer acceptance of material residual risk. [Toolchain security assessment](10-security.md#2026-12-05-toolchain-downgrade)
+
 ### M1 work breakdown
 
 | Task | Deliverable |
@@ -134,7 +136,7 @@ Registry audit is separate. Dedicated formatting checks are scheduled for the be
 
 The workflow runs on pushes to `main`, pull requests targeting `main` and manual dispatch. The primary matrix uses `ubuntu-24.04` (x64), `windows-2025` (x64) and `macos-15` (arm64). All jobs have a 15-minute timeout. A run in progress keeps its slot within its event, ref and SHA group. Distinct revisions can complete independently. [Workflow](../.github/workflows/ci.yml) · [GitHub runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-Baseline jobs select Node.js from `.node-version`. Node.js 22.23.5 includes npm 10.9.9. Both guards run before the uncached root install. The matrix runs `npm run verify` and checks tracked files with `git diff --exit-code HEAD --`. The job named `Model on Node.js 22.21.0` builds the workspace packages with the development toolchain, switches to 22.21.0 and invokes unit and integration suites directly with `node --test`, including real HTTP tests for the compiled mock runtime and Catalog CLI. [Node.js distribution index](https://nodejs.org/dist/index.json)
+Baseline jobs select Node.js from `.node-version`. Node.js 22.21.0 includes npm 10.9.4. Both guards run before the uncached root install. The matrix runs `npm run verify` and checks tracked files with `git diff --exit-code HEAD --`. The job named `Model on Node.js 22.21.0` builds the workspace packages at the shared 22.21.0 baseline, verifies the runtime version explicitly and invokes unit and integration suites directly with `node --test`, including real HTTP tests for the compiled mock runtime and Catalog CLI. [Node.js distribution index](https://nodejs.org/dist/index.json)
 
 The Ubuntu supply-chain job runs `npm audit --json --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org`. Advisory findings appear in the vulnerability report. A registry or transport failure produces an npm error diagnostic. Either preserves the command's non-zero status and fails the job. The audit performs no remediation and reports only registry-known advisories at execution time. The ordinary `verify` pipeline has no registry audit. [npm audit documentation](https://docs.npmjs.com/cli/v10/commands/npm-audit/)
 

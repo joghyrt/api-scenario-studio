@@ -2,7 +2,7 @@
 
 ## Runtime requirement
 
-The maintainer approved Node.js 22 with a minimum of 22.21.0 (supported range: `>=22.21.0 <23.0.0`) for development, testing, builds, CI/CD and production runtime. Dependencies and tools must support the required range. Verify compatibility using package metadata and applicable tests, and use only Node.js APIs available throughout the range. Changing the major version requires explicit maintainer approval and a documented architecture decision. Node.js 22.23.5 is the development and CI baseline, and npm 10.9.9 is the development package manager. The root manifest, npm engine checks and the runtime guard enforce the declared compatibility policy. See [ADR-001](16-decisions.md#adr-001--nodejs-22-runtime).
+The maintainer approved Node.js 22 with a minimum of 22.21.0 (supported range: `>=22.21.0 <23.0.0`) for development, testing, builds, CI/CD and production runtime. Dependencies and tools must support the required range. Verify compatibility using package metadata and applicable tests, and use only Node.js APIs available throughout the range. Changing the major version requires explicit maintainer approval and a documented architecture decision. Node.js 22.21.0 and its bundled npm 10.9.4 are the development and CI baseline. The root manifest, npm engine checks and the runtime guard enforce the declared compatibility policy. See [ADR-001](16-decisions.md#adr-001--nodejs-22-runtime).
 
 ## Approved foundation
 

@@ -14,7 +14,7 @@ These instructions apply to independent product development. Read the README and
 
 ## Mandatory runtime
 
-- Use Node.js 22 for development, testing, builds, CI/CD and production runtime. The supported runtime range is `>=22.21.0 <23.0.0`. Use Node.js 22.23.5 and npm 10.9.9 for development and baseline CI. Use Node.js 22.21.0 for the separate compiled model compatibility check.
+- Use Node.js 22 for development, testing, builds, CI/CD and production runtime. The supported runtime range is `>=22.21.0 <23.0.0`. Use Node.js 22.21.0 and its bundled npm 10.9.4 for development and CI. Keep the separate compiled model compatibility check at Node.js 22.21.0.
 - Verify the active Node.js version and executable, the active npm version and the Node.js version npm reports before implementation or npm operations. If the required toolchain is missing or mismatched, report the environment as blocked and limit work to documentation.
 - Run `npm run check:toolchain` to verify the exact active development versions and the repository pins before installing or updating dependencies. Use `check:runtime` to enforce the supported Node.js range at runtime.
 - Run `npm run check:runtime` explicitly before `npm ci --ignore-scripts`. npm skips the `preinstall` guard when lifecycle scripts are disabled.

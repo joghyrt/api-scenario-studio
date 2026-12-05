@@ -12,7 +12,7 @@ import type {
   ServiceSummary,
   WorkspaceOverview,
 } from './api.js';
-import { createSecurity, fail, host } from './security.js';
+import { createSecurity, fail, host, maxHeaderBytes } from './security.js';
 import { probeListener, probePath } from './probe.js';
 
 export type {
@@ -64,9 +64,10 @@ export async function startControlServer(workspacePath: string, assets?: StudioA
     keepAliveTimeout: 2_000,
     forceCloseConnections: true,
     exposeHeadRoutes: false,
-    http: { maxHeaderSize: 16_384, headersTimeout: 5_000, connectionsCheckingInterval: 1_000 },
+    http: { maxHeaderSize: maxHeaderBytes, headersTimeout: 5_000, connectionsCheckingInterval: 1_000 },
   });
   app.server.maxConnections = 64;
+  app.server.maxHeadersCount = 0; // Inspect the complete field list under the native byte ceiling.
 
   const listeners = new Map<string, MockListener>();
   const transitions = new Map<string, 'starting' | 'stopping'>();
