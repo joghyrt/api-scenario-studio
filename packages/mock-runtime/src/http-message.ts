@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { validateHeaderName, validateHeaderValue } from 'node:http';
 import type { ResponseDefinition } from '@api-scenario-studio/model';
 import type { DeepReadonly } from '@api-scenario-studio/storage';
 import { isUnsafeKey } from './request-target.js';
@@ -51,6 +52,7 @@ export interface PreparedResponse {
   readonly headers: ReadonlyMap<string, readonly string[]>;
   readonly body: string | undefined;
   readonly delayMs: number;
+  readonly workBytes: number;
 }
 
 export function prepareResponse(
@@ -60,6 +62,7 @@ export function prepareResponse(
   if (definition.bodyTemplate !== undefined || definition.headerTemplates !== undefined) {
     throw refuse('requires unsupported response templates.');
   }
+  if (!Number.isInteger(status) || status < 200 || status > 599) throw refuse('has an invalid response status.');
   if (bodyFree.has(status) && body !== undefined) throw refuse('has a body on a body-free status.');
   if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 10_000) throw refuse('exceeds the response delay limit.');
 
@@ -67,7 +70,15 @@ export function prepareResponse(
   for (const [name, value] of Object.entries(definition.headers ?? {})) {
     const normalized = name.toLowerCase();
     if (reservedHeaders.has(normalized)) throw refuse('uses a response header reserved by the runtime.');
-    headers.set(normalized, typeof value === 'string' ? [value] : [...value]);
+    const values = typeof value === 'string' ? [value] : [...value];
+    try {
+      validateHeaderName(normalized);
+      for (const item of values) validateHeaderValue(normalized, item);
+    } catch {
+      throw refuse('has an invalid response header.');
+    }
+    if (isUnsafeKey(normalized)) throw refuse('has an unsafe response header.');
+    headers.set(normalized, values);
   }
 
   let text: string | undefined;
@@ -96,5 +107,5 @@ export function prepareResponse(
     for (const value of values) bytes += Buffer.byteLength(value) + name.length + 4;
   }
   if (count > MAX_HEADER_COUNT || bytes > MAX_HEADER_BYTES) throw refuse('exceeds the HTTP response header limits.');
-  return { status, headers, body: text, delayMs };
+  return { status, headers, body: text, delayMs, workBytes: length + bytes };
 }

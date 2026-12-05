@@ -62,7 +62,13 @@ test('real Control API opens checkout, runs Catalog and inspects the shared mock
   assert.equal(details.definition.rules[0].match.path, '/products/1');
   assert.deepEqual(details.probeRuleIds, ['product-found']);
   await expectError(await get(base + '/services/absent', read), 404, 'SERVICE_NOT_FOUND');
-  await expectError(await post(base + '/services/payments/start', write), 422, 'SERVICE_UNSUPPORTED');
+  const paymentStart = await post(base + '/services/payments/start', write);
+  assert.equal(paymentStart.status, 200);
+  const payments = (await paymentStart.json()).url;
+  for (const status of [503, 200, 404]) {
+    assert.equal((await post(payments + '/payments')).status, status);
+  }
+  assert.equal((await post(base + '/services/payments/stop', write)).status, 200);
   const probe = base + '/services/catalog/requests/product-found';
   await expectError(await post(probe, write), 409, 'SERVICE_BUSY');
 
@@ -82,7 +88,7 @@ test('real Control API opens checkout, runs Catalog and inspects the shared mock
   assert.equal(trace.requests.length, 1);
   assert.deepEqual(
     { ...trace.requests[0], durationMs: 0 },
-    { method: 'GET', route: '/products/1', status: 200, matchedRuleId: 'product-found', durationMs: 0, correlationId },
+    { method: 'GET', route: '/products/1', status: 200, matchedRuleId: 'product-found', durationMs: 0, correlationId, delivery: 'completed' },
   );
   assert.ok(trace.requests[0].durationMs >= 0);
   await expectError(await post(probe, { ...read, origin: server.origin }), 403, 'CONTROL_CSRF');

@@ -12,7 +12,17 @@ Static JSON responses use compact UTF-8. An explicit supported `text/plain` type
 
 `recentRequests()` returns up to 100 completion-ordered summaries, oldest first. Each summary has a correlation ID, method, status and elapsed time. It includes a configured route pattern and rule ID for a match, a one-based sequence position when applicable, or a no-match reason for a 404. The reason is the furthest stage reached by any candidate. The inspector retains no raw targets, parameter values, headers, query fields or payloads. Parser-level rejections and rejected connections occur outside application inspection. An interrupted response has null status if headers were never sent. Shutdown gives active responses two seconds to finish and releases their sockets and timers at the deadline.
 
-State predicates, initial state, effects, templates and configured connection-close faults are deferred. The maintained Payments service requires M3's stateful execution.
+At the M2.2 checkpoint, state predicates, effects, templates and configured connection-close faults were deferred. [M3.1a runtime](#m31a-state-and-contexts)
+
+## M3.1a state and contexts
+
+`openMockContext(snapshot, options?)` pins the supplied revision and starts all or selected service listeners on IPv4 loopback. A listener view exposes its URL and a completion journal with an explicit dropped count. The context adds a completion journal with service IDs. The single-service `startMockListener(service)` supports the same state transitions and retains its sequence reset and completion journal interface. Context reset restores each initial state, counters and journals when idle. Close is idempotent and releases the owned listeners and registry capacity.
+
+Request matching keeps M2.2 priority, ties and the early sequence-exhaustion check. State predicates run after request predicates, including body predicates. When no rule matches, diagnostic precedence from greatest to least is sequence exhaustion, state, body, query, header, method, path and no enabled rules. A reached malformed body keeps its input error behavior. The state predicates share the body operators and distinguish missing from null.
+
+The engine plans the configured response, next sequence position and ordered effects in one synchronous turn. It validates each intermediate state before publication, records commit order internally and starts any artificial delay after commit. A failed effect or budget produces a stable 500 engine code without committing the selected rule. The completion journal stays in completion order and records completed or interrupted delivery. A disconnect after commit keeps the transition.
+
+The process registry shares 100 context slots, 20 active or reserved listener slots and 32 MiB logical state between interactive listeners and owned contexts. Each context gets 1 MiB of logical state across its services. Each listener records up to 100 completion entries and each context up to 1,000. The per-request budget covers matching and state work. [ADR-024](16-decisions.md#adr-024--atomic-state-owned-mock-contexts-and-static-http-scenarios) · [Resource limits](10-security.md)
 
 ## Request lifecycle
 
@@ -44,7 +54,7 @@ Initial state is JSON object per service, cloned on context creation. Operations
 
 Responses support opt-in `bodyTemplate` and `headerTemplates` fields in the model and structural schema. The AST defines typed lookup, explicit defaults and string template parts. Literal bodies and headers keep their existing interpretation. The complete service validator checks response template scope and static invariants. M2/M3 own evaluation, context-specific escaping, post-render validation and atomic publication. [Persisted templates](17-validation.md#persisted-templates)
 
-Each persisted effect uses `op` and `pointer`. `set` carries a JSON `value`, `increment` a numeric `value`, and `remove` excludes `value`. The future engine checks that the increment result is finite and commits the ordered changes atomically.
+Each persisted effect uses `op` and `pointer`. `set` carries a JSON `value`, `increment` a numeric `value`, and `remove` excludes `value`. M3.1 checks that the increment result is finite and commits the ordered changes atomically.
 
 ## Explainable matching
 

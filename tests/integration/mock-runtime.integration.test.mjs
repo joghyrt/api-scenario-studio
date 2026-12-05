@@ -264,11 +264,11 @@ test('the per-listener inspector retains bounded summaries without client values
   const [hit, miss] = records.slice(-2);
   assert.deepEqual({ ...hit, durationMs: 0 }, {
     method: 'POST', route: '/safe/{id}', matchedRuleId: 'safe', status: 200, durationMs: 0,
-    correlationId: matched.headers['x-correlation-id'][0],
+    correlationId: matched.headers['x-correlation-id'][0], delivery: 'completed',
   });
   assert.deepEqual({ ...miss, durationMs: 0 }, {
     method: 'GET', status: 404, noMatchReason: 'PATH_MISMATCH', durationMs: 0,
-    correlationId: missed.headers['x-correlation-id'][0],
+    correlationId: missed.headers['x-correlation-id'][0], delivery: 'completed',
   });
   assert.ok(Number.isFinite(hit.durationMs) && hit.durationMs >= 0);
   assert.ok(!JSON.stringify(records).includes('private-'));
