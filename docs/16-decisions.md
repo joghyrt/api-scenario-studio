@@ -336,7 +336,7 @@ Record subsequent ADRs with context, alternatives, decision, consequences and da
 
 ## ADR-024 — Atomic state, owned mock contexts and static HTTP scenarios
 
-**Status** Approved with amendments for M3.1a and M3.1b. Source review and hosted acceptance remain separate gates.
+**Status** Accepted on 2026-12-05 for M3.1a and M3.1b. Independent source review approved `2b79a17a8e1b1b48a0242f840a30f7fdf8e8e034` with corrections M31-R01 and M31-R02. All five required hosted checks passed, including Windows, Ubuntu and macOS verification. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984) · [Final independent acceptance](implementation-status.md#m31-final-independent-acceptance)
 
 **Decision** Keep state and execution in the shared mock runtime. Use Storage's immutable WorkspaceSnapshot and preserve Workspace v1. Keep initial state, effect values and runtime state separately owned. Match path, method, headers and query, then check sequence availability before parsing the body as in M2.2. Evaluate state after the request predicates. The furthest no-match reason wins in this order from lowest to highest: no enabled rules, path, method, header, query, body, state, sequence exhaustion. A malformed body reached during selection retains the M2.2 input error.
 

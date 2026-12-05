@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M4.1 Studio Shell independently accepted. The integrated M3.1 State Engine and Scenario Runner awaits final independent review. [M4.1 acceptance](#m41-final-independent-acceptance) · [M3.1 integration](#m31-integration-and-review-corrections) · [Approved product roadmap](23-product-first-mvp.md)
+- **Current phase** M4.1 Studio Shell and M3.1 State Engine and Static HTTP Scenario Runner independently accepted. [M4.1 acceptance](#m41-final-independent-acceptance) · [M3.1 acceptance](#m31-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -954,4 +954,23 @@ The lockfile is byte-identical to merged main. Comparison against pre-merge M3.1
 
 The separate first post-merge Windows run for PR #16 passed project verification and four of five browser cases. A Chromium launch exceeded 15 seconds in the browser acceptance step. The browser pin, launch timeout and assertions remain in place. [Post-merge PR #16 run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47527895536)
 
-M3.1 remains open for independent source review and hosted acceptance. M3.2 owns captures, templates, richer failure outcomes, seed, logical time and repeatability. M4.2 owns editing and Studio runner integration. M6.1 owns distribution. [Acceptance coverage](15-quality-matrix.md#m31-acceptance-coverage)
+### M3.1 final independent acceptance
+
+The independent source review returned **APPROVE** for PR #15 head `2b79a17a8e1b1b48a0242f840a30f7fdf8e8e034`, which incorporates main at `f883a4abe87731491faf15ae56a973cab441fc98`. The reviewer accepted M31-R01 and M31-R02 and identified no new blocking source findings. ADR-024, M3.1a and M3.1b are independently accepted. [PR #15](https://github.com/joghyrt/api-scenario-studio/pull/15) · [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984)
+
+- **M3.1a** covers atomic state transitions, typed state predicates, ordered effects and atomic publication of state and sequence counters. Acceptance includes context isolation, resource admission, bounded internal commit-order metadata and HTTP parser boundary compatibility.
+- **M3.1b** covers the static HTTP Scenario Runner, public runtime contracts, compiled CLI execution, cancellation, timeouts and cleanup of owned listeners. Acceptance includes interactive Control compatibility with the shared runtime and preservation of PR #16 safeguards. [ADR-024](16-decisions.md#adr-024--atomic-state-owned-mock-contexts-and-static-http-scenarios) · [Quality matrix](15-quality-matrix.md#m31-acceptance-coverage)
+
+All five required checks passed on the reviewed head. The independent reviewer confirmed these hosted results separately from the local Windows tests and coverage measurements above.
+
+| Hosted job | Reviewed result |
+|---|---|
+| [Windows Server 2025 x64](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194836) | 476 passed, one platform-specific skip. Five browser tests and six guarded Control integration tests passed. |
+| [Ubuntu 24.04 x64](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194835) | 475 passed, two platform-specific skips. Five browser tests and six guarded Control integration tests passed. |
+| [macOS 15 arm64](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194924) | 475 passed, two platform-specific skips. Five browser tests and six guarded Control integration tests passed. |
+| [Minimum runtime](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194899) | 369 compiled tests passed, with two platform-specific skips. All six native loader guard tests passed. |
+| [Dependency audit and SBOM](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984/job/145704194654) | Full and runtime audits reported zero application-graph findings. The Ubuntu development SBOM contains 175 components and 290 dependency edges. |
+
+The application dependency graph and lockfile match the integrated main revision. Development and CI use Node.js 22.21.0 and npm 10.9.4. The application runtime range is `>=22.21.0 <23.0.0`. PR #16's conditional maintainer acceptance and the existing M4.1 restrictions continue to apply within their recorded scope. A fresh toolchain and dependency security review is mandatory before M6.1. The earlier PR #16 Windows Chromium launch timeout remains a separate historical CI observation. It did not reproduce on the reviewed M3.1 head. [PR #16 acceptance](#pr-16-final-acceptance) · [Release requirements](10-security.md#maintainer-acceptance-and-release-requirements)
+
+M3.2 owns captures, templates, richer failure outcomes, seed, logical time and repeatability. M4.2 owns editing and Studio runner integration. M6.1 owns distribution. [Acceptance coverage](15-quality-matrix.md#m31-acceptance-coverage)
