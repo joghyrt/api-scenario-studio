@@ -231,10 +231,12 @@ export async function listen(
         else deliveryTimer = setTimeout(send, rendered.delayMs);
       } catch (error) {
         const code = error instanceof RuntimeFailure ? error.code : 'RESPONSE_PREPARATION_FAILED';
-        decision = { ...decision, engineError: code };
+        const diagnostic = error instanceof RuntimeFailure ? error.templateDiagnostic : undefined;
+        const metadata = diagnostic === undefined ? {} : { templateDiagnostic: diagnostic };
+        decision = { ...decision, engineError: code, ...metadata };
         const { matchedRuleId } = decision;
         if (!response.headersSent) fail(500, code, {
-          kind: 'engine_error', correlationId, code, ...(matchedRuleId === undefined ? {} : { matchedRuleId }),
+          kind: 'engine_error', correlationId, code, ...metadata, ...(matchedRuleId === undefined ? {} : { matchedRuleId }),
         });
         else response.destroy();
       } finally {

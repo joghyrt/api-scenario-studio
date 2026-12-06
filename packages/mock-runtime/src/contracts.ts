@@ -15,6 +15,7 @@ export interface RequestDecision {
   readonly sequencePosition?: number;
   readonly noMatchReason?: NoMatchReason;
   readonly engineError?: EngineErrorCode;
+  readonly templateDiagnostic?: TemplateDiagnostic;
 }
 
 export interface RequestRecord extends RequestDecision {
@@ -73,7 +74,8 @@ export type ContextOpenResult =
 export type ScenarioDecision =
   | { readonly kind: 'matched'; readonly correlationId: string; readonly matchedRuleId: string; readonly sequencePosition?: number }
   | { readonly kind: 'no_match'; readonly correlationId: string; readonly reason: NoMatchReason }
-  | { readonly kind: 'engine_error'; readonly correlationId: string; readonly code: EngineErrorCode; readonly matchedRuleId?: string }
+  | { readonly kind: 'engine_error'; readonly correlationId: string; readonly code: EngineErrorCode;
+      readonly matchedRuleId?: string; readonly templateDiagnostic?: TemplateDiagnostic }
   | { readonly kind: 'request_error'; readonly correlationId: string };
 
 export type AssertionOutcome =
@@ -87,6 +89,16 @@ export type CaptureOutcome =
   | { readonly status: 'passed'; readonly index: number }
   | { readonly status: 'failed'; readonly index: number; readonly code: CaptureErrorCode };
 export type RequestRenderCode = 'LOOKUP_MISSING' | 'INTERPOLATION_TYPE' | 'HTTP_ADMISSION' | 'RESOURCE_LIMIT' | 'WORK_LIMIT';
+
+export type TemplateLocation =
+  | { readonly field: 'targetTemplate' | 'headerTemplates' | 'bodyTemplate'; readonly component?: never; readonly index?: never }
+  | { readonly field: 'targetTemplate'; readonly component: 'segment' | 'query'; readonly index: number }
+  | { readonly field: 'headerTemplates'; readonly component: 'occurrence'; readonly index: number };
+
+export interface TemplateDiagnostic {
+  readonly category: RequestRenderCode;
+  readonly location: TemplateLocation;
+}
 
 type ScenarioInfrastructureCode = EngineErrorCode | 'LISTENER_START_FAILED'
   | 'HTTP_FAILED' | 'DECISION_UNAVAILABLE';
@@ -103,7 +115,7 @@ export type ScenarioStepResult = { readonly stepId: string } & (
       readonly observedStatus: number; readonly decision: ScenarioDecision })
   | { readonly status: 'capture_failed'; readonly code: CaptureErrorCode; readonly captures: readonly CaptureOutcome[];
       readonly observedStatus: number; readonly decision: ScenarioDecision; readonly assertions: readonly AssertionOutcome[] }
-  | { readonly status: 'request_render_failed'; readonly code: RequestRenderCode }
+  | { readonly status: 'request_render_failed'; readonly code: RequestRenderCode; readonly templateDiagnostic?: TemplateDiagnostic }
   | (ScenarioObservation & { readonly status: 'infrastructure_error'; readonly code: ScenarioInfrastructureCode })
   | (ScenarioObservation & { readonly status: 'timed_out'; readonly code: ScenarioTimeoutCode })
   | (ScenarioObservation & { readonly status: 'cancelled'; readonly code: 'CANCELLED' })

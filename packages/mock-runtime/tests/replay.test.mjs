@@ -67,6 +67,24 @@ test('one identity distinguishes request and response outcomes, occurrence order
   assert.equal(replay({ sent: { ...request, text: '' } }), expected);
 });
 
+test('profile 1 projects the primary request failure code independently of template diagnostics', () => {
+  const fingerprint = (code, templateDiagnostic) => {
+    const transcript = new ReplayTranscript(identity);
+    const terminal = { status: 'request_render_failed', code };
+    transcript.observe({ stepId: 'first', ...terminal, templateDiagnostic }, new WorkBudget());
+    const replay = transcript.finish(terminal);
+    assert.equal(replay.eligible, true);
+    return replay.fingerprint;
+  };
+  const code = 'LOOKUP_MISSING';
+  const expected = fingerprint(code);
+  assert.equal(fingerprint(code, { category: code, location: { field: 'targetTemplate', component: 'query', index: 0 } }),
+    expected);
+  assert.equal(fingerprint(code, { category: code, location: { field: 'headerTemplates', component: 'occurrence', index: 2 } }),
+    expected);
+  assert.notEqual(fingerprint('INTERPOLATION_TYPE'), expected);
+});
+
 test('normalization over budget yields an observational result without a partial fingerprint', () => {
   const transcript = new ReplayTranscript(identity);
   transcript.observe({ stepId: 'sample', status: 'skipped' }, new WorkBudget(0));

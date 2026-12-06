@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CaptureStore } from '../dist/captures.js';
-import { MAX_CAPTURES, MAX_CAPTURE_BYTES, WorkBudget } from '../dist/limits.js';
+import { MAX_CAPTURES, MAX_CAPTURE_BYTES, MAX_REQUEST_WORK, MAX_TEMPLATE_PREFLIGHT_WORK, WorkBudget } from '../dist/limits.js';
 import { responseJson } from '../dist/scenario-http.js';
 import { prepareTemplates, TemplateEvaluator } from '../dist/templates.js';
 
@@ -44,6 +44,29 @@ test('target and header rendering use the exact byte boundaries and reject inval
   const fields = { headerTemplates: { 'X-sample': { kind: 'repeat', values: [['a'], [ref('/tail')]] } } };
   assert.deepEqual(evaluator(fields, { tail: '' }).headers('request').get('x-sample'), ['a', '']);
   assert.throws(() => evaluator(fields, { tail: 'é' }).headers('request'), { code: 'HTTP_ADMISSION' });
+});
+
+test('mixed JSON string sizing allows a lookup to complete a literal surrogate pair', () => {
+  const headers = () => new Map();
+  for (const [parts, tail] of [
+    [['\ud83d', ref('/tail')], '\udca1'],
+    [[ref('/tail'), '\udca1'], '\ud83d'],
+    [['\ud83d', ref('/tail'), '', ref('/tail'), '\udca1'], ''],
+  ]) {
+    const template = evaluator({ bodyTemplate: { kind: 'string', parts } }, { tail });
+    assert.deepEqual(template.httpBody(headers(), true), { text: undefined, length: 6 });
+    assert.deepEqual(template.httpBody(headers()), { text: '"💡"', length: 6 });
+  }
+});
+
+test('work budget admits its configured limit and rejects the first additional unit', () => {
+  for (const limit of [3, MAX_REQUEST_WORK, MAX_TEMPLATE_PREFLIGHT_WORK]) {
+    const budget = new WorkBudget(limit);
+    budget.spend(limit - 2);
+    budget.bulk(65);
+    budget.bulk(0);
+    assert.throws(() => budget.spend(), { code: 'WORK_LIMIT' });
+  }
 });
 
 test('capture staging preserves earlier committed values and publishes only a successful batch', () => {

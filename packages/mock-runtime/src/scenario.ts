@@ -83,7 +83,9 @@ async function executeStep(
       const code = error instanceof TemplateFailure ? error.code
         : error instanceof RuntimeFailure && error.code === 'WORK_LIMIT' ? 'WORK_LIMIT' : 'RESOURCE_LIMIT';
       if (!(error instanceof RuntimeFailure || error instanceof TemplateFailure)) throw error;
-      const failed = { ...base, status: 'request_render_failed', code } as const;
+      const { templateDiagnostic } = error;
+      const failed = { ...base, status: 'request_render_failed', code,
+        ...(templateDiagnostic === undefined ? {} : { templateDiagnostic }) } as const;
       replay.observe(failed, work);
       return { ...base, ...(reportFailure() ?? failed) };
     }
@@ -152,6 +154,12 @@ async function executeStep(
 export async function runScenario(
   snapshot: WorkspaceSnapshot, scenarioId: string, options?: ScenarioRunOptions,
 ): Promise<ScenarioResult> {
+  return runScenarioWithPreflight(snapshot, scenarioId, new WorkBudget(MAX_TEMPLATE_PREFLIGHT_WORK), options);
+}
+
+export async function runScenarioWithPreflight(
+  snapshot: WorkspaceSnapshot, scenarioId: string, preflight: WorkBudget, options?: ScenarioRunOptions,
+): Promise<ScenarioResult> {
   const { signal: userSignal } = options ?? {};
   const scenario = snapshot.getScenario(scenarioId);
   const steps: ScenarioStepResult[] = [];
@@ -187,7 +195,6 @@ export async function runScenario(
     replay = new ReplayTranscript(identity);
     if (scenario.continueOnFailure === true) throw new InvalidScenario('UNSUPPORTED_CAPABILITY');
     if (scenario.steps.length > maxSteps) throw new InvalidScenario('INVALID_REQUEST');
-    const preflight = new WorkBudget(MAX_TEMPLATE_PREFLIGHT_WORK);
     const prepared = scenario.steps.map((step) => prepareStep(step, preflight));
     const fixtures = fixtureNamespace(snapshot.fixtures);
     const captures = new CaptureStore();

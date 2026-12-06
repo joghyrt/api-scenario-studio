@@ -988,3 +988,19 @@ The Windows verification runs passed 483 runtime tests for M3.2a, 488 for M3.2b 
 The Linux CI minimum-runtime command was also run locally against the built packages on Windows with Node.js 22.21.0. It passed 393 compiled cases and six native loader cases, with one POSIX-only Storage skip.
 
 The developer install and audits use Node.js 22.21.0 and npm 10.9.4. The full and runtime npm audits returned zero application-graph findings. The verified Windows development SBOM has 174 distinct components and 289 dependency edges. A separate scripts-disabled production install contained no native addon or frontend build/test package and exercised the guarded compiled CLI, both workspace examples, Studio assets and authenticated Control start, template probe, journal and shutdown. Prior toolchain and browser risk acceptances continue within their existing scope. Independent source acceptance remains pending. [Toolchain security record](10-security.md#2026-12-05-toolchain-downgrade)
+
+### M3.2 independent review corrections
+
+The independent review of `126a26ac1859f07de3c38fb3c6025d947ee7e03b` confirmed the five hosted checks and requested three corrections. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47649105653)
+
+| Finding | Disposition for final independent review |
+|---|---|
+| M32-R01 | Static template requests pass complete HTTP admission before opening a listener. Mixed plans account for known constraints, minimum wire sizes and generated framing. Fixed and sequence response plans include static body bytes and native response parser accounting. |
+| M32-R02 | Request steps and response engine decisions carry optional structural template diagnostics. The runtime journal includes the same response metadata. Existing primary codes and response HTTP error bodies remain stable. Profile 1 excludes diagnostic metadata. |
+| M32-R03 | Work tests qualify exact-unit and first-over admission across steps and services. Repeated pre-bind rejection releases reservations, and subsequent runs succeed and close their listeners. The large-rule and concurrent capture regressions remain in the maintained suites. |
+
+Static invalid plans now fail before binding. Dynamic lookup and render failures keep their existing execution outcomes. Workspace, result, execution and replay profile versions remain at 1. The root lockfile, manifests, schemas, examples and CI workflow retain their reviewed bytes. [ADR-025](16-decisions.md#adr-025--typed-captures-shared-templates-and-deterministic-replay) · [Acceptance coverage](15-quality-matrix.md#m32-acceptance-coverage)
+
+Windows x64 verification with Node.js 22.21.0 and npm 10.9.4 passed 508 runtime cases and all strict public consumer checks, with zero lint warnings and one POSIX-only Storage skip. The compiled checkout CLI verified four passing assertions, the maintained revision and source bytes, and both listener close events. Two separate CLI processes and two overlapping in-process runs retained the approved replay fingerprint. The 10,000-rule and 200-step test observed 140,612 KiB process peak RSS. The following four-run capture test observed 170,920 KiB. These process-wide observations include unrelated allocations and garbage collection.
+
+The full and runtime online audits reported zero known findings. The verified Windows CycloneDX 1.5 SBOM retained 174 unique components and 289 edges, and the installed dependency graph matched the reviewed graph. The separate runtime-only staged install exercised both compiled CLI scenarios, guarded Studio assets, authenticated Control template requests and listener shutdown.

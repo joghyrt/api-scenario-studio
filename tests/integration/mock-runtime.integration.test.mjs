@@ -138,6 +138,9 @@ test('selected template failures leave sequence and state untouched and never fa
     const failed = await call(listener, '/select');
     assert.equal(failed.status, 500);
     assert.equal(JSON.parse(failed.body).code, 'RESPONSE_RENDER_FAILED');
+    assert.deepEqual(listener.recentRequests().at(-1).templateDiagnostic, {
+      category: 'LOOKUP_MISSING', location: { field: 'bodyTemplate' },
+    });
     const selected = await call(listener, '/select?value=ok');
     assert.equal(selected.status, 201);
     assert.deepEqual(JSON.parse(selected.body), { query: 'ok', state: 0 });

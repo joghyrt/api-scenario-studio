@@ -1,4 +1,4 @@
-import type { EngineErrorCode } from './contracts.js';
+import type { EngineErrorCode, TemplateDiagnostic } from './contracts.js';
 
 export const MAX_STATE_BYTES = 1_048_576;
 export const MAX_JSON_DEPTH = 64;
@@ -9,7 +9,7 @@ export const MAX_CAPTURES = 1_024;
 export const MAX_CAPTURE_BYTES = 1_048_576;
 
 export class RuntimeFailure extends Error {
-  constructor(readonly code: EngineErrorCode) {
+  constructor(readonly code: EngineErrorCode, readonly templateDiagnostic?: TemplateDiagnostic) {
     super(code);
   }
 }

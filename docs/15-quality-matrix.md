@@ -68,6 +68,9 @@ M3.1a and M3.1b passed independent source and three-platform hosted acceptance a
 | M3.2c and Q13 | Published reference fingerprint matches separate processes and the Windows, Ubuntu and macOS matrix. Exercise commit evidence, JSON normalization, input mismatch before binding and ineligible outcomes. |
 | Q14 and Q15 | Maintained checkout revision and bytes, statuses 200, 503 and 200, four passing assertions, port closure, timeout and cancellation precedence, and safe cleanup errors. |
 | Q22 | Exact retained capture bytes and count, four concurrent capture stores, 10,000 dynamic rules with 200 templated steps and observed process memory. |
+| M32-R01 | Real HTTP at the exact target, body, header count and byte limits. Zero binds when a later step or a fixed or sequence response cannot meet combined native parser or framing limits. Mixed plans also exercise valid dynamic rendering and runtime-only failures. |
+| M32-R02 | Strict public types and real runner and listener results check bounded field locations, safe response categories and data redaction. Profile 1 excludes the optional metadata and retains its reviewed fingerprint. |
+| M32-R03 | Exact configured work units, rejection on the first additional unit and shared preflight charging across steps and services. Repeated rejection opens zero listeners and releases reservations before subsequent successful runs. |
 
 Studio run parity belongs to M4.2. [Implementation evidence](implementation-status.md#m32-typed-captures-templates-and-deterministic-replay)
 

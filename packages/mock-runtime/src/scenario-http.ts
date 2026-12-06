@@ -6,9 +6,10 @@ import type { DeepReadonly, ReadonlyJsonValue } from '@api-scenario-studio/stora
 import type { PreparedCapture } from './captures.js';
 import type { AssertionOutcome, ScenarioDecision, ScenarioTerminal } from './contracts.js';
 import { contentMode, MAX_BODY_BYTES, MAX_HEADER_BYTES, requestHeaders, staticBody, staticHeaders } from './http-message.js';
+import type { HttpBody } from './http-message.js';
 import { matchesJson, matchesNamed, pointerTokens, preparePredicate } from './json-predicate.js';
 import type { PreparedPredicate } from './json-predicate.js';
-import { WorkBudget } from './limits.js';
+import { RuntimeFailure, WorkBudget } from './limits.js';
 import { LOOPBACK } from './listener.js';
 import type { OwnedListener } from './listener.js';
 import { parseRequestTarget } from './request-target.js';
@@ -42,10 +43,10 @@ export type PreparedStep = {
 } & (OutgoingRequest | { readonly templates: PreparedTemplates; readonly literalPath: string | undefined });
 
 function outgoing(
-  method: string, path: string, headers: Map<string, string[]>, body: ReadonlyJsonValue | undefined,
+  method: string, path: string, headers: Map<string, string[]>, body: HttpBody,
   invalid: () => Error, work?: WorkBudget,
 ): OutgoingRequest {
-  const { text, length } = staticBody(body, headers, invalid);
+  const { text, length } = body;
   headers.set('content-length', [String(length)]);
   headers.set('connection', ['close']);
   const raw: string[] = [];
@@ -66,7 +67,6 @@ export function prepareStep(step: DeepReadonly<ScenarioStep>, work = new WorkBud
   if (!METHODS.includes(method) || method === 'CONNECT' ||
       (path === undefined ? definition.targetTemplate === undefined : parseRequestTarget(path) === undefined) ||
       !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) throw invalid();
-  const headers = staticHeaders(definition.headers, 'request', invalid);
   const assertions = step.assertions.map((assertion): PreparedAssertion => {
     if (assertion.kind === 'status') return assertion;
     if (assertion.kind === 'header') {
@@ -77,15 +77,27 @@ export function prepareStep(step: DeepReadonly<ScenarioStep>, work = new WorkBud
   const captures = (step.captures ?? []).map(({ name, pointer }) => {
     work.spend();
     work.bulk(pointer.length + name.length);
-    return { name, tokens: pointerTokens(pointer) };
+    const tokens = pointerTokens(pointer);
+    work.spend(tokens.length);
+    return { name, tokens };
   });
   const base = { id: step.id, serviceId, method, timeoutMs, assertions, captures };
   if (path !== undefined && definition.headerTemplates === undefined && definition.bodyTemplate === undefined) {
-    return { ...base, ...outgoing(method, path, headers, definition.body, invalid) };
+    const headers = staticHeaders(definition.headers, 'request', invalid);
+    return { ...base, ...outgoing(method, path, headers, staticBody(definition.body, headers, invalid), invalid) };
   }
-  // Check literal fields even when the final request also needs dynamic admission.
-  outgoing(method, path ?? '/', headers, definition.body, invalid);
-  return { ...base, literalPath: path, templates: prepareTemplates(definition, definition.targetTemplate, work) };
+  const templates = prepareTemplates(definition, definition.targetTemplate, work);
+  const evaluator = new TemplateEvaluator(templates, {}, work);
+  try {
+    const minimumPath = path ?? evaluator.target(true);
+    const headers = evaluator.headers('request', true, invalid);
+    outgoing(method, minimumPath, headers, evaluator.httpBody(headers, true), invalid, work);
+  } catch (error) {
+    if (error instanceof TemplateFailure || (error instanceof RuntimeFailure && error.code === 'RESOURCE_LIMIT')) throw invalid();
+    throw error;
+  }
+  // Keep the execution-time work charges and normalization budget for fully static templates.
+  return { ...base, literalPath: path, templates };
 }
 
 export function renderStep(step: PreparedStep, sources: Namespaces, work: WorkBudget): OutgoingRequest {
@@ -96,8 +108,7 @@ export function renderStep(step: PreparedStep, sources: Namespaces, work: WorkBu
   const evaluator = new TemplateEvaluator(step.templates, sources, work);
   const path = step.literalPath ?? evaluator.target();
   const headers = evaluator.headers('request');
-  const body = evaluator.body(contentMode(headers.get('content-type')?.[0] ?? '') === 'text');
-  return outgoing(step.method, path, headers, body, () => new TemplateFailure('HTTP_ADMISSION'), work);
+  return outgoing(step.method, path, headers, evaluator.httpBody(headers), () => evaluator.admissionFailure(), work);
 }
 
 export interface ReceivedResponse {

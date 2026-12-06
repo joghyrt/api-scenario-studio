@@ -10,6 +10,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runScenario, startMockListener } from '@api-scenario-studio/mock-runtime';
 import { authorizeWorkspaceRoot, loadWorkspace } from '@api-scenario-studio/storage';
+import { WorkBudget } from '../../packages/mock-runtime/dist/limits.js';
+import { prepareRules } from '../../packages/mock-runtime/dist/rules.js';
+import { prepareStep } from '../../packages/mock-runtime/dist/scenario-http.js';
+import { runScenarioWithPreflight } from '../../packages/mock-runtime/dist/scenario.js';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
 const replayWorkspace = fileURLToPath(new URL('../../examples/typed-replay/', import.meta.url));
@@ -136,6 +140,9 @@ test('capture and request-render failures produce separate safe CLI exit-1 outco
   assert.equal(rendering.code, 1, rendering.stderr);
   assert.equal(JSON.parse(rendering.stdout).status, 'request_render_failed');
   assert.equal(JSON.parse(rendering.stdout).code, 'INTERPOLATION_TYPE');
+  assert.deepEqual(JSON.parse(rendering.stdout).steps[1].templateDiagnostic, {
+    category: 'INTERPOLATION_TYPE', location: { field: 'targetTemplate', component: 'segment', index: 0 },
+  });
 });
 
 function assertCheckout(report) {
@@ -152,7 +159,19 @@ function assertCheckout(report) {
 test('spawned compiled CLI runs the unchanged maintained checkout and preserves revision and bytes', options, async (t) => {
   const before = await files(checkout);
   const { revision } = await load(checkout);
-  const result = await launch(t, runArgs('./examples/checkout'));
+  const result = await launch(t, runArgs('./examples/checkout'), `
+    import assert from 'node:assert/strict';
+    import { Server } from 'node:net';
+    const listen = Server.prototype.listen;
+    let opened = 0;
+    let closed = 0;
+    Server.prototype.listen = function (...args) {
+      this.once('listening', () => { opened += 1; });
+      this.once('close', () => { closed += 1; });
+      return listen.apply(this, args);
+    };
+    process.once('exit', () => { assert.equal(opened, 2); assert.equal(closed, opened); });
+  `);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.signal, null);
   assert.equal(result.stderr, '');
@@ -228,6 +247,193 @@ test('runner exchanges an admitted request at the native parser boundary and pre
     assert.equal(result.code, 'INVALID_REQUEST');
     assert.equal(spy.mock.callCount(), 0);
   });
+
+const singleHeader = (...parts) => ({ kind: 'single', parts });
+const missingFixture = (fallback) => ({ kind: 'lookup', source: 'fixture',
+  pointer: '/fixtures~1products.json/synthetic-private-pointer',
+  ...(fallback === undefined ? {} : { default: fallback }) });
+
+test('static request templates admit exact header, target and native parser boundaries before dispatch', options, async (t) => {
+  const maxOccurrences = 128 - 3;
+  const target = '/products/1?q=' + 'a'.repeat(8_192 - '/products/1?q='.length);
+  const maxParserFill = 16_384 - Buffer.byteLength(target + 'host127.0.0.1:65535content-length0connectionclosex-fill') - 1;
+  const maxHeaderFill = 16_384 - Buffer.byteLength(
+    'host: 127.0.0.1:65535\r\ncontent-length: 0\r\nconnection: close\r\nx-fill: \r\n\r\n',
+  );
+  const path = await fixture(t, { [scenarioFile](scenario) {
+    const request = scenario.steps[0].request;
+    const requests = [
+      { ...request, headerTemplates: { 'x-fill': singleHeader('x'.repeat(maxHeaderFill)) } },
+      { ...request, headers: { 'x-literal': 'one' }, headerTemplates: { 'x-repeat': {
+        kind: 'repeat', values: Array.from({ length: maxOccurrences - 1 }, () => ['x']),
+      } } },
+      { serviceId: 'catalog', method: 'GET', timeoutMs: 2000, targetTemplate: {
+        segments: [['products'], ['1']], query: [{ name: 'q', value: [target.split('=')[1]] }],
+      }, headerTemplates: { 'x-fill': singleHeader('x'.repeat(maxParserFill)) } },
+    ];
+    scenario.steps = requests.map((request, index) => ({
+      id: 'boundary-' + index, request, assertions: [{ kind: 'status', equals: 200 }],
+    }));
+  } });
+  const { attempts, ports } = trackBinds(t);
+  assert.equal((await runScenario(await load(path), id)).status, 'passed');
+  assert.equal(attempts.length, 1);
+  await expectClosed(ports);
+
+  const file = join(path, scenarioFile);
+  const valid = JSON.parse(await readFile(file, 'utf8'));
+  for (const [step, exceed] of [
+    [0, (request) => { request.headerTemplates['x-fill'].parts.push('x'); }],
+    [1, (request) => { request.headerTemplates['x-repeat'].values.push([missingFixture('')]); }],
+    [1, (request) => { request.bodyTemplate = { kind: 'literal', value: null }; }],
+    [2, (request) => { request.headerTemplates['x-fill'].parts.push('x', missingFixture('')); }],
+  ]) {
+    const scenario = structuredClone(valid);
+    exceed(scenario.steps[step].request);
+    await writeFile(file, JSON.stringify(scenario));
+    const rejected = await runScenario(await load(path), id);
+    assert.equal(rejected.status, 'invalid');
+    assert.equal(rejected.code, 'INVALID_REQUEST');
+    assert.ok(rejected.steps.every(({ status }) => status === 'skipped'));
+    assert.equal(attempts.length, 1);
+  }
+
+  valid.steps[2].request.targetTemplate.query[0].value.push(missingFixture('x'));
+  await writeFile(file, JSON.stringify(valid));
+  const runtime = await runScenario(await load(path), id);
+  assert.equal(runtime.status, 'request_render_failed');
+  assert.equal(runtime.code, 'RESOURCE_LIMIT');
+  assert.deepEqual(runtime.steps.map(({ status }) => status), ['passed', 'passed', 'request_render_failed']);
+  assert.deepEqual(runtime.steps[2].templateDiagnostic, {
+    category: 'RESOURCE_LIMIT', location: { field: 'targetTemplate', component: 'query', index: 0 },
+  });
+  assert.equal(attempts.length, 2);
+  await expectClosed(ports);
+});
+
+test('minimum request admission includes path component bytes and mixed JSON body framing', options, async (t) => {
+  const { attempts } = trackBinds(t);
+  for (const request of [
+    {
+      targetTemplate: { segments: [[missingFixture('a')], ['x'.repeat(8_190)]] },
+    },
+    {
+      path: '/products/1',
+      bodyTemplate: { kind: 'array', items: [{ kind: 'string', parts: ['x'.repeat(1_048_573)] }, missingFixture(0)] },
+    },
+    {
+      path: '/products/1', headers: { 'content-type': 'text/plain' },
+      bodyTemplate: { kind: 'string', parts: ['x'.repeat(10), missingFixture('')] },
+      headerTemplates: { 'x-fill': singleHeader('x'.repeat(16_384 - Buffer.byteLength(
+        'host: 127.0.0.1:65535\r\ncontent-length: 0\r\nconnection: close\r\ncontent-type: text/plain\r\nx-fill: \r\n\r\n',
+      ))) },
+    },
+  ]) {
+    const path = await fixture(t, { [scenarioFile](scenario) {
+      scenario.steps[0].request = { serviceId: 'catalog', method: 'POST', timeoutMs: 2000, ...request };
+    } });
+    const rejected = await runScenario(await load(path), id);
+    assert.equal(rejected.status, 'invalid');
+    assert.equal(rejected.code, 'INVALID_REQUEST');
+    assert.equal(attempts.length, 0);
+  }
+});
+
+test('a static UTF-8 body template can reach exactly 1 MiB and receive its response over HTTP', options, async (t) => {
+  const path = await fixture(t, {
+    [catalogFile](service) { service.rules[0].match.method = 'POST'; },
+    [scenarioFile](scenario) {
+      scenario.steps.length = 1;
+      Object.assign(scenario.steps[0].request, {
+        method: 'POST', timeoutMs: 8_000, headers: { 'content-type': 'text/plain' },
+        bodyTemplate: { kind: 'string', parts: ['é'.repeat(1_048_576 / 2)] },
+      });
+    },
+  });
+  const { ports } = trackBinds(t);
+  const result = await runScenario(await load(path), id);
+  assert.equal(result.status, 'passed', JSON.stringify(result));
+  assert.equal(result.steps[0].observedStatus, 200);
+  assert.equal(ports.length, 1);
+  await expectClosed(ports);
+});
+
+test('mixed responses preflight static body framing for fixed and sequence plans and retain dynamic diagnostics',
+  options, async (t) => {
+    const { attempts, ports } = trackBinds(t);
+    const value = { kind: 'lookup', source: 'request.query', pointer: '/syntheticPrivateKey/0' };
+    const fill = 16_384 - Buffer.byteLength(
+      'connection: keep-alive\r\nkeep-alive: timeout=5\r\nx-correlation-id: ' + '0'.repeat(36) +
+      '\r\ndate: Thu, 01 Jan 1970 00:00:00 GMT\r\ncontent-type: text/plain\r\ncontent-length: 10\r\nx-fill: \r\n\r\n',
+    );
+    const response = {
+      status: 200, headers: { 'content-type': 'text/plain' }, bodyTemplate: { kind: 'literal', value: 'samplebody' },
+      headerTemplates: { 'x-fill': singleHeader('x'.repeat(fill), value) },
+    };
+    for (const sequence of [false, true]) {
+      const path = await fixture(t, {
+        [catalogFile](service) {
+          const rule = service.rules[0];
+          const invalid = structuredClone(response);
+          invalid.headerTemplates['x-fill'].parts.push('x');
+          if (sequence) {
+            delete rule.response;
+            rule.sequence = { policy: 'exhaust', responses: [response, invalid] };
+          } else rule.response = invalid;
+        },
+      });
+      const result = await runScenario(await load(path), id);
+      assert.equal(result.status, 'invalid');
+      assert.equal(result.code, 'UNSUPPORTED_CAPABILITY');
+      assert.equal(attempts.length, 0);
+    }
+    const path = await fixture(t, {
+      [catalogFile](service) { service.rules[0].response = response; },
+      [scenarioFile](scenario) {
+        scenario.steps.length = 1;
+        scenario.steps[0].assertions = [{ kind: 'status', equals: 200 }];
+        scenario.steps[0].request.path += '?syntheticPrivateKey=';
+      },
+    });
+    assert.equal((await runScenario(await load(path), id)).status, 'passed');
+    const file = join(path, scenarioFile);
+    const scenario = JSON.parse(await readFile(file, 'utf8'));
+    for (const [suffix, expected] of [['', 'LOOKUP_MISSING'], ['?syntheticPrivateKey=secret', 'HTTP_ADMISSION']]) {
+      scenario.steps[0].request.path = '/products/1' + suffix;
+      await writeFile(file, JSON.stringify(scenario));
+      const result = await runScenario(await load(path), id);
+      assert.equal(result.status, 'infrastructure_error');
+      assert.equal(result.code, 'RESPONSE_RENDER_FAILED');
+      assert.equal(result.steps[0].observedStatus, 500);
+      assert.deepEqual(result.steps[0].decision.templateDiagnostic, {
+        category: expected, location: expected === 'LOOKUP_MISSING'
+          ? { field: 'headerTemplates', component: 'occurrence', index: 0 } : { field: 'headerTemplates' },
+      });
+      assert.equal(result.replay.eligible, false);
+      assert.doesNotMatch(JSON.stringify(result), /syntheticPrivateKey|samplebody|secret|x-fill/);
+    }
+    assert.equal(attempts.length, 3);
+    await expectClosed(ports);
+  });
+
+test('request render diagnostics locate header occurrences and the body without exposing template data', options, async (t) => {
+  for (const [requestFields, location] of [
+    [{ headerTemplates: { 'x-private-name': { kind: 'repeat', values: [['safe'], [missingFixture()]] } } },
+      { field: 'headerTemplates', component: 'occurrence', index: 1 }],
+    [{ bodyTemplate: { kind: 'object', fields: { 'private-object-key': missingFixture() } } }, { field: 'bodyTemplate' }],
+  ]) {
+    const path = await fixture(t, { [scenarioFile](scenario) { Object.assign(scenario.steps[0].request, requestFields); } });
+    const result = await launch(t, runArgs(path));
+    assert.equal(result.code, 1, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.status, 'request_render_failed');
+    assert.equal(report.code, 'LOOKUP_MISSING');
+    assert.deepEqual(report.steps[0].templateDiagnostic, { category: 'LOOKUP_MISSING', location });
+    assert.equal(report.steps[1].status, 'skipped');
+    assert.equal(report.replay.eligible, true);
+    assert.doesNotMatch(result.stdout, /private-object-key|synthetic-private-pointer|x-private-name/);
+  }
+});
 
 test('preflight rejects invalid and deferred features and ignores unreferenced services', options, async (t) => {
   const path = await fixture(t, {
@@ -665,6 +871,52 @@ test('the ten-minute run timer aborts an active request and releases owned liste
   assert.equal(report.steps[0].code, 'RUN_TIMEOUT');
   assert.equal(report.steps[1].status, 'skipped');
   assert.ok(timers.mock.calls.some(({ arguments: args }) => args[1] === 30_000));
+  await expectClosed(ports);
+});
+
+test('one preflight budget spans steps and services and failed admission releases the run reservation', options, async (t) => {
+  const snapshot = await load(await fixture(t, {
+    [catalogFile](service) {
+      service.rules[0].response.headerTemplates = { 'x-static': singleHeader('sample') };
+    },
+    [paymentsFile](service) {
+      service.rules[0].response.headerTemplates = { 'x-dynamic': singleHeader(missingFixture('sample')) };
+    },
+    [scenarioFile](scenario) {
+      for (const step of scenario.steps) step.request.headerTemplates = { 'x-dynamic': singleHeader(missingFixture('sample')) };
+    },
+  }));
+  class MeasuredBudget extends WorkBudget {
+    spent = 0;
+
+    spend(units = 1) {
+      super.spend(units);
+      this.spent += units;
+    }
+  }
+  const measure = (prepare) => {
+    const budget = new MeasuredBudget();
+    prepare(budget);
+    assert.ok(budget.spent > 1);
+    return budget.spent;
+  };
+  const steps = snapshot.getScenario(id).steps.map((step) => measure((budget) => prepareStep(step, budget)));
+  const services = snapshot.services.map((service) => measure((budget) => prepareRules(service, budget, true)));
+  const stepUnits = steps.reduce((sum, units) => sum + units, 0);
+  const total = services.reduce((sum, units) => sum + units, stepUnits);
+  const { attempts, ports } = trackBinds(t);
+  for (const limit of [stepUnits - 1, total - 1, total - 1, total - 1, total - 1, total - 1]) {
+    const report = await runScenarioWithPreflight(snapshot, id, new WorkBudget(limit));
+    assert.equal(report.status, 'infrastructure_error');
+    assert.equal(report.code, 'WORK_LIMIT');
+    assert.ok(report.steps.every(({ status }) => status === 'skipped'));
+    assert.equal(attempts.length, 0);
+  }
+  assertCheckout(await runScenarioWithPreflight(snapshot, id, new WorkBudget(total)));
+  assert.equal(attempts.length, 2);
+  await expectClosed(ports);
+  assertCheckout(await runScenario(snapshot, id));
+  assert.equal(attempts.length, 4);
   await expectClosed(ports);
 });
 

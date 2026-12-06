@@ -7,4 +7,5 @@ export type {
   AssertionOutcome, CaptureOutcome, CaptureErrorCode, ContextJournal, ContextOpenOptions, ContextOpenResult, ListenerJournal, MockContext, MockListener,
   MockListenerView, RequestRecord, RuntimeErrorCode, ScenarioDecision, ScenarioResult, ScenarioRunOptions,
   ScenarioStepResult, RequestRenderCode, ReplayIdentity, ScenarioReplay, ScenarioTerminal,
+  TemplateDiagnostic, TemplateLocation,
 } from './contracts.js';

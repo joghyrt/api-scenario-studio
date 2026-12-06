@@ -94,6 +94,8 @@ M3.1 introduced `studio run <root> --scenario <id>` and used exit 3 for deadline
 
 Use each option at most once and pass its argument explicitly. A revision or execution version mismatch returns exit 2 before binding. Compare the replay fingerprints only when both results are eligible and their identity and profile version match. The [synthetic example](../examples/typed-replay/README.md) shows the default and pinned invocations. [Runner contract](06-scenario-runner.md#versioned-results)
 
+Template plan admission runs before binding. Static request and response plan violations return exit 2. A runtime request template failure retains exit 1 and its primary rendering code. A response template failure with `RESPONSE_RENDER_FAILED` retains exit 3. JSON reports may include `steps[].templateDiagnostic` for request rendering or `steps[].decision.templateDiagnostic` for response engine errors. The optional object carries a fixed category and a structural field with a bounded zero-based component index when available. Replay profile 1 excludes this object. [Template diagnostics](06-scenario-runner.md#versioned-results)
+
 ## CLI target commands
 
 ```sh
