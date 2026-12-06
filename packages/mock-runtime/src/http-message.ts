@@ -65,7 +65,10 @@ export function staticHeaders(
     const values = typeof value === 'string' ? [value] : [...value];
     try {
       validateHeaderName(normalized);
-      for (const item of values) validateHeaderValue(normalized, item);
+      for (const item of values) {
+        validateHeaderValue(normalized, item);
+        if (!/^[\t\x20-\x7e]*$/.test(item)) throw refuse('has an invalid HTTP header.');
+      }
     } catch {
       throw refuse('has an invalid HTTP header.');
     }

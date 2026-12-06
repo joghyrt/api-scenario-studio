@@ -67,6 +67,76 @@ const catalogFile = 'services/catalog.json';
 const paymentsFile = 'services/payments.json';
 const matchIds = ['product-found', 'temporary-failure', 'payment-recovery'];
 
+test('real HTTP renders an encoded target, repeated headers and typed JSON from earlier captures and fixtures',
+  options, async (t) => {
+    const ref = (source, pointer, fallback) => ({
+      kind: 'lookup', source, pointer, ...(fallback === undefined ? {} : { default: fallback }),
+    });
+    const snapshot = await load(await fixture(t, {
+      [catalogFile](service) {
+        service.rules[0].response.body = { path: 'café !', composite: [42, { available: true }], nil: null };
+        service.rules.push({
+          id: 'template-result', priority: 90, match: {
+            method: 'POST', path: '/submit/{name}/',
+            query: [{ name: 'q&', op: 'eq', value: 'café !' }, { name: 'q&', op: 'eq', value: '' },
+              { name: 'bare', op: 'exists' }],
+            headers: [{ name: 'x-sample', op: 'eq', value: 'Synthetic notebook' },
+              { name: 'x-sample', op: 'eq', value: 'first' }],
+            body: [{ pointer: '', op: 'eq', value: { saved: [42, { available: true }], nil: null } }],
+          }, response: { status: 204 },
+        });
+      },
+      [scenarioFile](scenario) {
+        scenario.steps.length = 1;
+        const [step] = scenario.steps;
+        step.assertions = [{ kind: 'json', pointer: '/nil', op: 'eq', value: null }];
+        step.captures = ['path', 'composite', 'nil'].map((name) => ({ name, pointer: '/' + name }));
+        scenario.steps.push({ id: 'template-result', request: {
+          serviceId: 'catalog', method: 'POST', timeoutMs: 2000, targetTemplate: {
+            segments: [['submit'], [ref('run', '/path')]], trailingSlash: true, query: [
+              { name: 'q&', value: [ref('run', '/path')] }, { name: 'q&', value: [''] }, { name: 'bare' },
+            ],
+          },
+          headerTemplates: { 'X-Sample': { kind: 'repeat', values: [
+            ['first'], [ref('fixture', '/fixtures~1products.json/products/0/name')],
+          ] } },
+          bodyTemplate: { kind: 'object', fields: {
+            saved: ref('run', '/composite'), nil: ref('run', '/nil', 'fallback'),
+          } },
+        }, assertions: [{ kind: 'status', equals: 204 }] });
+      },
+    }));
+    const result = await runScenario(snapshot, id);
+    assert.equal(result.status, 'passed', JSON.stringify(result));
+    assert.deepEqual(result.steps.map((step) => step.observedStatus), [200, 204]);
+    assert.deepEqual(result.steps[0].captures, [0, 1, 2].map((index) => ({ index, status: 'passed' })));
+    assert.doesNotMatch(JSON.stringify(result), /café|Synthetic notebook|composite|fallback/);
+  });
+
+test('capture and request-render failures produce separate safe CLI exit-1 outcomes', options, async (t) => {
+  const missing = await fixture(t, { [scenarioFile](scenario) {
+    scenario.steps[0].captures = [{ name: 'result', pointer: '/privateRawPointer' }];
+  } });
+  const capture = await launch(t, runArgs(missing));
+  assert.equal(capture.code, 1, capture.stderr);
+  const captured = JSON.parse(capture.stdout);
+  assert.equal(captured.status, 'capture_failed');
+  assert.equal(captured.code, 'CAPTURE_POINTER_MISSING');
+  assert.equal(captured.steps[1].status, 'skipped');
+  assert.doesNotMatch(capture.stdout, /privateRawPointer|Synthetic notebook/);
+
+  const wrongType = await fixture(t, { [scenarioFile](scenario) {
+    scenario.steps[0].captures = [{ name: 'typed', pointer: '/id' }];
+    const { request } = scenario.steps[1];
+    delete request.path;
+    request.targetTemplate = { segments: [[{ kind: 'lookup', source: 'run', pointer: '/typed', default: 'string' }]] };
+  } });
+  const rendering = await launch(t, runArgs(wrongType));
+  assert.equal(rendering.code, 1, rendering.stderr);
+  assert.equal(JSON.parse(rendering.stdout).status, 'request_render_failed');
+  assert.equal(JSON.parse(rendering.stdout).code, 'INTERPOLATION_TYPE');
+});
+
 function assertCheckout(report) {
   assert.equal(report.status, 'passed', JSON.stringify(report));
   assert.equal(report.scenarioId, id);
@@ -181,17 +251,9 @@ test('preflight rejects invalid and deferred features and ignores unreferenced s
   await writeFile(file, JSON.stringify(scenario));
   assert.equal((await runScenario(await load(path), id)).status, 'passed');
   assert.equal(spy.mock.callCount(), 1);
-  for (const edit of [
-    ({ steps }) => { steps[0].captures = [{ name: 'result', pointer: '' }]; },
-    ({ steps }) => { steps[0].request.bodyTemplate = { kind: 'literal', value: 1 }; },
-    (definition) => { definition.continueOnFailure = true; },
-  ]) {
-    const changed = structuredClone(scenario);
-    edit(changed);
-    await writeFile(file, JSON.stringify(changed));
-    const result = await runScenario(await load(path), id);
-    assert.equal(result.code, 'UNSUPPORTED_CAPABILITY');
-  }
+  scenario.continueOnFailure = true;
+  await writeFile(file, JSON.stringify(scenario));
+  assert.equal((await runScenario(await load(path), id)).code, 'UNSUPPORTED_CAPABILITY');
   assert.equal(spy.mock.callCount(), 1);
 });
 

@@ -125,6 +125,7 @@ jobs:
             packages/mock-runtime/tests/matching.test.mjs \
             packages/mock-runtime/tests/state.test.mjs \
             packages/mock-runtime/tests/scenario-http.test.mjs \
+            packages/mock-runtime/tests/templates.test.mjs \
             packages/control-server/tests/session.test.mjs \
             packages/control-server/tests/response-preview.test.mjs \
             tests/integration/catalog-cli.integration.test.mjs \

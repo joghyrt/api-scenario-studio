@@ -27,7 +27,7 @@ The ui command prints a one-time Studio launch URL. Open it in your browser.
 `;
 
 const scenarioExitCode: Record<ScenarioResult['status'], number> = {
-  passed: 0, assertion_failed: 1, invalid: 2, infrastructure_error: 3, cancelled: 4,
+  passed: 0, assertion_failed: 1, capture_failed: 1, request_render_failed: 1, invalid: 2, infrastructure_error: 3, cancelled: 4,
 };
 
 function configError(message: string): number {
