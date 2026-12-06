@@ -1,6 +1,9 @@
-import { openMockContext, runScenario, startMockListener } from '@api-scenario-studio/mock-runtime';
+import {
+  openMockContext, runScenario, SCENARIO_EXECUTION_VERSION, SCENARIO_REPLAY_VERSION, SCENARIO_RESULT_VERSION, startMockListener,
+} from '@api-scenario-studio/mock-runtime';
 import type {
-  MockListener, MockListenerView, NoMatchReason, RequestRecord, RuntimeErrorCode, ScenarioResult,
+  MockListener, MockListenerView, NoMatchReason, ReplayIdentity, RequestRecord, RuntimeErrorCode, ScenarioResult,
+  ScenarioRunOptions, ScenarioTerminal,
 } from '@api-scenario-studio/mock-runtime';
 import type { WorkspaceSnapshot } from '@api-scenario-studio/storage';
 
@@ -49,10 +52,37 @@ if (opened.status === 'opened') {
   void opened.context;
 }
 
-const run: ScenarioResult = await runScenario(snapshot, 'checkout-recovery', { signal: new AbortController().signal });
+const options: ScenarioRunOptions = {
+  signal: new AbortController().signal, seed: 42, logicalStart: '2026-01-01T00:00:00.000Z',
+  expectedRevision: snapshot.revision, expectedExecutionVersion: SCENARIO_EXECUTION_VERSION,
+};
+const run: ScenarioResult = await runScenario(snapshot, 'checkout-recovery', options);
+const format: 1 = SCENARIO_RESULT_VERSION;
+const profile: 1 = SCENARIO_REPLAY_VERSION;
+void (run.formatVersion === format && run.replay.profileVersion === profile);
+if (run.replay.eligible) {
+  const identity: ReplayIdentity = run.replay.identity;
+  const fingerprint: string = run.replay.fingerprint;
+  // @ts-expect-error Only the aggregate fingerprint is public.
+  void run.replay.stateDigest;
+} else {
+  void run.replay.reason;
+  // @ts-expect-error Observational outcomes carry no fingerprint.
+  void run.replay.fingerprint;
+}
 if (run.status === 'infrastructure_error') {
   const failure: RuntimeErrorCode = run.code;
   void failure;
+  if (run.code === 'CLEANUP_FAILED') {
+    const original: ScenarioTerminal = run.originalOutcome;
+    void original;
+  }
+}
+if (run.status === 'timed_out') {
+  const timeout: 'STEP_TIMEOUT' | 'RUN_TIMEOUT' = run.code;
+  void timeout;
+  // @ts-expect-error Only cleanup failures preserve secondary terminal metadata.
+  void run.originalOutcome;
 }
 if (run.status === 'passed') {
   // @ts-expect-error A passed run does not have a terminal error code.
@@ -64,6 +94,8 @@ for (const step of run.steps) {
     void step.observedStatus;
     // @ts-expect-error A step result never exposes the raw response body.
     void step.body;
+    // @ts-expect-error A capture outcome never exposes the captured value.
+    void step.captures?.[0]?.value;
   }
   if (step.status === 'skipped') {
     // @ts-expect-error A skipped step has no assertions.
@@ -72,3 +104,7 @@ for (const step of run.steps) {
 }
 // @ts-expect-error Runner input pins the whole admitted Storage snapshot.
 void runScenario(snapshot.getScenario('checkout-recovery'), 'checkout-recovery');
+// @ts-expect-error CLI text is parsed before the numeric API receives it.
+void runScenario(snapshot, 'checkout-recovery', { seed: '42' });
+// @ts-expect-error Logical start is a UTC timestamp string.
+void runScenario(snapshot, 'checkout-recovery', { logicalStart: new Date() });

@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "id": "defaults-and-literals",
+  "name": "Missing lookups and inert literals",
+  "steps": [
+    {
+      "id": "read-default",
+      "request": {
+        "serviceId": "sample",
+        "method": "GET",
+        "path": "/interactive",
+        "timeoutMs": 3000
+      },
+      "assertions": [
+        {
+          "kind": "json",
+          "pointer": "/capture",
+          "op": "eq",
+          "value": "interactive"
+        },
+        {
+          "kind": "json",
+          "pointer": "/literal",
+          "op": "eq",
+          "value": {
+            "kind": "lookup",
+            "source": "run",
+            "pointer": "/item"
+          }
+        }
+      ],
+      "captures": [
+        {
+          "name": "literalValue",
+          "pointer": "/literal"
+        }
+      ]
+    },
+    {
+      "id": "use-default",
+      "request": {
+        "serviceId": "sample",
+        "method": "GET",
+        "timeoutMs": 3000,
+        "targetTemplate": {
+          "segments": [
+            [
+              "interactive"
+            ]
+          ],
+          "query": [
+            {
+              "name": "kind",
+              "value": [
+                {
+                  "kind": "lookup",
+                  "source": "run",
+                  "pointer": "/literalValue/kind"
+                }
+              ]
+            }
+          ]
+        },
+        "headerTemplates": {
+          "x-example": {
+            "kind": "single",
+            "parts": [
+              {
+                "kind": "lookup",
+                "source": "run",
+                "pointer": "/literalValue/absent",
+                "default": "sample default"
+              }
+            ]
+          }
+        }
+      },
+      "assertions": [
+        {
+          "kind": "status",
+          "equals": 200
+        },
+        {
+          "kind": "json",
+          "pointer": "/capture",
+          "op": "eq",
+          "value": "interactive"
+        }
+      ]
+    }
+  ]
+}

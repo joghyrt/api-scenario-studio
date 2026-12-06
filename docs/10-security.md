@@ -76,17 +76,21 @@ Redaction is best-effort. The policy does not infer secrets in free-form values,
 |---|---|
 | Request or rendered response | 1 MiB maximum. Reject oversized requests with 413 and reject unsupported static plans before binding. |
 | Headers | 16 KiB and at most 128 field occurrences. The Node parser applies its separate byte ceiling. |
-| Workspace file | 5 MiB; total import 25 MiB, depth 64, 10k rules/workspace hard cap |
+| Workspace file | 5 MiB per file, 32 MiB aggregate for admitted workspaces, depth 64 and 10,000 rules per workspace. |
+| Request target | Up to 8,192 ASCII bytes after component encoding and origin-form validation. |
 | Delay | 0–10 s; cancel on shutdown |
 | Contexts | 100 contexts, 1 MiB logical JSON state per context and 32 MiB logical state process-wide. JSON depth 64. |
-| Effects and work | 256 effects per rule and 1,000,000 work units per request. Linear string and byte work uses 64-unit blocks. |
+| Effects and work | 256 effects per rule. One million work units per runner step and per listener request. Selection, rendering and state planning share the listener budget. Each run has ten million template preflight work units. Linear string and byte work uses blocks of 64. |
+| Captures | 1,024 entries and 1 MiB of compact UTF-8 JSON per run, including names and structure. Up to 4 MiB process-wide through four-run admission. |
 | Journal | 100 entries per listener and 1,000 per context, with oldest-first eviction and dropped counts. |
 | Runner | 200 steps, 30 s per step, 10 min per run and at most four concurrent runs. |
 | Listener | 20 active or reserved listeners, with 64 sockets and 64 active requests per listener. |
 
 M3.1 reserves all listener slots and initial logical state before opening the first socket. Transactions check intermediate and final state before publication, and shutdown bounds grace for active requests. Logical UTF-8 bytes account for serialized state. V8 allocations depend on object shape and execution. Release-level performance and repeated start/stop coverage remain open. [Boundary evidence](implementation-status.md#m31-state-engine-and-static-scenarios)
 
-The scenario runner resolves only run-owned IPv4 loopback listeners and uses one fresh direct connection per step. No redirect, proxy, retry or external authority participates. Private decision registration ties the accepted request to its connection and correlation ID. Reports retain outcome codes and decision identifiers without copying request targets, header values, bodies or state. The M4.1 Control routes keep their Host, Origin, session and CSRF checks. [Runner contract](06-scenario-runner.md#m31-static-http-runner)
+The scenario runner resolves only run-owned IPv4 loopback listeners and uses one fresh direct connection per step. Private decision registration ties the accepted request to its connection and correlation ID. Templates read bounded, previously admitted data. Reports retain outcome codes and decision identifiers while raw targets, header values, bodies and state stay private. The M4.1 Control routes keep their Host, Origin, session and CSRF checks. [Runner contract](06-scenario-runner.md#m32-execution)
+
+Replay publishes an aggregate deterministic SHA-256 fingerprint for eligible results. Deterministic hashes do not guarantee secrecy for low-entropy inputs. Use trusted synthetic data in the replay workflow. Retained capture bytes and state bytes measure logical JSON. V8 allocates additional memory for reflection, staged capture batches, immutable snapshots, parsed values, canonical serialization and HTTP buffers. [Replay profile](06-scenario-runner.md#replay-profile-1) · [Measured resource observations](implementation-status.md#m32-typed-captures-templates-and-deterministic-replay)
 
 ## Validation controls
 

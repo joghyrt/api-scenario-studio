@@ -6,7 +6,8 @@
     "services/sample.json"
   ],
   "scenarios": [
-    "scenarios/typed-replay.json"
+    "scenarios/typed-replay.json",
+    "scenarios/defaults-and-literals.json"
   ],
   "fixtures": [
     "fixtures/sample.json"

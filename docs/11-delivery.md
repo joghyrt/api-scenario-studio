@@ -21,7 +21,7 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | M0 Foundation | Workspace packages, strict TS, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Clean install, passing project checks and hosted evidence on the reviewed PR, approved formatter scope, authorized merge, passing main-branch CI and maintainer acceptance |
 | M1 File model + storage | Validated manifest/service/scenario, canonical serialization, revision checks, atomic writes | Load/save round-trip, invalid config no mutation, stale edit conflict, path confinement tests |
 | M2 HTTP engine + CLI | Start with Catalog's real loopback HTTP slice and CLI. Extend with predicates, priority, responses, sequences, trace and lifecycle | Real loopback HTTP tests for exact match, precedence, no-match, clean stop, limits |
-| M3 State + runner | Isolated contexts, transitions, deterministic seeded data, sequential assertions, reports | Demo recovery scenario passes; two isolated runs concurrent; timeout/cancel tests; normalized output repeatability |
+| M3 State + runner | Isolated contexts, transitions, typed captures, templates, sequential assertions and versioned replay | Demo recovery scenario, concurrent isolation, timeout and cleanup tests, shared transport acceptance and cross-platform fingerprint equality |
 | M4 Visual Studio | After the formatter prerequisite, start the usable shell as soon as the first M2 runtime is ready. Extend with editing, scenario execution and results | Approved formatter checks, full demo through UI, UI/CLI parity, keyboard, error/empty states, offline no CDN |
 | M5 Contract import | Deferred until after the core MVP. Limited documented OpenAPI 3.0/3.1 import, preview and diagnostics | Import known subset, reject malformed/oversize/ref escapes, no partial write, same results via CLI/UI |
 | M6 Release readiness | Docs, packages, CI, security and licenses, signed release process where possible | Quality matrix P0 complete, test evidence, reproducible artifact, known limitations documented |
@@ -29,6 +29,10 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 The core MVP releases after M6. M5 is outside that gate. Later expand graph editing, schema conformance, migration adapters, run comparison and optional integration with an actual local application. Keep work in small reviewable increments and document the supported scope.
 
 Before M6.1 release, review current advisories for the exact Node.js and npm distributions, their bundled components and the intended release artifacts. Record the disposition of unresolved findings and obtain maintainer acceptance of material residual risk. [Toolchain security assessment](10-security.md#2026-12-05-toolchain-downgrade)
+
+### M3.2 delivery checkpoint
+
+M3.2a adds typed captures and request templates. M3.2b extends the shared runtime with response templates and snapshot-based interactive fixture access. M3.2c adds logical time, seed, versioned outcomes and normalized replay. Verify each increment before committing. The three-platform verification matrix runs the same spawned CLI replay test against a reference fingerprint. The minimum-runtime job exercises the same compiled mock and runner tests at Node.js 22.21.0. Preserve all five hosted job names, the existing lockfile and the checkout reference. [ADR-025](16-decisions.md#adr-025--typed-captures-shared-templates-and-deterministic-replay)
 
 ### M1 work breakdown
 

@@ -11,9 +11,10 @@ import type { MockListenerView, RequestDecision, RequestRecord, ScenarioDecision
 import { contentMode, MAX_BODY_BYTES, MAX_HEADER_BYTES, requestHeaders } from './http-message.js';
 import type { PreparedResponse } from './http-message.js';
 import { journal } from './journal.js';
-import { RuntimeFailure, WorkBudget } from './limits.js';
+import { CleanupFailure, RuntimeFailure, WorkBudget } from './limits.js';
 import { matchedVariables } from './matching.js';
 import { MAX_TARGET_LENGTH, parseRequestTarget } from './request-target.js';
+import { committedStateDigest } from './replay-canonical.js';
 import { renderResponse } from './response.js';
 import { selectResponse } from './rules.js';
 import type { PreparedRule, RequestBody } from './rules.js';
@@ -70,8 +71,14 @@ export interface ListenerConfiguration {
   readonly initial: State;
 }
 
+export interface RunListenerOptions {
+  readonly captureValues: () => ReadonlyJsonValue;
+  readonly logicalDate: string;
+  readonly checkAdmission: () => void;
+}
+
 interface ContextCallbacks {
-  readonly captures?: () => ReadonlyJsonValue;
+  readonly run?: RunListenerOptions;
   readonly fixture: ReadonlyJsonValue;
   accepting(): boolean;
   checkState(delta: number): void;
@@ -79,13 +86,21 @@ interface ContextCallbacks {
   record(entry: RequestRecord, commitOrder: number | undefined): void;
 }
 
+export interface DecisionEvidence {
+  readonly ordinal: number;
+  readonly stateDigest: string | undefined;
+  readonly explicitDate: boolean;
+}
+
+type ReceiveDecision = (decision: ScenarioDecision, evidence?: DecisionEvidence) => void;
+
 export interface OwnedListener {
   readonly view: MockListenerView;
   readonly port: number;
   idle(): boolean;
   resetSequences(this: void): boolean;
   reset(): void;
-  expectDecision(port: number, receive: (decision: ScenarioDecision) => void): () => void;
+  expectDecision(port: number, receive: ReceiveDecision): () => void;
   close(): Promise<void>;
 }
 
@@ -100,13 +115,14 @@ export async function listen(
   const positions = new Map<string, number>();
   const recent = journal<RequestRecord>(inspectorCapacity);
   const sockets = new Map<Socket, Set<() => void>>();
-  const expected = new Map<number, (decision: ScenarioDecision) => void>();
+  const expected = new Map<number, ReceiveDecision>();
   let authority = '';
   let activeRequests = 0;
   let closing: Promise<void> | undefined;
 
   const handle = (request: IncomingMessage, response: ServerResponse, expectation?: 'continue' | 'reject') => {
     const correlationId = randomUUID();
+    if (context.run !== undefined) response.setHeader('date', context.run.logicalDate);
     const remotePort = request.socket.remotePort;
     const receive = remotePort === undefined ? undefined : expected.get(remotePort);
     if (remotePort !== undefined && receive !== undefined) expected.delete(remotePort);
@@ -114,7 +130,7 @@ export async function listen(
       receive?.(outcome);
       sendError(response, correlationId, status, code);
     };
-    if (context.captures !== undefined && receive === undefined) return fail(403, 'RUN_REQUEST_REQUIRED');
+    if (context.run !== undefined && receive === undefined) return fail(403, 'RUN_REQUEST_REQUIRED');
     if (!context.accepting() || activeRequests >= maxActiveRequests) return fail(503, 'LISTENER_BUSY');
     activeRequests += 1;
     const method = request.method?.toUpperCase() ?? '';
@@ -172,7 +188,7 @@ export async function listen(
       if (finished || response.writableEnded || response.destroyed || !request.complete || request.socket.destroyed) return;
       try {
         const budget = new WorkBudget();
-        budget.bulk(rawTarget.length + request.rawHeaders.reduce((size, value) => size + value.length, 0));
+        budget.bulk(bytes + rawTarget.length + request.rawHeaders.reduce((size, value) => size + value.length, 0));
         const selected = selectResponse(rules, positions, method, target, headers, () => {
           // A bounded parser visits each character. Charge the expensive UTF-8 conversion and parse together.
           budget.bulk(bytes * 3);
@@ -191,10 +207,11 @@ export async function listen(
           'request.query': Object.fromEntries(target.query),
           state: state.value,
           fixture: context.fixture,
-          run: context.captures?.() ?? {},
+          run: context.run?.captureValues() ?? {},
         } : {};
         const rendered = renderResponse(selected.response, namespaces, budget);
         const candidate = planState(state, selected.effects, budget, (size) => context.checkState(size - state.bytes));
+        const stateDigest = receive === undefined ? undefined : committedStateDigest(candidate.value, budget);
         commitOrder = context.commit(candidate.bytes - state.bytes);
         state = candidate;
         if (nextPosition !== undefined) positions.set(ruleId, nextPosition);
@@ -202,7 +219,7 @@ export async function listen(
         receive?.({
           kind: 'matched', correlationId, matchedRuleId: ruleId,
           ...(sequencePosition === undefined ? {} : { sequencePosition }),
-        });
+        }, { ordinal: commitOrder, stateDigest, explicitDate: rendered.headers.has('date') });
         const send = () => {
           try {
             sendResponse(response, correlationId, rendered);
@@ -282,7 +299,13 @@ export async function listen(
     boundPort = address.port;
     authority = `${LOOPBACK}:${String(boundPort)}`;
   } catch (error) {
-    if (server.listening) await close();
+    if (server.listening) {
+      try {
+        await close();
+      } catch {
+        throw new CleanupFailure(error);
+      }
+    }
     throw error;
   }
 

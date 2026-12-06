@@ -4,7 +4,7 @@ import type { NamedPredicate, ScenarioStep, StatusAssertion } from '@api-scenari
 import { parseJsonText } from '@api-scenario-studio/storage';
 import type { DeepReadonly, ReadonlyJsonValue } from '@api-scenario-studio/storage';
 import type { PreparedCapture } from './captures.js';
-import type { AssertionOutcome, ScenarioDecision, ScenarioResult } from './contracts.js';
+import type { AssertionOutcome, ScenarioDecision, ScenarioTerminal } from './contracts.js';
 import { contentMode, MAX_BODY_BYTES, MAX_HEADER_BYTES, requestHeaders, staticBody, staticHeaders } from './http-message.js';
 import { matchesJson, matchesNamed, pointerTokens, preparePredicate } from './json-predicate.js';
 import type { PreparedPredicate } from './json-predicate.js';
@@ -12,6 +12,7 @@ import { WorkBudget } from './limits.js';
 import { LOOPBACK } from './listener.js';
 import type { OwnedListener } from './listener.js';
 import { parseRequestTarget } from './request-target.js';
+import type { DecisionEvidence } from './listener.js';
 import { prepareTemplates, TemplateEvaluator, TemplateFailure } from './templates.js';
 import type { Namespaces, PreparedTemplates } from './templates.js';
 
@@ -19,12 +20,12 @@ type PreparedAssertion = StatusAssertion | { kind: 'header'; predicate: NamedPre
   | { kind: 'json'; predicate: PreparedPredicate };
 
 export class InvalidScenario extends Error {
-  constructor(readonly code: Extract<ScenarioResult, { status: 'invalid' }>['code']) {
+  constructor(readonly code: Extract<ScenarioTerminal, { status: 'invalid' }>['code']) {
     super(code);
   }
 }
 
-interface OutgoingRequest {
+export interface OutgoingRequest {
   readonly method: string;
   readonly path: string;
   readonly headers: readonly string[];
@@ -99,7 +100,7 @@ export function renderStep(step: PreparedStep, sources: Namespaces, work: WorkBu
   return outgoing(step.method, path, headers, body, () => new TemplateFailure('HTTP_ADMISSION'), work);
 }
 
-interface ReceivedResponse {
+export interface ReceivedResponse {
   readonly status: number;
   readonly headers: ReadonlyMap<string, readonly string[]>;
   readonly body: Buffer;
@@ -112,6 +113,7 @@ interface Observation {
 
 export async function exchange(
   listener: OwnedListener, step: OutgoingRequest, signal: AbortSignal, observation: Observation,
+  record: (evidence: DecisionEvidence) => void,
 ): Promise<ReceivedResponse> {
   signal.throwIfAborted();
   let releaseDecision: (() => void) | undefined;
@@ -149,7 +151,10 @@ export async function exchange(
         // Register before the listener can dispatch its first request, without adding a wire header.
         const register = () => {
           if (socket.localPort !== undefined && !signal.aborted) {
-            releaseDecision = listener.expectDecision(socket.localPort, (decision) => { observation.decision = decision; });
+            releaseDecision = listener.expectDecision(socket.localPort, (decision, evidence) => {
+              observation.decision = decision;
+              if (evidence !== undefined) record(evidence);
+            });
           }
         };
         if (socket.connecting) socket.once('connect', register);

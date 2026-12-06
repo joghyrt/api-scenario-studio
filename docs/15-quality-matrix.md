@@ -59,6 +59,18 @@ Controlled copies of checkout cover service and scenario edits, manifest reorder
 
 M3.1a and M3.1b passed independent source and three-platform hosted acceptance at `2b79a17a8e1b1b48a0242f840a30f7fdf8e8e034`. All five required hosted checks passed. Q13 and the remaining replay and failure requirements stay with M3.2. Q16 still requires Studio run parity in M4.2. Distribution and release-level performance retain their own gates. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47529793984) · [Acceptance evidence](implementation-status.md#m31-final-independent-acceptance)
 
+### M3.2 acceptance coverage
+
+| Area | Evidence required |
+|---|---|
+| M3.2a and Q21 | Typed and atomic capture staging, defaults and explicit null, repeated query and header occurrences, request HTTP admission and snapshot ownership. |
+| M3.2b and Q06–Q12 | Fixed and sequence response templates through the runner, compiled CLI serve, authenticated Control and Studio. Exercise each namespace, pre-effect reads, rollback, disconnect and HTTP boundaries. |
+| M3.2c and Q13 | Published reference fingerprint matches separate processes and the Windows, Ubuntu and macOS matrix. Exercise commit evidence, JSON normalization, input mismatch before binding and ineligible outcomes. |
+| Q14 and Q15 | Maintained checkout revision and bytes, statuses 200, 503 and 200, four passing assertions, port closure, timeout and cancellation precedence, and safe cleanup errors. |
+| Q22 | Exact retained capture bytes and count, four concurrent capture stores, 10,000 dynamic rules with 200 templated steps and observed process memory. |
+
+Studio run parity belongs to M4.2. [Implementation evidence](implementation-status.md#m32-typed-captures-templates-and-deterministic-replay)
+
 M4.1 exercises Q19 on actual HTTP sockets, the read-only load and diagnostic portion of Q04, and the listener teardown portion of Q26. The Studio browser journey covers the shell-specific portions of Q02, Q23 and Q24, including loopback-only traffic, keyboard access, two themes, responsive layout and 200% CSS zoom. The formatter, installed graph and browser asset notices contribute to Q01 and Q25. Independent acceptance covers this M4.1 scope. The release criteria retain their existing gates. [M4.1 acceptance](implementation-status.md#m41-final-independent-acceptance)
 
 The [checkout reference workspace](../examples/checkout/README.md) provides the maintained definitions for future acceptance tests. M0.06 verifies file references, static response and assertion consistency, and relocation to a renamed temporary directory. Q14 still requires real HTTP execution, evaluated assertions and observed state changes. The UI, storage, engine, replay, CLI parity and import gates remain pending. [M0.06 evidence](implementation-status.md#m006-checkout-reference-workspace-verification)

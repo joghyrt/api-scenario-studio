@@ -14,7 +14,7 @@ export function utf8Width(code: number): number {
 export class JsonOutput {
   bytes = 0;
 
-  constructor(readonly limit: number, readonly work: WorkBudget) {}
+  constructor(readonly limit: number, readonly work: WorkBudget, readonly canonical = false) {}
 
   add(bytes: number): void {
     this.bytes += bytes;
@@ -56,7 +56,15 @@ export class JsonOutput {
       this.add(2);
       const result: JsonObject = {};
       let first = true;
-      for (const key of Object.keys(value)) {
+      const keys = Object.keys(value);
+      if (this.canonical && keys.length > 1) {
+        let longest = 0;
+        for (const key of keys) longest = Math.max(longest, key.length);
+        const comparisons = keys.length * Math.ceil(Math.log2(keys.length));
+        this.work.spend(comparisons);
+        this.work.bulk(comparisons * longest);
+      }
+      for (const key of keys) {
         const child = value[key];
         if (child === undefined) continue;
         this.add(first ? 1 : 2);

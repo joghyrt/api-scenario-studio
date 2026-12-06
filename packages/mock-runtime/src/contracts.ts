@@ -5,7 +5,9 @@ export type EngineErrorCode = 'RESOURCE_LIMIT' | 'WORK_LIMIT' | 'STATE_EFFECT_FA
   | 'RESPONSE_PREPARATION_FAILED' | 'RESPONSE_RENDER_FAILED';
 
 export type RuntimeErrorCode = InvalidContextCode | EngineErrorCode | 'LISTENER_START_FAILED' | 'CANCELLED'
-  | 'SCENARIO_NOT_FOUND' | 'INVALID_REQUEST' | 'STEP_TIMEOUT' | 'RUN_TIMEOUT' | 'HTTP_FAILED' | 'DECISION_UNAVAILABLE';
+  | 'SCENARIO_NOT_FOUND' | 'INVALID_REQUEST' | 'STEP_TIMEOUT' | 'RUN_TIMEOUT' | 'HTTP_FAILED' | 'DECISION_UNAVAILABLE'
+  | 'INVALID_RUN_OPTIONS' | 'REPLAY_REVISION_MISMATCH' | 'REPLAY_EXECUTION_VERSION_MISMATCH' | 'CLEANUP_FAILED'
+  | CaptureErrorCode | RequestRenderCode;
 
 export interface RequestDecision {
   readonly route?: string;
@@ -86,8 +88,9 @@ export type CaptureOutcome =
   | { readonly status: 'failed'; readonly index: number; readonly code: CaptureErrorCode };
 export type RequestRenderCode = 'LOOKUP_MISSING' | 'INTERPOLATION_TYPE' | 'HTTP_ADMISSION' | 'RESOURCE_LIMIT' | 'WORK_LIMIT';
 
-type ScenarioInfrastructureCode = EngineErrorCode | 'LISTENER_START_FAILED' | 'STEP_TIMEOUT' | 'RUN_TIMEOUT'
+type ScenarioInfrastructureCode = EngineErrorCode | 'LISTENER_START_FAILED'
   | 'HTTP_FAILED' | 'DECISION_UNAVAILABLE';
+type ScenarioTimeoutCode = 'STEP_TIMEOUT' | 'RUN_TIMEOUT';
 
 interface ScenarioObservation {
   readonly observedStatus?: number;
@@ -102,24 +105,56 @@ export type ScenarioStepResult = { readonly stepId: string } & (
       readonly observedStatus: number; readonly decision: ScenarioDecision; readonly assertions: readonly AssertionOutcome[] }
   | { readonly status: 'request_render_failed'; readonly code: RequestRenderCode }
   | (ScenarioObservation & { readonly status: 'infrastructure_error'; readonly code: ScenarioInfrastructureCode })
+  | (ScenarioObservation & { readonly status: 'timed_out'; readonly code: ScenarioTimeoutCode })
   | (ScenarioObservation & { readonly status: 'cancelled'; readonly code: 'CANCELLED' })
   | { readonly status: 'skipped' }
 );
 
-export type ScenarioResult = {
+export const SCENARIO_RESULT_VERSION = 1;
+export const SCENARIO_EXECUTION_VERSION = 1;
+export const SCENARIO_REPLAY_VERSION = 1;
+
+export interface ReplayIdentity {
   readonly revision: string;
   readonly scenarioId: string;
-  readonly steps: readonly ScenarioStepResult[];
-} & (
+  readonly seed: number;
+  readonly logicalStart: string;
+  readonly executionVersion: typeof SCENARIO_EXECUTION_VERSION;
+}
+
+export type ScenarioReplay = { readonly profileVersion: typeof SCENARIO_REPLAY_VERSION } & (
+  | { readonly eligible: true; readonly identity: ReplayIdentity; readonly fingerprint: string }
+  | { readonly eligible: false; readonly identity?: ReplayIdentity; readonly reason:
+    'INVALID_RUN' | 'OBSERVATIONAL_OUTCOME' | 'VOLATILE_CORRELATION' | 'NORMALIZATION_LIMIT' }
+);
+
+export type ScenarioTerminal =
   | { readonly status: 'passed' }
   | { readonly status: 'assertion_failed' }
   | { readonly status: 'capture_failed'; readonly code: CaptureErrorCode }
   | { readonly status: 'request_render_failed'; readonly code: RequestRenderCode }
-  | { readonly status: 'invalid'; readonly code: 'SCENARIO_NOT_FOUND' | 'UNKNOWN_SERVICE' | 'UNSUPPORTED_CAPABILITY' | 'INVALID_REQUEST' }
+  | { readonly status: 'invalid'; readonly code: 'SCENARIO_NOT_FOUND' | 'UNKNOWN_SERVICE' | 'UNSUPPORTED_CAPABILITY'
+    | 'INVALID_REQUEST' | 'INVALID_RUN_OPTIONS' | 'REPLAY_REVISION_MISMATCH' | 'REPLAY_EXECUTION_VERSION_MISMATCH' }
   | { readonly status: 'infrastructure_error'; readonly code: ScenarioInfrastructureCode }
   | { readonly status: 'cancelled'; readonly code: 'CANCELLED' }
+  | { readonly status: 'timed_out'; readonly code: ScenarioTimeoutCode };
+
+export type ScenarioResult = {
+  readonly formatVersion: typeof SCENARIO_RESULT_VERSION;
+  readonly executionVersion: typeof SCENARIO_EXECUTION_VERSION;
+  readonly revision: string;
+  readonly scenarioId: string;
+  readonly steps: readonly ScenarioStepResult[];
+  readonly replay: ScenarioReplay;
+} & (
+  | ScenarioTerminal
+  | { readonly status: 'infrastructure_error'; readonly code: 'CLEANUP_FAILED'; readonly originalOutcome: ScenarioTerminal }
 );
 
 export interface ScenarioRunOptions {
   readonly signal?: AbortSignal;
+  readonly seed?: number;
+  readonly logicalStart?: string;
+  readonly expectedRevision?: string;
+  readonly expectedExecutionVersion?: number;
 }

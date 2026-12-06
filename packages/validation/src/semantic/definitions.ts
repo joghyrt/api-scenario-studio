@@ -1,9 +1,10 @@
+import { isWorkspaceLogicalStart, isWorkspaceSeed } from '@api-scenario-studio/model';
 import type { MatchDefinition, ScenarioDefinition, ServiceDefinition, WorkspaceManifest } from '@api-scenario-studio/model';
 import { appendToken, diagnostic, ROOT_PATH } from '../diagnostics.js';
 import type { DiagnosticPath, ValidationDiagnostic, ValidationDiagnosticCode } from '../diagnostics.js';
 import { headerPredicateIssues, messageIssues } from './http-message.js';
 import { matchPath, requestTarget } from './http-target.js';
-import { BODY_BYTES, compactBytes, HTTP_TOKEN, identifier, logicalTimestamp, pointer, portableReference, queryName, variableName } from './primitives.js';
+import { BODY_BYTES, compactBytes, HTTP_TOKEN, identifier, pointer, portableReference, queryName, variableName } from './primitives.js';
 import { targetTemplateIssues } from './templates.js';
 
 type Issues = Generator<ValidationDiagnostic, undefined>;
@@ -43,10 +44,10 @@ export function* workspaceIssues(value: WorkspaceManifest): Issues {
   }
   const { seed, logicalStart } = value.defaults ?? {};
   const defaults = appendToken(ROOT_PATH, 'defaults');
-  if (seed !== undefined && (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffff_ffff)) {
+  if (seed !== undefined && !isWorkspaceSeed(seed)) {
     yield diagnostic('INVALID_VALUE', appendToken(defaults, 'seed'));
   }
-  if (logicalStart !== undefined && !logicalTimestamp(logicalStart)) {
+  if (logicalStart !== undefined && !isWorkspaceLogicalStart(logicalStart)) {
     yield diagnostic('INVALID_TIMESTAMP', appendToken(defaults, 'logicalStart'));
   }
   return undefined;

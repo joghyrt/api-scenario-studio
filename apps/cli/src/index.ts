@@ -10,24 +10,29 @@ import type { StorageDiagnostic } from '@api-scenario-studio/storage';
 
 const { stderr, stdout } = process;
 const help = `Usage: studio serve <workspace> --service <id>
-       studio run <workspace> --scenario <id>
+       studio run <workspace> --scenario <id> [replay options]
        studio ui <workspace>
 
 Start one Workspace v1 service on IPv4 loopback (127.0.0.1).
   <workspace>     Directory containing studio.json
   --service <id>  Service identifier from the workspace
   --scenario <id> Scenario identifier from the workspace
+  --seed <uint32>                   Override the manifest seed (built-in 0)
+  --logical-start <UTC timestamp>    Override logical time (built-in 1970-01-01T00:00:00.000Z)
+  --expected-revision <sha256>       Require the pinned workspace revision
+  --expected-execution-version <n>   Require the execution semantics version
   -h, --help      Show this help
 
 The listener uses the service's configured port. Port 0 lets the OS assign one.
 The listening URL is printed to stdout after startup. Press Ctrl+C to stop.
 Supports rule predicates, path parameters, JSON and text, delays and response sequences.
-The run command executes a static scenario over loopback and prints one JSON result.
+The run command executes a scenario over loopback and prints one versioned JSON result.
 The ui command prints a one-time Studio launch URL. Open it in your browser.
 `;
 
 const scenarioExitCode: Record<ScenarioResult['status'], number> = {
-  passed: 0, assertion_failed: 1, capture_failed: 1, request_render_failed: 1, invalid: 2, infrastructure_error: 3, cancelled: 4,
+  passed: 0, assertion_failed: 1, capture_failed: 1, request_render_failed: 1, invalid: 2,
+  infrastructure_error: 3, cancelled: 4, timed_out: 5,
 };
 
 function configError(message: string): number {
@@ -55,18 +60,38 @@ async function main(): Promise<number> {
         help: { type: 'boolean', short: 'h' },
         service: { type: 'string', multiple: true },
         scenario: { type: 'string', multiple: true },
+        seed: { type: 'string', multiple: true },
+        'logical-start': { type: 'string', multiple: true },
+        'expected-revision': { type: 'string', multiple: true },
+        'expected-execution-version': { type: 'string', multiple: true },
       },
     });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : 'Invalid arguments.';
-    return configError(`${detail}\nRun studio --help for usage.`);
+  } catch {
+    return configError('Invalid arguments. Run studio --help for usage.');
   }
 
+  const [command, workspace] = args.positionals;
+  const seedOption = args.values.seed;
+  const timeOption = args.values['logical-start'];
+  const revisionOption = args.values['expected-revision'];
+  const versionOption = args.values['expected-execution-version'];
+  const replayOptions = [seedOption, timeOption, revisionOption, versionOption].filter((values) => values !== undefined);
+  if ((command !== 'run' && replayOptions.length > 0) || replayOptions.some((values) => values.length !== 1)) {
+    return configError('Replay options are available once each on studio run.');
+  }
+  const seed = seedOption?.[0];
+  const logicalStart = timeOption?.[0];
+  const expectedRevision = revisionOption?.[0];
+  const expectedExecutionVersion = versionOption?.[0];
+  if ((seed !== undefined && !/^(?:0|[1-9][0-9]*)$/.test(seed)) ||
+      (expectedExecutionVersion !== undefined && !/^[1-9][0-9]*$/.test(expectedExecutionVersion)) ||
+      (logicalStart !== undefined && logicalStart === '') || (expectedRevision !== undefined && expectedRevision === '')) {
+    return configError('Invalid replay options. Run studio --help for usage.');
+  }
   if (args.values.help) {
     stdout.write(help);
     return 0;
   }
-  const [command, workspace] = args.positionals;
   const [serviceId] = args.values.service ?? [];
   const [scenarioId] = args.values.scenario ?? [];
   const serve = command === 'serve' && serviceId && args.values.service?.length === 1 && args.values.scenario === undefined;
@@ -106,7 +131,13 @@ async function main(): Promise<number> {
     if (loaded.status !== 'loaded') return workspaceError(loaded.status, loaded.diagnostics);
 
     if (run && scenarioId !== undefined) {
-      const result = await runScenario(loaded.snapshot, scenarioId, { signal });
+      const result = await runScenario(loaded.snapshot, scenarioId, {
+        signal,
+        ...(seed === undefined ? {} : { seed: Number(seed) }),
+        ...(logicalStart === undefined ? {} : { logicalStart }),
+        ...(expectedRevision === undefined ? {} : { expectedRevision }),
+        ...(expectedExecutionVersion === undefined ? {} : { expectedExecutionVersion: Number(expectedExecutionVersion) }),
+      });
       stdout.write(`${JSON.stringify(result)}\n`);
       return scenarioExitCode[result.status];
     }

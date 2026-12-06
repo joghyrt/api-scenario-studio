@@ -11,7 +11,8 @@ export interface PreparedCapture {
   readonly tokens: readonly string[];
 }
 
-type CaptureBatch = { readonly ok: true; readonly outcomes: readonly CaptureOutcome[]; readonly publish: () => void }
+type CaptureBatch = { readonly ok: true; readonly outcomes: readonly CaptureOutcome[];
+  readonly publish: () => void; readonly values: ReadonlyJsonValue }
   | { readonly ok: false; readonly outcomes: readonly CaptureOutcome[]; readonly code: CaptureErrorCode };
 
 /** A run owns this store. Failed staging cannot modify the published namespace. */
@@ -50,7 +51,7 @@ export class CaptureStore {
       }
     }
     return {
-      ok: true, outcomes,
+      ok: true, outcomes, values: Object.fromEntries(entries),
       publish: () => {
         for (const [name, value] of entries) Object.defineProperty(this.#values, name, { value, enumerable: true });
         this.#bytes += output.bytes;

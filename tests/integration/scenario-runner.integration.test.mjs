@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, Server as HttpServer } from 'node:http';
 import { createConnection, Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { runScenario, startMockListener } from '@api-scenario-studio/mock-runtim
 import { authorizeWorkspaceRoot, loadWorkspace } from '@api-scenario-studio/storage';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
+const replayWorkspace = fileURLToPath(new URL('../../examples/typed-replay/', import.meta.url));
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const cli = fileURLToPath(new URL('../../apps/cli/bin/studio.mjs', import.meta.url));
 const id = 'checkout-recovery';
@@ -257,14 +258,140 @@ test('preflight rejects invalid and deferred features and ignores unreferenced s
 });
 
 test('maintained template scenario resolves all namespaces and sequence bodies against pre-effect state', options, async () => {
-  const workspace = fileURLToPath(new URL('../../examples/typed-replay/', import.meta.url));
-  const snapshot = await load(workspace);
+  const snapshot = await load(replayWorkspace);
   const [first, second] = await Promise.all([runScenario(snapshot, 'typed-replay'), runScenario(snapshot, 'typed-replay')]);
   for (const result of [first, second]) {
     assert.equal(result.status, 'passed', JSON.stringify(result));
     assert.deepEqual(result.steps.map((step) => step.observedStatus), [200, 200, 202, 200]);
     assert.deepEqual(result.steps.map((step) => step.decision.sequencePosition), [undefined, 1, 2, undefined]);
   }
+  const defaults = await runScenario(snapshot, 'defaults-and-literals');
+  assert.equal(defaults.status, 'passed', JSON.stringify(defaults));
+  assert.deepEqual(defaults.steps.map((step) => step.observedStatus), [200, 200]);
+  assert.equal(defaults.replay.fingerprint, '03427d0c0aed283d95ad7de68fcb338313cb011e38896eb34fdcb157380ee876');
+});
+
+test('separate CLI processes reproduce the reference fingerprint and simultaneous runs use different ports and IDs',
+  options, async (t) => {
+    const snapshot = await load(replayWorkspace);
+    const expected = '486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3';
+    const { ports } = trackBinds(t);
+    const reports = await Promise.all([
+      runScenario(snapshot, 'typed-replay'), runScenario(snapshot, 'typed-replay'),
+      launch(t, runArgs(replayWorkspace, 'typed-replay')).then((run) => {
+        assert.equal(run.code, 0, run.stderr);
+        return JSON.parse(run.stdout);
+      }),
+      launch(t, [...runArgs(replayWorkspace, 'typed-replay'), '--seed', '31', '--logical-start', '2026-01-03T04:05:06.000Z',
+        '--expected-revision', snapshot.revision, '--expected-execution-version', '1']).then((run) => {
+        assert.equal(run.code, 0, run.stderr);
+        return JSON.parse(run.stdout);
+      }),
+    ]);
+    assert.equal(new Set(ports).size, 2);
+    for (const result of reports) {
+      assert.equal(result.status, 'passed');
+      assert.equal(result.formatVersion, 1);
+      assert.equal(result.executionVersion, 1);
+      assert.equal(result.replay.eligible, true, JSON.stringify(result.replay));
+      assert.equal(result.replay.fingerprint, expected);
+      assert.equal(result.replay.identity.seed, 31);
+      assert.equal(result.replay.identity.logicalStart, '2026-01-03T04:05:06.000Z');
+      assert.doesNotMatch(JSON.stringify(result), /stateDigest|requestDigest|responseDigest|captureDigest|127\.0\.0\.1/);
+    }
+    assert.equal(new Set(reports.flatMap((result) => result.steps.map(({ decision }) => decision.correlationId))).size, 16);
+    await expectClosed(ports);
+    const changed = await runScenario(snapshot, 'typed-replay', { seed: 0 });
+    assert.equal(changed.replay.eligible, true);
+    assert.notEqual(changed.replay.fingerprint, expected);
+  });
+
+test('logical time precedence generates HTTP Date and preserves an explicitly configured Date',
+  options, async (t) => {
+    const explicit = 'Fri, 02 Jan 1970 00:00:00 GMT';
+    const start = '2000-02-29T04:05:06.789Z';
+    const workspace = await fixture(t, {
+      'studio.json'(manifest) { delete manifest.defaults; },
+      [paymentsFile](service) { service.rules[0].response.headers = { date: explicit }; },
+      [scenarioFile](scenario) {
+        scenario.steps[0].assertions.push({ kind: 'header', name: 'date', op: 'eq', value: 'Thu, 01 Jan 1970 00:00:00 GMT' });
+        scenario.steps[1].assertions.push({ kind: 'header', name: 'Date', op: 'eq', value: explicit });
+      },
+    });
+    const snapshot = await load(workspace);
+    const defaults = await runScenario(snapshot, id);
+    assert.equal(defaults.status, 'passed', JSON.stringify(defaults));
+    assert.equal(defaults.replay.identity.seed, 0);
+    assert.equal(defaults.replay.identity.logicalStart, '1970-01-01T00:00:00.000Z');
+    const override = await runScenario(snapshot, id, { seed: 4_294_967_295, logicalStart: start });
+    assert.equal(override.status, 'assertion_failed');
+    assert.equal(override.replay.eligible, true);
+    assert.equal(override.replay.identity.logicalStart, start);
+    assert.notEqual(override.replay.fingerprint, defaults.replay.fingerprint);
+    const file = join(workspace, scenarioFile);
+    const definition = JSON.parse(await readFile(file, 'utf8'));
+    definition.steps[0].assertions[1].value = 'Tue, 29 Feb 2000 04:05:06 GMT';
+    await writeFile(file, JSON.stringify(definition));
+    assert.equal((await runScenario(await load(workspace), id, { logicalStart: start })).status, 'passed');
+  });
+
+test('invalid overrides and replay mismatches are rejected before binding and CLI flags are checked',
+  { timeout: 25_000 }, async (t) => {
+    const snapshot = await load(replayWorkspace);
+    const spy = t.mock.method(Server.prototype, 'listen');
+    for (const [overrides, code] of [
+      [{ seed: 4_294_967_296 }, 'INVALID_RUN_OPTIONS'],
+      [{ seed: null }, 'INVALID_RUN_OPTIONS'],
+      [{ logicalStart: '2026-02-29T00:00:00.000Z' }, 'INVALID_RUN_OPTIONS'],
+      [{ logicalStart: '2026-01-01T00:00:00+00:00' }, 'INVALID_RUN_OPTIONS'],
+      [{ expectedRevision: '0'.repeat(64) }, 'REPLAY_REVISION_MISMATCH'],
+      [{ expectedExecutionVersion: 999 }, 'REPLAY_EXECUTION_VERSION_MISMATCH'],
+    ]) {
+      const report = await runScenario(snapshot, 'typed-replay', overrides);
+      assert.equal(report.status, 'invalid');
+      assert.equal(report.code, code);
+      assert.equal(report.replay.eligible, false);
+      assert.ok(report.steps.every((step) => step.status === 'skipped'));
+    }
+    assert.equal(spy.mock.callCount(), 0);
+    const base = runArgs(replayWorkspace, 'typed-replay');
+    for (const args of [
+      [...base, '--seed'], [...base, '--seed', '1', '--seed', '2'], [...base, '--seed', '1e2'],
+      [...base, '--expected-execution-version', '2.1'], ['ui', replayWorkspace, '--seed', '0'],
+    ]) {
+      const result = await launch(t, args);
+      assert.equal(result.code, 2);
+      assert.equal(result.stdout, '');
+    }
+    const mismatch = await launch(t, [...base, '--expected-execution-version', '2']);
+    assert.equal(mismatch.code, 2);
+    assert.equal(JSON.parse(mismatch.stdout).code, 'REPLAY_EXECUTION_VERSION_MISMATCH');
+  });
+
+test('volatile correlation assertions and runtime error bodies are ineligible for exact replay', options, async (t) => {
+  const path = await fixture(t, { [scenarioFile](scenario) {
+    scenario.steps.length = 1;
+    scenario.steps[0].assertions = [{ kind: 'header', name: 'x-correlation-id', op: 'exists' }];
+  } });
+  const header = await runScenario(await load(path), id);
+  assert.equal(header.status, 'passed');
+  assert.equal(header.replay.reason, 'VOLATILE_CORRELATION');
+  assert.equal(Object.hasOwn(header.replay, 'fingerprint'), false);
+
+  const file = join(path, scenarioFile);
+  const definition = JSON.parse(await readFile(file, 'utf8'));
+  definition.steps[0].request.path = '/unmatched';
+  definition.steps[0].assertions = [{ kind: 'status', equals: 404 }];
+  await writeFile(file, JSON.stringify(definition));
+  const body = await runScenario(await load(path), id);
+  assert.equal(body.status, 'passed');
+  assert.equal(body.replay.reason, 'VOLATILE_CORRELATION');
+
+  definition.steps[0].request.method = 'HEAD';
+  await writeFile(file, JSON.stringify(definition));
+  const head = await runScenario(await load(path), id);
+  assert.equal(head.status, 'passed');
+  assert.equal(head.replay.eligible, true);
 });
 
 test('assertion failure and real engine failure have distinct CLI outcomes and skip later steps', options, async (t) => {
@@ -272,6 +399,7 @@ test('assertion failure and real engine failure have distinct CLI outcomes and s
     [scenarioFile](scenario) {
       scenario.steps[0].assertions[0].equals = 201;
       scenario.steps[0].assertions.push({ kind: 'status', equals: 200 });
+      scenario.steps[0].captures = [{ name: 'result', pointer: '' }];
     },
   });
   const failure = await launch(t, runArgs(assertion));
@@ -280,6 +408,7 @@ test('assertion failure and real engine failure have distinct CLI outcomes and s
   assert.equal(assertionReport.status, 'assertion_failed');
   assert.equal(assertionReport.steps[0].observedStatus, 200);
   assert.deepEqual(assertionReport.steps[0].assertions, [{ index: 0, status: 'failed', code: 'PREDICATE_MISMATCH' }]);
+  assert.equal(Object.hasOwn(assertionReport.steps[0], 'captures'), false);
   assert.deepEqual(assertionReport.steps.map((step) => step.status), ['assertion_failed', 'skipped', 'skipped']);
   const engine = await fixture(t, {
     [catalogFile](service) {
@@ -386,14 +515,89 @@ test('timeout, cancellation and repeated opening release each owned port and pre
   assert.equal((await cancelled).status, 'cancelled');
   await expectClosed(ports.splice(0));
   const timeout = await runScenario(snapshot, id);
+  assert.equal(timeout.status, 'timed_out');
   assert.equal(timeout.code, 'STEP_TIMEOUT');
   assert.equal(timeout.steps[0].code, 'STEP_TIMEOUT');
   assert.equal(timeout.steps[0].decision.matchedRuleId, 'product-found');
   assert.equal(timeout.steps[1].status, 'skipped');
+  assert.equal(timeout.replay.reason, 'OBSERVATIONAL_OUTCOME');
   await expectClosed(ports.splice(0));
   assertCheckout(await runScenario(normal, id));
   assert.equal(ports.length, 2);
   await expectClosed(ports);
+});
+
+test('the compiled CLI returns 5 for step and run deadlines and keeps cancellation precedence', options, async (t) => {
+  const workspace = await fixture(t, {
+    [catalogFile](service) { service.rules[0].response.delayMs = 8_000; },
+    [scenarioFile](scenario) { scenario.steps[0].request.timeoutMs = 500; },
+  });
+  const step = await launch(t, runArgs(workspace));
+  assert.equal(step.code, 5, step.stderr);
+  const stepReport = JSON.parse(step.stdout);
+  assert.equal(stepReport.code, 'STEP_TIMEOUT');
+  assert.equal(stepReport.steps[0].status, 'timed_out');
+  assert.equal(stepReport.replay.eligible, false);
+
+  const preload = (cancel) => `
+    import { Server } from 'node:http';
+    const timer = globalThis.setTimeout;
+    let expire;
+    globalThis.setTimeout = (callback, ms, ...args) => {
+      if (ms === 600000) expire = () => callback(...args);
+      return timer(callback, ms, ...args);
+    };
+    const emit = Server.prototype.emit;
+    Server.prototype.emit = function (event, ...args) {
+      if (event === 'request') setImmediate(() => {
+        expire();
+        if (${cancel}) process.emit('SIGTERM');
+      });
+      return emit.call(this, event, ...args);
+    };
+  `;
+  for (const [cancel, exit, expectedStatus, code] of [
+    [false, 5, 'timed_out', 'RUN_TIMEOUT'], [true, 4, 'cancelled', 'CANCELLED'],
+  ]) {
+    const observed = await launch(t, runArgs(workspace), preload(cancel));
+    assert.equal(observed.code, exit, observed.stderr);
+    const report = JSON.parse(observed.stdout);
+    assert.equal(report.status, expectedStatus);
+    assert.equal(report.code, code);
+    assert.equal(report.replay.eligible, false);
+  }
+});
+
+test('a cleanup error preserves the original terminal outcome and exposes only safe metadata', options, async (t) => {
+  const { ports } = trackBinds(t);
+  const snapshot = await load(checkout);
+  const close = HttpServer.prototype.close;
+  const fault = t.mock.method(HttpServer.prototype, 'close', function (callback) {
+    return close.call(this, (error) => callback(error ?? new Error('private cleanup details')));
+  });
+  const report = await runScenario(snapshot, id);
+  assert.equal(report.status, 'infrastructure_error');
+  assert.equal(report.code, 'CLEANUP_FAILED');
+  assert.deepEqual(report.originalOutcome, { status: 'passed' });
+  assert.equal(report.replay.reason, 'OBSERVATIONAL_OUTCOME');
+  assert.doesNotMatch(JSON.stringify(report), /private cleanup details/);
+  assert.equal(fault.mock.callCount(), 2);
+  fault.mock.restore();
+  await expectClosed(ports.splice(0));
+  assertCheckout(await runScenario(snapshot, id));
+  await expectClosed(ports);
+
+  const preload = `
+    import { Server } from 'node:http';
+    const close = Server.prototype.close;
+    Server.prototype.close = function (callback) {
+      return close.call(this, (error) => callback(error ?? new Error('private cleanup details')));
+    };
+  `;
+  const spawned = await launch(t, runArgs(checkout), preload);
+  assert.equal(spawned.code, 3, spawned.stderr);
+  assert.equal(JSON.parse(spawned.stdout).code, 'CLEANUP_FAILED');
+  assert.doesNotMatch(spawned.stdout + spawned.stderr, /private cleanup details/);
 });
 
 test('the compiled CLI cancels an active HTTP step via its SIGINT handler and exits with 4', options, async (t) => {
@@ -457,10 +661,68 @@ test('the ten-minute run timer aborts an active request and releases owned liste
   active[0]();
   const report = await outcome;
   assert.equal(report.code, 'RUN_TIMEOUT');
+  assert.equal(report.status, 'timed_out');
   assert.equal(report.steps[0].code, 'RUN_TIMEOUT');
   assert.equal(report.steps[1].status, 'skipped');
   assert.ok(timers.mock.calls.some(({ arguments: args }) => args[1] === 30_000));
   await expectClosed(ports);
+});
+
+test('preflight qualifies 10,000 dynamic rules and 200 templated steps from an admitted workspace',
+  { timeout: 45_000 }, async (t) => {
+    const path = await fixture(t, {
+      'studio.json'(manifest) { manifest.services = [catalogFile]; },
+      [catalogFile](service) {
+        service.rules = Array.from({ length: 10_000 }, (_, index) => ({
+          id: 'template-' + index, priority: 0, match: { method: 'GET', path: '/products/1' }, response: {
+            status: 200, bodyTemplate: { kind: 'lookup', source: 'fixture', pointer: '/fixtures~1products.json/products/0' },
+            ...(index % 2 === 0 ? { headerTemplates: { 'x-sample': { kind: 'single',
+              parts: [{ kind: 'lookup', source: 'fixture', pointer: '/fixtures~1products.json/products/0/name' }] } } } : {}),
+          },
+        }));
+      },
+      [scenarioFile](scenario) {
+        scenario.steps = Array.from({ length: 200 }, (_, index) => ({
+          id: 'template-' + index,
+          request: { serviceId: 'catalog', method: 'GET', timeoutMs: 2000, targetTemplate: {
+            segments: [['products'], ['1']], query: [{ name: 'q', value: [
+              { kind: 'lookup', source: 'fixture', pointer: '/fixtures~1products.json/products/0/name' },
+            ] }],
+          } },
+          assertions: [{ kind: 'status', equals: 200 }],
+        }));
+      },
+    });
+    const start = process.memoryUsage();
+    const result = await runScenario(await load(path), id);
+    const end = process.memoryUsage();
+    assert.equal(result.status, 'passed', JSON.stringify(result.steps[0]));
+    assert.equal(result.replay.eligible, true);
+    assert.equal(result.steps.length, 200);
+    assert.ok(result.steps.every((step) => step.decision.matchedRuleId === 'template-0'));
+    t.diagnostic(`10,000 rules and 200 steps heap used before/after ${start.heapUsed}/${end.heapUsed} bytes, peak RSS ${process.resourceUsage().maxRSS} KiB`);
+  });
+
+test('four runs can each capture exactly 1 MiB of retained compact JSON', { timeout: 30_000 }, async (t) => {
+  const size = 1_048_576 - Buffer.byteLength(JSON.stringify({ retained: '' }));
+  const snapshot = await load(await fixture(t, {
+    [catalogFile](service) { service.rules[0].response.body = 'x'.repeat(size); },
+    [scenarioFile](scenario) {
+      scenario.steps.length = 1;
+      scenario.steps[0].request.timeoutMs = 10_000;
+      scenario.steps[0].captures = [{ name: 'retained', pointer: '' }];
+    },
+  }));
+  const start = process.memoryUsage();
+  const results = await Promise.all(Array.from({ length: 4 }, () => runScenario(snapshot, id)));
+  const end = process.memoryUsage();
+  for (const result of results) {
+    assert.equal(result.status, 'passed', JSON.stringify(result));
+    assert.deepEqual(result.steps[0].captures, [{ index: 0, status: 'passed' }]);
+    assert.equal(result.replay.eligible, true);
+  }
+  assert.equal(new Set(results.map((result) => result.replay.fingerprint)).size, 1);
+  t.diagnostic(`4 MiB logical captures heap used before/after ${start.heapUsed}/${end.heapUsed} bytes, peak RSS ${process.resourceUsage().maxRSS} KiB`);
 });
 
 test('two hundred real steps run sequentially and a 201st step is rejected before binding', options, async (t) => {

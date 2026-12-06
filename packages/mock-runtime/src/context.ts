@@ -1,10 +1,10 @@
 import type { ServiceDefinition } from '@api-scenario-studio/model';
-import type { DeepReadonly, ReadonlyJsonValue, WorkspaceSnapshot } from '@api-scenario-studio/storage';
+import type { DeepReadonly, WorkspaceSnapshot } from '@api-scenario-studio/storage';
 import type { ContextJournal, ContextOpenOptions, ContextOpenResult, MockContext, MockListener } from './contracts.js';
 import { journal } from './journal.js';
-import { MAX_STATE_BYTES, MAX_TEMPLATE_PREFLIGHT_WORK, reserve, RuntimeFailure, WorkBudget } from './limits.js';
+import { CleanupFailure, MAX_STATE_BYTES, MAX_TEMPLATE_PREFLIGHT_WORK, reserve, RuntimeFailure, WorkBudget } from './limits.js';
 import { listen } from './listener.js';
-import type { ListenerConfiguration, OwnedListener } from './listener.js';
+import type { ListenerConfiguration, OwnedListener, RunListenerOptions } from './listener.js';
 import { prepareRules, UnsupportedServiceError } from './rules.js';
 import { copyState } from './state.js';
 import { fixtureNamespace } from './templates.js';
@@ -31,17 +31,16 @@ interface ContextDecision {
 interface OwnedContextOptions {
   readonly signal?: AbortSignal;
   readonly preflight?: WorkBudget;
-  readonly captures?: () => ReadonlyJsonValue;
+  readonly run?: RunListenerOptions;
 }
 
 export async function openOwnedContext(
   snapshot: WorkspaceSnapshot | undefined, services: readonly Service[], options: OwnedContextOptions = {},
 ): Promise<OwnedContext> {
-  const { signal, captures, preflight = new WorkBudget(MAX_TEMPLATE_PREFLIGHT_WORK) } = options;
-  const run = captures !== undefined;
+  const { signal, run, preflight = new WorkBudget(MAX_TEMPLATE_PREFLIGHT_WORK) } = options;
   signal?.throwIfAborted();
   // Admission counts reserved slots before any bind, including simultaneous opens.
-  const reservation = reserve(services.length, 0, run);
+  const reservation = reserve(services.length, 0, run !== undefined);
   const listeners = new Map<string, OwnedListener>();
   const recent = journal<ContextDecision>(1_000);
   let accepting = false;
@@ -55,15 +54,17 @@ export async function openOwnedContext(
       const initial = copyState(service.initialState ?? {});
       initialBytes += initial.bytes;
       if (initialBytes > MAX_STATE_BYTES) throw new RuntimeFailure('RESOURCE_LIMIT');
-      return [service.id, { rules: prepareRules(service, preflight, snapshot !== undefined), initial, port: run ? 0 : service.listen.port }];
+      return [service.id, { rules: prepareRules(service, preflight, snapshot !== undefined),
+        initial, port: run === undefined ? service.listen.port : 0 }];
     });
     reservation.checkState(initialBytes);
     reservation.publishState(initialBytes);
     stateBytes = initialBytes;
     for (const [serviceId, configuration] of configurations) {
+      run?.checkAdmission();
       const listener = await listen(configuration, {
         fixture,
-        ...(captures === undefined ? {} : { captures }),
+        ...(run === undefined ? {} : { run }),
         accepting: () => accepting,
         checkState: (delta) => { reservation.checkState(stateBytes + delta); },
         commit(delta) {
@@ -83,6 +84,8 @@ export async function openOwnedContext(
   } catch (error) {
     try {
       await closeAll(listeners.values());
+    } catch {
+      throw error instanceof CleanupFailure ? error : new CleanupFailure(error);
     } finally {
       reservation.release();
     }
@@ -98,7 +101,7 @@ export async function openOwnedContext(
     },
     reset() {
       if (!accepting) return { status: 'closed' };
-      if (run || Array.from(listeners.values()).some((listener) => !listener.idle())) return { status: 'busy' };
+      if (run !== undefined || Array.from(listeners.values()).some((listener) => !listener.idle())) return { status: 'busy' };
       try {
         reservation.checkState(initialBytes);
       } catch {

@@ -14,6 +14,12 @@ export class RuntimeFailure extends Error {
   }
 }
 
+export class CleanupFailure extends Error {
+  constructor(readonly original: unknown) {
+    super('CLEANUP_FAILED');
+  }
+}
+
 export class WorkBudget {
   #remaining: number;
 

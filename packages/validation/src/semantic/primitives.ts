@@ -11,7 +11,6 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const localName = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const device = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
-const timestamp = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\.[0-9]{3}Z$/;
 
 export function identifier(value: string): ValidationDiagnosticCode | undefined {
   if (isUnsafeName(value)) return 'UNSAFE_PROPERTY';
@@ -35,18 +34,6 @@ export function portableReference(value: string): boolean {
     if (end === -1) return true;
     start = end + 1;
   }
-}
-
-export function logicalTimestamp(value: string): boolean {
-  const match = timestamp.exec(value);
-  if (match === null) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return year > 0 && day >= 1 && day <= (days[month - 1] ?? 0) &&
-    Number(match[4]) <= 23 && Number(match[5]) <= 59 && Number(match[6]) <= 59;
 }
 
 export function queryName(value: string): ValidationDiagnosticCode | undefined {

@@ -1,16 +1,20 @@
 import { performance } from 'node:perf_hooks';
+import { isWorkspaceLogicalStart, isWorkspaceSeed } from '@api-scenario-studio/model';
 import type { ServiceDefinition } from '@api-scenario-studio/model';
-import type { DeepReadonly, WorkspaceSnapshot } from '@api-scenario-studio/storage';
+import type { DeepReadonly, ReadonlyJsonValue, WorkspaceSnapshot } from '@api-scenario-studio/storage';
 import { CaptureStore } from './captures.js';
 import { openOwnedContext } from './context.js';
-import type { ScenarioDecision, ScenarioResult, ScenarioRunOptions, ScenarioStepResult } from './contracts.js';
-import { MAX_TEMPLATE_PREFLIGHT_WORK, RuntimeFailure, WorkBudget } from './limits.js';
-import type { OwnedListener } from './listener.js';
+import { SCENARIO_EXECUTION_VERSION, SCENARIO_REPLAY_VERSION, SCENARIO_RESULT_VERSION } from './contracts.js';
+import type {
+  CaptureErrorCode, ReplayIdentity, ScenarioDecision, ScenarioResult, ScenarioRunOptions, ScenarioStepResult, ScenarioTerminal,
+} from './contracts.js';
+import { CleanupFailure, MAX_TEMPLATE_PREFLIGHT_WORK, RuntimeFailure, WorkBudget } from './limits.js';
+import type { DecisionEvidence, OwnedListener } from './listener.js';
+import { ReplayTranscript } from './replay.js';
 import { UnsupportedServiceError } from './rules.js';
 import { evaluateAssertions, exchange, InvalidScenario, prepareStep, renderStep, responseJson } from './scenario-http.js';
 import type { PreparedStep } from './scenario-http.js';
 import { fixtureNamespace, TemplateFailure } from './templates.js';
-import type { ReadonlyJsonValue } from '@api-scenario-studio/storage';
 
 const maxSteps = 200;
 const maxRunMs = 600_000;
@@ -27,31 +31,47 @@ function deadline(ms: number) {
 }
 
 type Deadline = ReturnType<typeof deadline>;
-type Terminal =
-  | { readonly status: 'passed' | 'assertion_failed' }
-  | Pick<Extract<ScenarioResult, { status: 'capture_failed' }>, 'status' | 'code'>
-  | Pick<Extract<ScenarioResult, { status: 'request_render_failed' }>, 'status' | 'code'>
-  | Pick<Extract<ScenarioResult, { status: 'invalid' }>, 'status' | 'code'>
-  | Pick<Extract<ScenarioResult, { status: 'infrastructure_error' }>, 'status' | 'code'>
-  | Pick<Extract<ScenarioResult, { status: 'cancelled' }>, 'status' | 'code'>;
+type FinishedStep = Exclude<ScenarioStepResult, { status: 'skipped' }>;
+
+function resolveIdentity(snapshot: WorkspaceSnapshot, scenarioId: string, options?: ScenarioRunOptions): ReplayIdentity {
+  const { seed, logicalStart, expectedRevision, expectedExecutionVersion } = options ?? {};
+  if ((seed !== undefined && !isWorkspaceSeed(seed)) ||
+      (logicalStart !== undefined && !isWorkspaceLogicalStart(logicalStart)) ||
+      (expectedRevision !== undefined && (typeof expectedRevision !== 'string' || !/^[0-9a-f]{64}$/.test(expectedRevision))) ||
+      (expectedExecutionVersion !== undefined && (!Number.isSafeInteger(expectedExecutionVersion) || expectedExecutionVersion < 1))) {
+    throw new InvalidScenario('INVALID_RUN_OPTIONS');
+  }
+  if (expectedRevision !== undefined && expectedRevision !== snapshot.revision) {
+    throw new InvalidScenario('REPLAY_REVISION_MISMATCH');
+  }
+  if (expectedExecutionVersion !== undefined && expectedExecutionVersion !== SCENARIO_EXECUTION_VERSION) {
+    throw new InvalidScenario('REPLAY_EXECUTION_VERSION_MISMATCH');
+  }
+  const resolvedSeed = seed ?? snapshot.manifest.defaults?.seed ?? 0;
+  return {
+    revision: snapshot.revision, scenarioId, executionVersion: SCENARIO_EXECUTION_VERSION,
+    seed: resolvedSeed === 0 ? 0 : resolvedSeed,
+    logicalStart: logicalStart ?? snapshot.manifest.defaults?.logicalStart ?? '1970-01-01T00:00:00.000Z',
+  };
+}
 
 function interruption(userSignal: AbortSignal | undefined, run: Deadline) {
   if (userSignal?.aborted) return { status: 'cancelled', code: 'CANCELLED' } as const;
-  if (run.expired()) return { status: 'infrastructure_error', code: 'RUN_TIMEOUT' } as const;
+  if (run.expired()) return { status: 'timed_out', code: 'RUN_TIMEOUT' } as const;
   return undefined;
 }
 
 async function executeStep(
   listener: OwnedListener, step: PreparedStep, fixtures: ReadonlyJsonValue, captures: CaptureStore,
-  run: Deadline, runSignal: AbortSignal, userSignal?: AbortSignal,
-): Promise<ScenarioStepResult> {
+  replay: ReplayTranscript, run: Deadline, runSignal: AbortSignal, userSignal?: AbortSignal,
+): Promise<FinishedStep> {
   const timeout = deadline(step.timeoutMs);
   const signal = AbortSignal.any([runSignal, timeout.signal]);
   const observation: { observedStatus?: number; decision?: ScenarioDecision } = {};
   const reportFailure = () => {
     const interrupted = interruption(userSignal, run);
     if (interrupted !== undefined) return interrupted;
-    return timeout.expired() ? { status: 'infrastructure_error', code: 'STEP_TIMEOUT' } as const : undefined;
+    return timeout.expired() ? { status: 'timed_out', code: 'STEP_TIMEOUT' } as const : undefined;
   };
   const base = { stepId: step.id };
   const work = new WorkBudget();
@@ -63,11 +83,14 @@ async function executeStep(
       const code = error instanceof TemplateFailure ? error.code
         : error instanceof RuntimeFailure && error.code === 'WORK_LIMIT' ? 'WORK_LIMIT' : 'RESOURCE_LIMIT';
       if (!(error instanceof RuntimeFailure || error instanceof TemplateFailure)) throw error;
-      return { ...base, ...(reportFailure() ?? { status: 'request_render_failed', code }) };
+      const failed = { ...base, status: 'request_render_failed', code } as const;
+      replay.observe(failed, work);
+      return { ...base, ...(reportFailure() ?? failed) };
     }
     const beforeDispatch = reportFailure();
     if (beforeDispatch !== undefined) return { ...base, ...beforeDispatch };
-    const response = await exchange(listener, outgoing, signal, observation);
+    let commit: DecisionEvidence | undefined;
+    const response = await exchange(listener, outgoing, signal, observation, (evidence) => { commit = evidence; });
     const stopped = reportFailure();
     if (stopped !== undefined) return { ...base, ...observation, ...stopped };
     const { decision } = observation;
@@ -86,17 +109,34 @@ async function executeStep(
     const expired = reportFailure();
     if (expired !== undefined) return { ...base, ...observation, ...expired };
     const checked = { ...base, observedStatus: response.status, decision, assertions };
-    if (assertions.some((assertion) => assertion.status === 'failed')) return { ...checked, status: 'assertion_failed' };
-    if (step.captures.length === 0) return { ...checked, status: 'passed' };
-    const parsed = json();
-    const batch = 'value' in parsed ? captures.stage(step.captures, parsed.value, work) : {
-      ok: false as const, code: parsed.code, outcomes: [{ index: 0, status: 'failed' as const, code: parsed.code }],
+    const correlationAssertion = step.assertions.slice(0, assertions.length)
+      .some((assertion) => assertion.kind === 'header' && assertion.predicate.name === 'x-correlation-id');
+    const finish = (result: FinishedStep, values?: ReadonlyJsonValue): FinishedStep => {
+      replay.observe(result, work, {
+        request: outgoing, response, commit, responseJson: json, ...(values === undefined ? {} : { captures: values }),
+      }, correlationAssertion);
+      const stopped = reportFailure();
+      return stopped === undefined ? result : { ...base, ...observation, ...stopped };
     };
+    if (assertions.some((assertion) => assertion.status === 'failed')) return finish({ ...checked, status: 'assertion_failed' });
+    if (step.captures.length === 0) return finish({ ...checked, status: 'passed' });
+    const failCapture = (code: CaptureErrorCode) =>
+      finish({ ...checked, status: 'capture_failed', code, captures: [{ index: 0, status: 'failed', code }] });
+    let parsed: ReturnType<typeof json>;
+    try {
+      parsed = json();
+    } catch (error) {
+      if (error instanceof RuntimeFailure && error.code === 'WORK_LIMIT') return failCapture(error.code);
+      throw error;
+    }
+    if ('code' in parsed) return failCapture(parsed.code);
+    const batch = captures.stage(step.captures, parsed.value, work);
     const beforePublish = reportFailure();
     if (beforePublish !== undefined) return { ...base, ...observation, ...beforePublish };
-    if (!batch.ok) return { ...checked, status: 'capture_failed', code: batch.code, captures: batch.outcomes };
-    batch.publish();
-    return { ...checked, status: 'passed', captures: batch.outcomes };
+    if (!batch.ok) return finish({ ...checked, status: 'capture_failed', code: batch.code, captures: batch.outcomes });
+    const result = finish({ ...checked, status: 'passed', captures: batch.outcomes }, batch.values);
+    if (result.status === 'passed') batch.publish();
+    return result;
   } catch (error) {
     return {
       ...base, ...observation, ...(reportFailure() ?? {
@@ -115,21 +155,36 @@ export async function runScenario(
   const { signal: userSignal } = options ?? {};
   const scenario = snapshot.getScenario(scenarioId);
   const steps: ScenarioStepResult[] = [];
-  const report = { revision: snapshot.revision, scenarioId: scenario?.id ?? scenarioId, steps };
+  const report = {
+    formatVersion: SCENARIO_RESULT_VERSION, executionVersion: SCENARIO_EXECUTION_VERSION,
+    revision: snapshot.revision, scenarioId: scenario?.id ?? (/^[a-zA-Z0-9-]{1,64}$/.test(scenarioId) ? scenarioId : ''), steps,
+  } as const;
+  let replay: ReplayTranscript | undefined;
   const skipRemaining = () => {
-    for (const step of scenario?.steps.slice(steps.length) ?? []) steps.push({ stepId: step.id, status: 'skipped' });
+    for (const step of scenario?.steps.slice(steps.length) ?? []) {
+      const skipped = { stepId: step.id, status: 'skipped' } as const;
+      steps.push(skipped);
+      replay?.observe(skipped, new WorkBudget());
+    }
   };
   if (userSignal?.aborted) {
     skipRemaining();
-    return { ...report, status: 'cancelled', code: 'CANCELLED' };
+    return { ...report, status: 'cancelled', code: 'CANCELLED',
+      replay: { profileVersion: SCENARIO_REPLAY_VERSION, eligible: false, reason: 'OBSERVATIONAL_OUTCOME' } };
   }
-  if (scenario === undefined) return { ...report, status: 'invalid', code: 'SCENARIO_NOT_FOUND' };
+  if (scenario === undefined) {
+    return { ...report, status: 'invalid', code: 'SCENARIO_NOT_FOUND',
+      replay: { profileVersion: SCENARIO_REPLAY_VERSION, eligible: false, reason: 'INVALID_RUN' } };
+  }
 
   const run = deadline(maxRunMs);
   const runSignal = userSignal === undefined ? run.signal : AbortSignal.any([run.signal, userSignal]);
   let owned: Awaited<ReturnType<typeof openOwnedContext>> | undefined;
-  let terminal: Terminal = { status: 'passed' };
+  let terminal: ScenarioTerminal = { status: 'passed' };
+  let cleanupFailed = false;
   try {
+    const identity = resolveIdentity(snapshot, scenario.id, options);
+    replay = new ReplayTranscript(identity);
     if (scenario.continueOnFailure === true) throw new InvalidScenario('UNSUPPORTED_CAPABILITY');
     if (scenario.steps.length > maxSteps) throw new InvalidScenario('INVALID_REQUEST');
     const preflight = new WorkBudget(MAX_TEMPLATE_PREFLIGHT_WORK);
@@ -143,9 +198,13 @@ export async function runScenario(
       if (service === undefined) throw new InvalidScenario('UNKNOWN_SERVICE');
       services.set(serviceId, service);
     }
-    if (run.expired()) throw new Error('Run deadline reached during preflight');
+    const checkAdmission = () => {
+      if (interruption(userSignal, run) !== undefined) throw new Error('Run interrupted during preflight.');
+    };
+    checkAdmission();
     owned = await openOwnedContext(snapshot, [...services.values()], {
-      signal: runSignal, preflight, captures: () => captures.values,
+      signal: runSignal, preflight,
+      run: { captureValues: () => captures.values, logicalDate: new Date(identity.logicalStart).toUTCString(), checkAdmission },
     });
     for (const step of prepared) {
       const stopped = interruption(userSignal, run);
@@ -155,7 +214,7 @@ export async function runScenario(
       }
       const listener = owned.getListener(step.serviceId);
       if (listener === undefined) throw new Error('Missing admitted scenario listener');
-      const result = await executeStep(listener, step, fixtures, captures, run, runSignal, userSignal);
+      const result = await executeStep(listener, step, fixtures, captures, replay, run, runSignal, userSignal);
       steps.push(result);
       if (result.status === 'passed') continue;
       if (result.status === 'assertion_failed') terminal = { status: result.status };
@@ -163,25 +222,36 @@ export async function runScenario(
       else if (result.status === 'request_render_failed') terminal = { status: result.status, code: result.code };
       else if (result.status === 'infrastructure_error') terminal = { status: result.status, code: result.code };
       else if (result.status === 'cancelled') terminal = { status: result.status, code: result.code };
+      else if (result.status === 'timed_out') terminal = { status: result.status, code: result.code };
       break;
     }
   } catch (error) {
+    cleanupFailed = error instanceof CleanupFailure;
+    const original = error instanceof CleanupFailure ? error.original : error;
     const stopped = interruption(userSignal, run);
     if (stopped !== undefined) terminal = stopped;
-    else if (error instanceof InvalidScenario) terminal = { status: 'invalid', code: error.code };
-    else if (error instanceof UnsupportedServiceError) terminal = { status: 'invalid', code: 'UNSUPPORTED_CAPABILITY' };
-    else if (error instanceof RuntimeFailure) terminal = { status: 'infrastructure_error', code: error.code };
+    else if (original instanceof InvalidScenario) terminal = { status: 'invalid', code: original.code };
+    else if (original instanceof UnsupportedServiceError) terminal = { status: 'invalid', code: 'UNSUPPORTED_CAPABILITY' };
+    else if (original instanceof RuntimeFailure) terminal = { status: 'infrastructure_error', code: original.code };
     else terminal = { status: 'infrastructure_error', code: 'LISTENER_START_FAILED' };
   } finally {
     try {
       await owned?.context.close();
       terminal = interruption(userSignal, run) ?? terminal;
     } catch {
-      terminal = { status: 'infrastructure_error', code: 'LISTENER_START_FAILED' };
+      cleanupFailed = true;
     } finally {
       run.close();
     }
   }
   skipRemaining();
-  return { ...report, ...terminal };
+  if (cleanupFailed) {
+    return { ...report, status: 'infrastructure_error', code: 'CLEANUP_FAILED', originalOutcome: terminal,
+      replay: { profileVersion: SCENARIO_REPLAY_VERSION, eligible: false, reason: 'OBSERVATIONAL_OUTCOME',
+        ...(replay === undefined ? {} : { identity: replay.identity }) } };
+  }
+  return { ...report, ...terminal, replay: replay?.finish(terminal) ?? {
+    profileVersion: SCENARIO_REPLAY_VERSION, eligible: false,
+    reason: terminal.status === 'invalid' ? 'INVALID_RUN' : 'OBSERVATIONAL_OUTCOME',
+  } };
 }

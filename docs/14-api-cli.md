@@ -70,17 +70,29 @@ HTTP mappings: 400 invalid input, 401 missing session, 403 forbidden origin/path
 
 ## M3.1 run command
 
-`studio run <root> --scenario <id>` loads the selected workspace once, executes a static scenario and writes one JSON result to stdout. Argument and workspace load diagnostics go to stderr. Ctrl+C cancels the active run and waits for its listeners and requests to close.
+M3.1 introduced `studio run <root> --scenario <id>` and used exit 3 for deadline failures. M3.2 changes deadline failures to exit 5 and adds the versioned result fields below. [M3.1 acceptance](implementation-status.md#m31-final-independent-acceptance)
+
+## M3.2 run command
+
+`studio run <root> --scenario <id>` loads the workspace once and writes one versioned JSON result to stdout for an admitted run attempt. Argument and workspace load diagnostics go to stderr. Ctrl+C cancels the active run and waits for owned listeners and requests to close.
 
 | Exit code | Outcome |
 |---|---|
-| 0 | All executed assertions passed |
-| 1 | Assertion failure |
-| 2 | Invalid arguments, workspace or scenario, or deferred capability |
-| 3 | Infrastructure or engine error, including `STEP_TIMEOUT` or `RUN_TIMEOUT` |
-| 4 | Cancelled |
+| 0 | `passed` |
+| 1 | `assertion_failed`, `capture_failed` or `request_render_failed` |
+| 2 | `invalid`, including replay mismatch, or invalid CLI arguments or workspace |
+| 3 | `infrastructure_error`, including `CLEANUP_FAILED` |
+| 4 | `cancelled` |
+| 5 | `timed_out`, with `STEP_TIMEOUT` or `RUN_TIMEOUT` |
 
-The result includes the pinned revision, scenario ID, ordered steps, observed status, assertion outcomes and decision identifiers. A simulated HTTP 503 can pass when asserted. M4.2 adds runner integration to Studio and the Control API. [Runner contract](06-scenario-runner.md#m31-static-http-runner)
+| Run option | Accepted argument |
+|---|---|
+| `--seed` | Unsigned 32-bit decimal integer. Default from the manifest or 0. |
+| `--logical-start` | Strict UTC timestamp with milliseconds and a trailing `Z`. Default from the manifest or `1970-01-01T00:00:00.000Z`. |
+| `--expected-revision` | 64 lowercase hexadecimal characters from a prior eligible result's identity. |
+| `--expected-execution-version` | Positive decimal integer. Profile 1 uses execution version 1. |
+
+Use each option at most once and pass its argument explicitly. A revision or execution version mismatch returns exit 2 before binding. Compare the replay fingerprints only when both results are eligible and their identity and profile version match. The [synthetic example](../examples/typed-replay/README.md) shows the default and pinned invocations. [Runner contract](06-scenario-runner.md#versioned-results)
 
 ## CLI target commands
 
@@ -88,7 +100,7 @@ The result includes the pinned revision, scenario ID, ordered steps, observed st
 studio init ./checkout-demo --example checkout
 studio validate ./checkout-demo
 studio serve ./checkout-demo --port 0
-studio run ./checkout-demo --scenario checkout-recovery --seed 42 --format json
+studio run ./checkout-demo --scenario checkout-recovery --seed 42
 studio run ./checkout-demo --scenario checkout-recovery --report .studio-local/report.xml --format junit
 studio explain ./checkout-demo --run <run-id> --request <correlation-id>
 studio import openapi ./checkout-demo --file ./checkout-demo/contracts/catalog.openapi.yaml --dry-run
@@ -97,4 +109,4 @@ studio --version
 studio --help
 ```
 
-`studio` is a provisional executable name; confirm package/name availability. `serve` starts interactive mock listeners and prints service URLs; `ui` starts control/UI listener only until user starts services. `run` starts/stops owned listeners, prints summary and writes report only when explicitly requested. `explain` reads retained redacted journal; unavailable or expired trace returns clear error. No command starts an external network service by default. Exit codes: 0 success, 1 assertion failure, 2 invalid args/config, 3 runtime/infrastructure error, 4 cancelled. Human diagnostics to stderr, machine JSON to stdout without color/log noise; support `NO_COLOR`. `--help` describes actual implemented features. CLI tests use spawned processes and verify exit status/stdout/stderr, not only direct function calls.
+`studio` is the current executable name. `serve` starts a loopback mock listener and prints its URL. `ui` starts the control listener and waits for the user to start mock services. `run` owns its listeners and emits JSON to stdout. The other commands and report file export illustrate later work. `--help` lists the implemented options. CLI regression tests use spawned processes to verify exit status, stdout and stderr.
