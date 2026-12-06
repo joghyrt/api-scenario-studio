@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M4.1 Studio Shell and M3.1 State Engine and Static HTTP Scenario Runner independently accepted. [M4.1 acceptance](#m41-final-independent-acceptance) · [M3.1 acceptance](#m31-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
+- **Current phase** M4.1 Studio Shell and M3.2 Typed Captures, Templates and Deterministic Replay independently accepted. [M4.1 acceptance](#m41-final-independent-acceptance) · [M3.2 acceptance](#m32-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -51,7 +51,7 @@ The maintainer accepted Node.js 22.21.0 and npm 10.9.4 for development and CI an
 | M0 Foundation | Workspace packages, strict TypeScript, lint/test/build scripts, dependency review, license decision, synthetic checkout fixture and Foundation CI | Accepted. [Closure evidence](#final-foundation-acceptance) |
 | M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Private coordination is merged. The approved portable public save and recovery are implemented in the M1 completion change. [M1.05 final closure](#m105-final-closure) · [Public editing](20-workspace-persistence.md#public-editing-in-v01) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | M2.1 was squash-merged in PR #12 and passed all five checks on main. M2.2 adds predicates, configured responses, sequences and bounded request inspection to the shared runtime. [Quickstart](../README.md#start-the-catalog-mock) · [M2.1 main CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47311606085) |
-| M3 State + runner | Isolated contexts, transitions, seeded data, sequential assertions and reports | Planned |
+| M3 State + runner | Isolated contexts, transitions, typed captures, shared templates and deterministic replay | M3.1 and M3.2 independently accepted. [M3.1 acceptance](#m31-final-independent-acceptance) · [M3.2 acceptance](#m32-final-independent-acceptance) |
 | M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | M4.1 accepted for the read-only Studio and Catalog request journey. The remaining M4 tasks and release-level gates are open. [M4.1 acceptance](#m41-final-independent-acceptance) |
 | M5 Contract import | Limited OpenAPI 3.0/3.1 import, preview, diagnostics and schema fixtures | Deferred until after the core MVP |
 | M6 Release readiness | Docs, packages, CI, security, licensing and release process | Planned |
@@ -1004,3 +1004,27 @@ Static invalid plans now fail before binding. Dynamic lookup and render failures
 Windows x64 verification with Node.js 22.21.0 and npm 10.9.4 passed 508 runtime cases and all strict public consumer checks, with zero lint warnings and one POSIX-only Storage skip. The compiled checkout CLI verified four passing assertions, the maintained revision and source bytes, and both listener close events. Two separate CLI processes and two overlapping in-process runs retained the approved replay fingerprint. The 10,000-rule and 200-step test observed 140,612 KiB process peak RSS. The following four-run capture test observed 170,920 KiB. These process-wide observations include unrelated allocations and garbage collection.
 
 The full and runtime online audits reported zero known findings. The verified Windows CycloneDX 1.5 SBOM retained 174 unique components and 289 edges, and the installed dependency graph matched the reviewed graph. The separate runtime-only staged install exercised both compiled CLI scenarios, guarded Studio assets, authenticated Control template requests and listener shutdown.
+
+### M3.2 final independent acceptance
+
+The independent source review returned **APPROVE** at `db6deb06d0c948258c0f7788e3a7a4bf76166ce6` for PR #17, based on main at `50d2b489483a072e1ebe70bcd2ccb321562bb4fb`. The reviewer accepted M32-R01 for complete static and minimum mixed-template HTTP admission, M32-R02 for bounded structural template diagnostics and M32-R03 for qualification of the shared preflight budget. No blocking source findings remained. ADR-025 and M3.2a, M3.2b and M3.2c are independently accepted. [PR #17](https://github.com/joghyrt/api-scenario-studio/pull/17) · [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47654256441)
+
+- **M3.2a** covers atomic typed capture publication and shared evaluation of request target, header and body templates.
+- **M3.2b** covers fixed and sequence response templates, pinned fixture access, pre-effect state rendering and atomic state and sequence publication. Acceptance includes static and minimum mixed-template admission, bounded structural diagnostics and shared resource accounting.
+- **M3.2c** covers logical HTTP Date, resolved seed and replay identity, versioned public results, timeout exit code 5, cleanup failure and `originalOutcome` semantics, and deterministic replay across Windows, Ubuntu and macOS.
+
+All five required checks passed on the reviewed head. The independent reviewer confirmed the following hosted results.
+
+| Hosted job | Reviewed result |
+|---|---|
+| Verify (windows-2025) | 508 passed, one platform-specific skip. Five browser tests and six guarded Control integration tests passed. |
+| Verify (ubuntu-24.04) | 507 passed, two platform-specific skips. Five browser tests and six guarded Control integration tests passed. |
+| Verify (macos-15) | 507 passed, two platform-specific skips. Five browser tests and six guarded Control integration tests passed. |
+| Model on Node.js 22.21.0 | 401 compiled cases passed, two platform-specific skips. All six loader guard cases passed. |
+| Dependency audit and development SBOM | Full and runtime application audits reported zero known findings. The hosted Ubuntu SBOM contains 175 components and 290 dependency edges. |
+
+The reviewed local Windows x64 coverage run passed 366 cases and reported 97.06% lines, 91.92% branches and 97.37% functions for the selected compiled packages. The earlier local verification counts, coverage and process memory observations remain recorded above.
+
+Workspace schema, public result format, execution semantics and replay profile all remain at version 1. The accepted reference fingerprint is `486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3`. Existing replay eligibility rules apply, and optional template diagnostics remain outside profile 1. A combined HTTP admission failure may identify one participating dynamic field. Studio must describe the combined failure and present that location as a participating field. [Runner limits and replay profile](06-scenario-runner.md) · [Acceptance coverage](15-quality-matrix.md#m32-acceptance-coverage)
+
+Development and CI retain Node.js 22.21.0 and npm 10.9.4, with application runtime support at `>=22.21.0 <23.0.0`. Exact dependencies, the lockfile, the five required hosted checks, PR #16 Control header safeguards, M4.1 browser and dependency restrictions, and local-only execution boundaries remain in force. The previously accepted residual risk scope is limited to the documented PR #16 conditions. A fresh toolchain and dependency security review is mandatory before M6.1. [PR #16 acceptance](#pr-16-final-acceptance) · [Release requirements](10-security.md#maintainer-acceptance-and-release-requirements)

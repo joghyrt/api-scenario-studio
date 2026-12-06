@@ -61,7 +61,7 @@ M3.1a and M3.1b passed independent source and three-platform hosted acceptance a
 
 ### M3.2 acceptance coverage
 
-| Area | Evidence required |
+| Area | Acceptance evidence |
 |---|---|
 | M3.2a and Q21 | Typed and atomic capture staging, defaults and explicit null, repeated query and header occurrences, request HTTP admission and snapshot ownership. |
 | M3.2b and Q06–Q12 | Fixed and sequence response templates through the runner, compiled CLI serve, authenticated Control and Studio. Exercise each namespace, pre-effect reads, rollback, disconnect and HTTP boundaries. |
@@ -72,7 +72,9 @@ M3.1a and M3.1b passed independent source and three-platform hosted acceptance a
 | M32-R02 | Strict public types and real runner and listener results check bounded field locations, safe response categories and data redaction. Profile 1 excludes the optional metadata and retains its reviewed fingerprint. |
 | M32-R03 | Exact configured work units, rejection on the first additional unit and shared preflight charging across steps and services. Repeated rejection opens zero listeners and releases reservations before subsequent successful runs. |
 
-Studio run parity belongs to M4.2. [Implementation evidence](implementation-status.md#m32-typed-captures-templates-and-deterministic-replay)
+M3.2a, M3.2b and M3.2c passed independent source and hosted acceptance at `db6deb06d0c948258c0f7788e3a7a4bf76166ce6`. The review accepted M32-R01, M32-R02 and M32-R03. The hosted matrix verified deterministic replay and the maintained checkout across supported platforms. The accepted results also cover logical HTTP Date, resolved replay identity, public result versions, CLI timeout exit 5 and preservation of `originalOutcome` when cleanup fails. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47654256441) · [Hosted and local acceptance evidence](implementation-status.md#m32-final-independent-acceptance)
+
+Studio run parity belongs to M4.2. For combined HTTP admission failures, Studio must describe the combined failure and treat any indicated dynamic field as one participant. [ADR-025](16-decisions.md#adr-025--typed-captures-shared-templates-and-deterministic-replay)
 
 M4.1 exercises Q19 on actual HTTP sockets, the read-only load and diagnostic portion of Q04, and the listener teardown portion of Q26. The Studio browser journey covers the shell-specific portions of Q02, Q23 and Q24, including loopback-only traffic, keyboard access, two themes, responsive layout and 200% CSS zoom. The formatter, installed graph and browser asset notices contribute to Q01 and Q25. Independent acceptance covers this M4.1 scope. The release criteria retain their existing gates. [M4.1 acceptance](implementation-status.md#m41-final-independent-acceptance)
 
