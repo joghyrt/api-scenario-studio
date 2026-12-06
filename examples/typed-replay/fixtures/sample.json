@@ -1,0 +1,12 @@
+{
+  "code": "café 31",
+  "label": "Synthetic label",
+  "item": {
+    "count": 3,
+    "options": [
+      true,
+      null
+    ]
+  },
+  "missing": null
+}

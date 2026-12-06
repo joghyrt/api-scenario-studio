@@ -55,6 +55,11 @@ export interface PreparedResponse {
   readonly workBytes: number;
 }
 
+export function checkHeaderValue(name: string, value: string): void {
+  validateHeaderValue(name, value);
+  if (!/^[\t\x20-\x7e]*$/.test(value)) throw new Error('Invalid HTTP header value.');
+}
+
 export function staticHeaders(
   definition: HeaderMap | undefined, kind: 'request' | 'response', refuse: (detail: string) => Error,
 ): Map<string, string[]> {
@@ -65,45 +70,60 @@ export function staticHeaders(
     const values = typeof value === 'string' ? [value] : [...value];
     try {
       validateHeaderName(normalized);
-      for (const item of values) validateHeaderValue(normalized, item);
+      for (const item of values) checkHeaderValue(normalized, item);
     } catch {
       throw refuse('has an invalid HTTP header.');
     }
     if (isUnsafeKey(normalized) || headers.has(normalized)) throw refuse('has an unsafe or duplicate HTTP header.');
+    if (values.length === 0 || (normalized === 'content-type' && values.length !== 1)) {
+      throw refuse('has invalid HTTP header multiplicity.');
+    }
     headers.set(normalized, values);
   }
 
   return headers;
 }
 
-export function staticBody(
-  body: ReadonlyJsonValue | undefined, headers: Map<string, string[]>, refuse: (detail: string) => Error,
-): { text: string | undefined; length: number } {
-  if (body === undefined) return { text: undefined, length: 0 };
+export interface HttpBody {
+  readonly text: string | undefined;
+  readonly length: number;
+}
+
+export function bodyMode(
+  headers: Map<string, string[]>, refuse: (detail: string) => Error,
+): 'json' | 'text' {
   const type = headers.get('content-type')?.[0] ?? defaultContentType;
   const mode = contentMode(type);
+  if (mode === undefined) throw refuse('has an unsupported HTTP content type or body.');
+  headers.set('content-type', [type]);
+  return mode;
+}
+
+export function staticBody(
+  body: ReadonlyJsonValue | undefined, headers: Map<string, string[]>, refuse: (detail: string) => Error,
+): HttpBody {
+  if (body === undefined) return { text: undefined, length: 0 };
+  const mode = bodyMode(headers, refuse);
   let text: string;
   if (mode === 'json') text = JSON.stringify(body);
   else if (mode === 'text' && typeof body === 'string') text = body;
   else throw refuse('has an unsupported HTTP content type or body.');
-  headers.set('content-type', [type]);
   const length = Buffer.byteLength(text);
   if (length > MAX_BODY_BYTES) throw refuse('exceeds the 1 MiB HTTP body limit.');
   return { text, length };
 }
 
 export function prepareResponse(
-  definition: DeepReadonly<ResponseDefinition>, refuse: (detail: string) => Error,
+  definition: DeepReadonly<ResponseDefinition>, headers: Map<string, string[]>,
+  body: HttpBody, refuse: (detail: string) => Error,
 ): PreparedResponse {
-  const { status, body, delayMs = 0 } = definition;
-  if (definition.bodyTemplate !== undefined || definition.headerTemplates !== undefined) {
-    throw refuse('requires unsupported response templates.');
-  }
+  const { status, delayMs = 0 } = definition;
   if (!Number.isInteger(status) || status < 200 || status > 599) throw refuse('has an invalid response status.');
-  if (bodyFree.has(status) && body !== undefined) throw refuse('has a body on a body-free status.');
+  if (bodyFree.has(status) && (definition.body !== undefined || definition.bodyTemplate !== undefined)) {
+    throw refuse('has a body on a body-free status.');
+  }
   if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 10_000) throw refuse('exceeds the response delay limit.');
-  const headers = staticHeaders(definition.headers, 'response', refuse);
-  const { text, length } = staticBody(body, headers, refuse);
+  const { text, length } = body;
   if (status !== 204 && status !== 304) headers.set('content-length', [String(length)]);
 
   // Budget the largest managed fields Node may generate, plus Date if omitted.

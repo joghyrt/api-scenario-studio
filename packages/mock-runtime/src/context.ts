@@ -2,11 +2,12 @@ import type { ServiceDefinition } from '@api-scenario-studio/model';
 import type { DeepReadonly, WorkspaceSnapshot } from '@api-scenario-studio/storage';
 import type { ContextJournal, ContextOpenOptions, ContextOpenResult, MockContext, MockListener } from './contracts.js';
 import { journal } from './journal.js';
-import { MAX_STATE_BYTES, reserve, RuntimeFailure } from './limits.js';
+import { CleanupFailure, MAX_STATE_BYTES, MAX_TEMPLATE_PREFLIGHT_WORK, reserve, RuntimeFailure, WorkBudget } from './limits.js';
 import { listen } from './listener.js';
-import type { ListenerConfiguration, OwnedListener } from './listener.js';
+import type { ListenerConfiguration, OwnedListener, RunListenerOptions } from './listener.js';
 import { prepareRules, UnsupportedServiceError } from './rules.js';
 import { copyState } from './state.js';
+import { fixtureNamespace } from './templates.js';
 
 type Service = DeepReadonly<ServiceDefinition>;
 
@@ -27,12 +28,19 @@ interface ContextDecision {
   readonly commitOrder: number | undefined;
 }
 
+interface OwnedContextOptions {
+  readonly signal?: AbortSignal;
+  readonly preflight?: WorkBudget;
+  readonly run?: RunListenerOptions;
+}
+
 export async function openOwnedContext(
-  revision: string, services: readonly Service[], run: boolean, signal?: AbortSignal,
+  snapshot: WorkspaceSnapshot | undefined, services: readonly Service[], options: OwnedContextOptions = {},
 ): Promise<OwnedContext> {
+  const { signal, run, preflight = new WorkBudget(MAX_TEMPLATE_PREFLIGHT_WORK) } = options;
   signal?.throwIfAborted();
   // Admission counts reserved slots before any bind, including simultaneous opens.
-  const reservation = reserve(services.length, 0, run);
+  const reservation = reserve(services.length, 0, run !== undefined);
   const listeners = new Map<string, OwnedListener>();
   const recent = journal<ContextDecision>(1_000);
   let accepting = false;
@@ -41,18 +49,22 @@ export async function openOwnedContext(
   let stateBytes = 0;
   let closing: Promise<void> | undefined;
   try {
+    const fixture = snapshot === undefined ? {} : fixtureNamespace(snapshot.fixtures);
     const configurations = services.map((service): [string, ListenerConfiguration] => {
       const initial = copyState(service.initialState ?? {});
       initialBytes += initial.bytes;
       if (initialBytes > MAX_STATE_BYTES) throw new RuntimeFailure('RESOURCE_LIMIT');
-      return [service.id, { rules: prepareRules(service), initial, port: run ? 0 : service.listen.port }];
+      return [service.id, { rules: prepareRules(service, preflight, snapshot !== undefined),
+        initial, port: run === undefined ? service.listen.port : 0 }];
     });
     reservation.checkState(initialBytes);
     reservation.publishState(initialBytes);
     stateBytes = initialBytes;
     for (const [serviceId, configuration] of configurations) {
+      run?.checkAdmission();
       const listener = await listen(configuration, {
-        runOwned: run,
+        fixture,
+        ...(run === undefined ? {} : { run }),
         accepting: () => accepting,
         checkState: (delta) => { reservation.checkState(stateBytes + delta); },
         commit(delta) {
@@ -72,6 +84,8 @@ export async function openOwnedContext(
   } catch (error) {
     try {
       await closeAll(listeners.values());
+    } catch {
+      throw error instanceof CleanupFailure ? error : new CleanupFailure(error);
     } finally {
       reservation.release();
     }
@@ -79,7 +93,7 @@ export async function openOwnedContext(
   }
 
   const context: MockContext = {
-    revision,
+    revision: snapshot?.revision ?? '',
     getListener: (serviceId) => listeners.get(serviceId)?.view,
     recentRequests() {
       const { entries, dropped } = recent.recent();
@@ -87,7 +101,7 @@ export async function openOwnedContext(
     },
     reset() {
       if (!accepting) return { status: 'closed' };
-      if (run || Array.from(listeners.values()).some((listener) => !listener.idle())) return { status: 'busy' };
+      if (run !== undefined || Array.from(listeners.values()).some((listener) => !listener.idle())) return { status: 'busy' };
       try {
         reservation.checkState(initialBytes);
       } catch {
@@ -131,7 +145,7 @@ export async function openMockContext(snapshot: WorkspaceSnapshot, options?: Con
     services = [...selected.values()];
   }
   try {
-    const { context } = await openOwnedContext(snapshot.revision, services, false, signal);
+    const { context } = await openOwnedContext(snapshot, services, signal === undefined ? {} : { signal });
     return { status: 'opened', context };
   } catch (error) {
     if (signal?.aborted) return { status: 'cancelled', code: 'CANCELLED' };
@@ -145,9 +159,14 @@ export async function openMockContext(snapshot: WorkspaceSnapshot, options?: Con
   }
 }
 
-/** Start a loopback listener for a service from an admitted Workspace v1 snapshot. */
-export async function startMockListener(service: Service): Promise<MockListener> {
-  const owned = await openOwnedContext('', [service], false);
+/** Start a loopback listener for a service, using pinned fixtures when a snapshot is supplied. */
+export function startMockListener(service: Service): Promise<MockListener>;
+export function startMockListener(snapshot: WorkspaceSnapshot, serviceId: string): Promise<MockListener>;
+export async function startMockListener(selection: Service | WorkspaceSnapshot, serviceId?: string): Promise<MockListener> {
+  const snapshot = 'getService' in selection ? selection : undefined;
+  const service = 'getService' in selection ? selection.getService(serviceId ?? '') : selection;
+  if (service === undefined) throw new UnsupportedServiceError('', 'The service is absent from the opened workspace.');
+  const owned = await openOwnedContext(snapshot, [service]);
   const listener = owned.getListener(service.id);
   if (listener === undefined) {
     await owned.context.close();

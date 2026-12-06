@@ -63,8 +63,8 @@ async function legacy(t, definition) {
   return listener;
 }
 
-async function openOwned(t, revision, services) {
-  const owned = await openOwnedContext(revision, services, false);
+async function openOwned(t, snapshot, services) {
+  const owned = await openOwnedContext(snapshot, services);
   t.after(() => owned.context.close());
   return owned;
 }
@@ -114,7 +114,7 @@ test('effect and resource failures roll back state, sequence and committed metad
     rule('fallback' + path, path, 204),
   ]);
   const initial = { n: 0, items: Array.from({ length: 4_500 }, () => 1) };
-  const owned = await openOwned(t, '', [service(initial, [...rules, guard('proof', '/check', [predicate('/n', 0)])])]);
+  const owned = await openOwned(t, undefined, [service(initial, [...rules, guard('proof', '/check', [predicate('/n', 0)])])]);
   const listener = owned.context.getListener('test');
   for (const [path, , code] of failures) {
     for (let repetition = 0; repetition < 2; repetition += 1) {
@@ -142,7 +142,7 @@ test('same-context requests commit without lost updates before delayed completio
       guard('proof', '/check', [predicate('/n', 33)]),
     ]);
     const sibling = { ...service({}, [rule('sibling', '/', 200)]), id: 'sibling' };
-    const [owned, independent] = await Promise.all([openOwned(t, '', [main, sibling]), openOwned(t, '', [sibling])]);
+    const [owned, independent] = await Promise.all([openOwned(t, undefined, [main, sibling]), openOwned(t, undefined, [sibling])]);
     const listener = owned.getListener('test');
     const socket = createConnection({ host: '127.0.0.1', port: listener.port });
     t.after(() => socket.destroy());
@@ -244,7 +244,7 @@ test('a busy context rejects reset and journals retain exact caps with explicit 
   catalog.rules.push({ ...rule('slow', '/slow', 200), response: { status: 200, delayMs: 8_000 } });
   await writeFile(file, JSON.stringify(catalog));
   const snapshot = await load(workspace);
-  const owned = await openOwned(t, snapshot.revision, [snapshot.getService('catalog')]);
+  const owned = await openOwned(t, snapshot, [snapshot.getService('catalog')]);
   const { context } = owned;
   const listener = context.getListener('catalog');
   const raw = createConnection({ host: '127.0.0.1', port: Number(new URL(listener.url).port) });

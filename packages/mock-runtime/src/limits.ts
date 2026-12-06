@@ -1,16 +1,31 @@
+import type { EngineErrorCode, TemplateDiagnostic } from './contracts.js';
+
 export const MAX_STATE_BYTES = 1_048_576;
 export const MAX_JSON_DEPTH = 64;
 export const MAX_EFFECTS = 256;
 export const MAX_REQUEST_WORK = 1_000_000;
+export const MAX_TEMPLATE_PREFLIGHT_WORK = 10_000_000;
+export const MAX_CAPTURES = 1_024;
+export const MAX_CAPTURE_BYTES = 1_048_576;
 
 export class RuntimeFailure extends Error {
-  constructor(readonly code: 'RESOURCE_LIMIT' | 'WORK_LIMIT' | 'STATE_EFFECT_FAILED' | 'RESPONSE_PREPARATION_FAILED') {
+  constructor(readonly code: EngineErrorCode, readonly templateDiagnostic?: TemplateDiagnostic) {
     super(code);
   }
 }
 
+export class CleanupFailure extends Error {
+  constructor(readonly original: unknown) {
+    super('CLEANUP_FAILED');
+  }
+}
+
 export class WorkBudget {
-  #remaining = MAX_REQUEST_WORK;
+  #remaining: number;
+
+  constructor(limit = MAX_REQUEST_WORK) {
+    this.#remaining = limit;
+  }
 
   spend(units = 1): void {
     this.#remaining -= units;

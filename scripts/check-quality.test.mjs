@@ -172,7 +172,8 @@ test('npm test commands register every maintained runtime test in their scopes',
       'scripts/check-lightning-css.test.mjs']],
     ['test:unit', [modelTests, validationTests, storageTests, mockTests, controlTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
-    ['test:coverage', [modelTests, validationTests, storageTests, mockTests, ...storageIntegration]],
+    ['test:coverage', [modelTests, validationTests, storageTests, mockTests, ...storageIntegration,
+      'tests/integration/mock-runtime.integration.test.mjs', 'tests/integration/scenario-runner.integration.test.mjs']],
   ]) {
     const files = [];
     for await (const file of glob(patterns, { cwd })) {
@@ -206,6 +207,9 @@ test('Storage parser and canonical serializer participate in the build, public c
   assert.ok(registered.has('tests/integration/catalog-cli.integration.test.mjs'));
   assert.ok(registered.has('tests/integration/mock-runtime.integration.test.mjs'));
   assert.ok(registered.has('packages/mock-runtime/tests/matching.test.mjs'));
+  assert.ok(registered.has('packages/mock-runtime/tests/templates.test.mjs'));
+  assert.ok(registered.has('packages/mock-runtime/tests/replay.test.mjs'));
+  assert.ok(registered.has('tests/integration/scenario-runner.integration.test.mjs'));
   assert.ok(registered.has('packages/storage/tests/workspace-revision.test.mjs'));
   assert.ok(scripts.typecheck.includes('packages/storage/tsconfig.parser.json'));
   assert.equal(pure.extends, '../../tsconfig.base.json');

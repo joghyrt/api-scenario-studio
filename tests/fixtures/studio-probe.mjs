@@ -15,10 +15,17 @@ export async function makeProbeWorkspace(directory) {
   const catalog = join(directory, 'services', 'catalog.json');
   const definition = JSON.parse(await readFile(catalog, 'utf8'));
   const product = definition.rules[0];
-  product.response.body = {
-    ...product.response.body,
-    Password: previewSecrets[0],
-    items: [{ ACCESS_Token: previewSecrets[1] }],
+  const fields = Object.fromEntries(Object.entries(product.response.body)
+    .map(([name, value]) => [name, { kind: 'literal', value }]));
+  delete product.response.body;
+  product.response.bodyTemplate = {
+    kind: 'object',
+    fields: {
+      ...fields,
+      name: { kind: 'lookup', source: 'fixture', pointer: '/fixtures~1products.json/products/0/name' },
+      Password: { kind: 'literal', value: previewSecrets[0] },
+      items: { kind: 'literal', value: [{ ACCESS_Token: previewSecrets[1] }] },
+    },
   };
   definition.rules.push(
     {

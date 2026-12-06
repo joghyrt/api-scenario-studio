@@ -13,9 +13,11 @@ export interface PreparedPredicate {
 
 export function pointerTokens(pointer: string): readonly string[] {
   if (pointer === '') return [];
-  if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) throw new RuntimeFailure('STATE_EFFECT_FAILED');
+  if (pointer.length > 4096 || !pointer.startsWith('/') || /~(?![01])/.test(pointer)) {
+    throw new RuntimeFailure('STATE_EFFECT_FAILED');
+  }
   const tokens = pointer.slice(1).split('/').map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'));
-  if (tokens.some(isUnsafeKey)) throw new RuntimeFailure('STATE_EFFECT_FAILED');
+  if (tokens.length > 64 || tokens.some(isUnsafeKey)) throw new RuntimeFailure('STATE_EFFECT_FAILED');
   return tokens;
 }
 

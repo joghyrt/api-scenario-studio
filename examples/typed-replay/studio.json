@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "typed-example",
+  "name": "Typed replay example",
+  "services": [
+    "services/sample.json"
+  ],
+  "scenarios": [
+    "scenarios/typed-replay.json",
+    "scenarios/defaults-and-literals.json"
+  ],
+  "fixtures": [
+    "fixtures/sample.json"
+  ],
+  "defaults": {
+    "seed": 31,
+    "logicalStart": "2026-01-03T04:05:06.000Z"
+  }
+}

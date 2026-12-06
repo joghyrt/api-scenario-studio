@@ -101,7 +101,8 @@ export async function startControlServer(workspacePath: string, assets?: StudioA
   }
 
   async function changeListener(id: string, action: 'start' | 'stop', reply: FastifyReply): Promise<FastifyReply> {
-    const definition = service(id);
+    if (workspace.status !== 'loaded') return workspaceFailure(reply);
+    const definition = workspace.snapshot.getService(id);
     if (definition === undefined) return missingService(reply);
     if (closing !== undefined) return fail(reply, 503, 'CONTROL_CLOSING', 'Studio is shutting down.');
     if (transitions.has(id) || probes.has(id)) return fail(reply, 409, 'SERVICE_BUSY', 'A listener action is already running.');
@@ -110,7 +111,7 @@ export async function startControlServer(workspacePath: string, assets?: StudioA
 
     transitions.set(id, action === 'start' ? 'starting' : 'stopping');
     const operation = listener === undefined
-      ? startMockListener(definition).then((opened) => { listeners.set(id, opened); })
+      ? startMockListener(workspace.snapshot, id).then((opened) => { listeners.set(id, opened); })
       : listener.close().then(() => { listeners.delete(id); });
     pending.add(operation);
     try {

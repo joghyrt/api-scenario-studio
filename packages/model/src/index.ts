@@ -25,4 +25,5 @@ export type {
   TemplateNode,
   TemplateSource,
 } from './template.js';
+export { isWorkspaceLogicalStart, isWorkspaceSeed } from './workspace.js';
 export type { WorkspaceDefaults, WorkspaceManifest } from './workspace.js';

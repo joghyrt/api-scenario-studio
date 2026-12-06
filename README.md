@@ -4,7 +4,7 @@
 
 API Scenario Studio is a proposed open-source workbench for building reproducible HTTP service simulations and verifying integration behavior. It combines a local visual editor, a deterministic stateful mock engine, a scenario runner, request-level explanations and Git-friendly artifacts. No account or cloud service is required for the core experience.
 
-Start a stateful HTTP mock or run a static scenario from a validated Workspace v1 directory. Storage also supports coordinated saves of one existing JSON definition and rejects stale edits while preserving the draft. [Implementation status](docs/implementation-status.md) · [MVP roadmap](docs/23-product-first-mvp.md)
+Start a stateful HTTP mock or run a scenario with typed captures, templates and deterministic replay from a validated Workspace v1 directory. Storage also supports coordinated saves of one existing JSON definition and rejects stale edits while preserving the draft. [Implementation status](docs/implementation-status.md) · [MVP roadmap](docs/23-product-first-mvp.md)
 
 ## Development prerequisites
 
@@ -62,7 +62,15 @@ npm run build
 npm exec --offline -- studio run ./examples/checkout --scenario checkout-recovery
 ```
 
-The CLI starts owned loopback listeners and runs Catalog and Payments over HTTP. The checkout receives 200, 503 and 200, passes four assertions and exits 0. The JSON result includes the Workspace revision, ordered steps and correlation IDs. The runner closes its listeners and leaves the workspace files intact. [Runner and CLI contracts](docs/14-api-cli.md#m31-run-command)
+The CLI starts owned loopback listeners and runs Catalog and Payments over HTTP. The checkout receives 200, 503 and 200, passes four assertions and exits 0. The versioned JSON result includes the workspace revision, ordered steps, correlation IDs and a replay fingerprint for eligible outcomes. The runner closes its listeners and leaves the workspace files intact. [Runner and CLI contracts](docs/14-api-cli.md#m32-run-command)
+
+Run the separate synthetic example to capture JSON values from a response and reuse them in later requests and responses.
+
+```sh
+npm exec --offline -- studio run ./examples/typed-replay --scenario typed-replay
+```
+
+The example also exercises a response sequence and pre-effect state. Re-run it with the same revision, seed, logical start and execution version to compare fingerprints. Use `--expected-revision` and `--expected-execution-version` to enforce the identity before binding. [Typed replay example](examples/typed-replay/README.md)
 
 ## Verification
 
@@ -83,7 +91,7 @@ The CLI starts owned loopback listeners and runs Catalog and Payments over HTTP.
 | `npm run test:integration` | Checks checkout integrity, package and schema exports, temporary filesystem I/O, and real HTTP through the shared runtime and compiled CLI |
 | `npm run test:types` | Compiles consumers of generated public declarations, including documented negative cases |
 | `npm run test:model` | Forces a fresh build and runs the model unit and compile-time checks |
-| `npm run test:coverage` | Forces a fresh build and reports experimental Node.js coverage for loaded workspace JavaScript during unit tests and confined Storage integration tests |
+| `npm run test:coverage` | Forces a fresh build and reports Node.js coverage for compiled workspace JavaScript during unit, Storage, mock and scenario integration tests |
 
 After installation, run `npm run verify`. For standalone `test:unit`, `test:integration` and `test:types`, first run `npm run build -- --force` to refresh the compiled packages and schema assets. Run these checks sequentially when they share build output.
 
@@ -123,7 +131,7 @@ node --test tests/integration/control-server.integration.test.mjs
 ```
 
 
-The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. In `@api-scenario-studio/storage`, call `authorizeWorkspaceRoot` with a canonical target approval callback, then pass the returned token to `loadWorkspace`. The package also exports `loadWorkspaceCandidate` for individually validated documents, `parseJsonText` for bounded JSON input and `serializeCanonicalJson` for bounded canonical output. Template evaluation remains planned. [Workspace format](docs/04-workspace-format.md) · [Validation exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts) · [Storage API](docs/18-storage.md#public-api-diagnostics-and-compatibility) · [Serializer API](docs/19-canonical-revision.md#public-storage-api)
+The private `@api-scenario-studio/model` workspace exports JSON types, the schema-version constant and predicate, and Workspace v1 contracts including opt-in template nodes. The model has zero external runtime dependencies. The private `@api-scenario-studio/validation` workspace takes `unknown`, returns an owned JSON copy on success and checks versioned definitions against its packaged Draft 2020-12 schemas with Ajv 8.20.0. Use `validateWorkspaceManifest`, `validateServiceDefinition` and `validateScenarioDefinition` for complete single-document validation. The `validate*Structure` exports cover shape, and `validateJsonValue` covers inert JSON and ownership. ESLint independently uses Ajv 6.15.0. In `@api-scenario-studio/storage`, call `authorizeWorkspaceRoot` with a canonical target approval callback, then pass the returned token to `loadWorkspace`. The package also exports `loadWorkspaceCandidate` for individually validated documents, `parseJsonText` for bounded JSON input and `serializeCanonicalJson` for bounded canonical output. [Workspace format](docs/04-workspace-format.md) · [Validation exports](docs/17-validation.md#schema-dialect-ownership-and-artifacts) · [Storage API](docs/18-storage.md#public-api-diagnostics-and-compatibility) · [Serializer API](docs/19-canonical-revision.md#public-storage-api)
 
 ## Foundation CI and dependency checks
 

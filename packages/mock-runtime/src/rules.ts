@@ -1,14 +1,14 @@
 import { METHODS } from 'node:http';
 import type { SequencePolicy, ServiceDefinition, StateEffect } from '@api-scenario-studio/model';
 import type { DeepReadonly, ReadonlyJsonValue } from '@api-scenario-studio/storage';
-import { prepareResponse } from './http-message.js';
-import type { PreparedResponse } from './http-message.js';
 import { matchesJson } from './json-predicate.js';
 import { MAX_EFFECTS } from './limits.js';
 import type { WorkBudget } from './limits.js';
 import { matchesBody, matchRequestHead, prepareMatch } from './matching.js';
 import type { PreparedMatch, RequestMismatch } from './matching.js';
 import type { RequestTarget } from './request-target.js';
+import { prepareResponsePlan } from './response.js';
+import type { ResponsePlan } from './response.js';
 
 export class UnsupportedServiceError extends Error {
   constructor(serviceId: string, detail: string) {
@@ -22,12 +22,14 @@ export interface PreparedRule {
   readonly priority: number;
   readonly route: string;
   readonly match: PreparedMatch;
-  readonly responses: readonly PreparedResponse[];
+  readonly responses: readonly ResponsePlan[];
   readonly policy: SequencePolicy | undefined;
   readonly effects: readonly DeepReadonly<StateEffect>[];
 }
 
-export function prepareRules(service: DeepReadonly<ServiceDefinition>): readonly PreparedRule[] {
+export function prepareRules(
+  service: DeepReadonly<ServiceDefinition>, budget: WorkBudget, pinned: boolean,
+): readonly PreparedRule[] {
   const unsupported = (detail: string) => new UnsupportedServiceError(service.id, detail);
   const rules: PreparedRule[] = [];
   for (const rule of service.rules) {
@@ -41,7 +43,7 @@ export function prepareRules(service: DeepReadonly<ServiceDefinition>): readonly
     const responses = rule.response === undefined ? rule.sequence.responses : [rule.response];
     rules.push({
       id: rule.id, route: rule.match.path, priority: rule.priority, match,
-      responses: responses.map((response) => prepareResponse(response, refuse)),
+      responses: responses.map((response) => prepareResponsePlan(response, budget, pinned, refuse)),
       policy: rule.sequence?.policy,
       effects: structuredClone(rule.effects ?? []),
     });
@@ -74,7 +76,8 @@ interface SelectedResponse {
   readonly kind: 'response';
   readonly route: string;
   readonly ruleId: string;
-  readonly response: PreparedResponse;
+  readonly response: ResponsePlan;
+  readonly match: PreparedMatch;
   readonly sequencePosition?: number;
   readonly nextPosition?: number;
   readonly effects: readonly DeepReadonly<StateEffect>[];
@@ -120,7 +123,7 @@ export function selectResponse(
       note('STATE_MISMATCH');
       continue;
     }
-    const selected = { kind: 'response', ruleId: id, route, response, effects } as const;
+    const selected = { kind: 'response', ruleId: id, route, response, effects, match } as const;
     if (policy === undefined) return selected;
     const next = position + 1;
     const nextPosition = policy === 'repeatLast' ? Math.min(next, responses.length - 1)

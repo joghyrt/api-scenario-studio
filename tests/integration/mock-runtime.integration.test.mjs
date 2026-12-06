@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startMockListener, UnsupportedServiceError } from '@api-scenario-studio/mock-runtime';
+import { openMockContext, startMockListener, UnsupportedServiceError } from '@api-scenario-studio/mock-runtime';
 import { authorizeWorkspaceRoot, loadWorkspace } from '@api-scenario-studio/storage';
 
 const checkout = new URL('../../examples/checkout/', import.meta.url);
@@ -118,6 +118,106 @@ test('real matching checks repeated headers, query values and typed JSON body po
   }
   assert.equal((await call(listener, '/root', { method: 'POST', body: 'null' })).status, 202);
 });
+
+test('selected template failures leave sequence and state untouched and never fall through to a lower rule',
+  options, async (t) => {
+    const define = await copyCatalog(t);
+    const service = await define([
+      fixed('initialize', 'GET', '/init', 204, { effects: [{ op: 'set', pointer: '/n', value: 0 }] }),
+      { ...sequence('template', 'exhaust', [
+        { status: 201, bodyTemplate: { kind: 'object', fields: {
+          query: { kind: 'lookup', source: 'request.query', pointer: '/value/0' },
+          state: { kind: 'lookup', source: 'state', pointer: '/n' },
+        } } },
+        { status: 202, bodyTemplate: { kind: 'lookup', source: 'state', pointer: '/n' } },
+      ], { method: 'GET', path: '/select' }), effects: [{ op: 'increment', pointer: '/n', value: 1 }] },
+      fixed('fallback', 'GET', '/select', 203),
+    ]);
+    const listener = await listen(t, service);
+    assert.equal((await call(listener, '/init')).status, 204);
+    const failed = await call(listener, '/select');
+    assert.equal(failed.status, 500);
+    assert.equal(JSON.parse(failed.body).code, 'RESPONSE_RENDER_FAILED');
+    assert.deepEqual(listener.recentRequests().at(-1).templateDiagnostic, {
+      category: 'LOOKUP_MISSING', location: { field: 'bodyTemplate' },
+    });
+    const selected = await call(listener, '/select?value=ok');
+    assert.equal(selected.status, 201);
+    assert.deepEqual(JSON.parse(selected.body), { query: 'ok', state: 0 });
+    const next = await call(listener, '/select');
+    assert.equal(next.status, 202);
+    assert.equal(JSON.parse(next.body), 1);
+    assert.equal((await call(listener, '/select')).status, 203);
+    assert.deepEqual(listener.recentRequests().slice(1).map(({ matchedRuleId, sequencePosition, engineError }) =>
+      [matchedRuleId, sequencePosition, engineError]), [
+      ['template', undefined, 'RESPONSE_RENDER_FAILED'], ['template', 1, undefined],
+      ['template', 2, undefined], ['fallback', undefined, undefined],
+    ]);
+  });
+
+test('snapshot listeners pin fixtures, legacy listeners use an empty fixture namespace, and contexts stay independent',
+  options, async (t) => {
+    const temp = await mkdtemp(join(tmpdir(), 'studio-pinned-templates-'));
+    t.after(() => rm(temp, { recursive: true, force: true }));
+    await cp(new URL('../../examples/typed-replay/', import.meta.url), temp, { recursive: true });
+    const authorized = await authorizeWorkspaceRoot(temp, () => true);
+    assert.equal(authorized.status, 'authorized');
+    const loaded = await loadWorkspace(authorized.root);
+    assert.equal(loaded.status, 'loaded');
+    const { snapshot } = loaded;
+    await writeFile(join(temp, 'fixtures', 'sample.json'), '{"code":"changed on disk"}');
+    const legacy = await listen(t, snapshot.getService('sample'));
+    const one = await startMockListener(snapshot, 'sample');
+    t.after(() => one.close());
+    const opened = await openMockContext(snapshot);
+    assert.equal(opened.status, 'opened');
+    t.after(() => opened.context.close());
+    const two = opened.context.getListener('sample');
+    assert.ok(two);
+    assert.equal((await call(legacy, '/source')).status, 500);
+    for (const listener of [one, two]) {
+      assert.equal(JSON.parse((await call(listener, '/source')).body).code, 'café 31');
+      const { status, body, headers } = await call(listener, '/inspect/item?tag=one&tag=two', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"count":3}',
+      });
+      assert.equal(status, 200);
+      assert.deepEqual(headers['x-example'], ['first', 'Synthetic label']);
+      assert.deepEqual(JSON.parse(body), {
+        item: 'item', tag: ['one', 'two'], before: 0, label: 'Synthetic label', saved: null, explicitNull: 'missing',
+      });
+    }
+  });
+
+test('templated responses preserve body-free statuses and HEAD and enforce the first byte over 1 MiB',
+  { timeout: 25_000 }, async (t) => {
+    const define = await copyCatalog(t);
+    const exact = 'é'.repeat(maxBodyBytes / 2);
+    const initialized = fixed('initialize', 'GET', '/init', 204, {
+      effects: [{ op: 'set', pointer: '/text', value: 'é'.repeat((maxBodyBytes - 12) / 2) }],
+    });
+    const dynamic = (id, suffix) => fixed(id, 'ANY', '/' + id, 200, { response: {
+      status: 200, headers: { 'content-type': 'text/plain' },
+      bodyTemplate: { kind: 'string', parts: [{ kind: 'lookup', source: 'state', pointer: '/text' }, suffix] },
+    } });
+    const empty = [204, 205, 304].map((status) => fixed('status-' + status, 'ANY', '/' + status, status, { response: {
+      status, headerTemplates: { 'x-sample': { kind: 'single',
+        parts: [{ kind: 'lookup', source: 'request.query', pointer: '/value/0', default: 'empty' }] } },
+    } }));
+    const listener = await listen(t, await define([initialized, dynamic('exact', 'é'.repeat(6)), dynamic('over', 'é'.repeat(6) + 'x'), ...empty]));
+    assert.equal((await call(listener, '/init')).status, 204);
+    assert.equal((await call(listener, '/exact')).body, exact);
+    const head = await call(listener, '/exact', { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.deepEqual(head.headers['content-length'], [String(maxBodyBytes)]);
+    assert.equal(head.body, '');
+    assert.equal(JSON.parse((await call(listener, '/over')).body).code, 'RESPONSE_RENDER_FAILED');
+    for (const status of [204, 205, 304]) {
+      const result = await call(listener, '/' + status + '?value=sample');
+      assert.equal(result.status, status);
+      assert.deepEqual(result.headers['x-sample'], ['sample']);
+      assert.equal(result.body, '');
+    }
+  });
 
 test('request admission enforces body and target limits and parses JSON only when needed', options, async (t) => {
   const define = await copyCatalog(t);

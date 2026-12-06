@@ -206,18 +206,31 @@ test('the compiled serve command runs the maintained Payments transitions', { ti
   }
 });
 
+test('the compiled serve command renders pinned fixtures with an empty interactive capture namespace',
+  { timeout: 20_000 }, async (t) => {
+    const workspace = fileURLToPath(new URL('../../examples/typed-replay/', import.meta.url));
+    const url = await serve(t, workspace, 'sample').url();
+    const fixture = await makeRequest(url, '/source');
+    assert.equal(fixture.status, 200);
+    assert.equal(JSON.parse(fixture.text).code, 'café 31');
+    const interactive = await makeRequest(url, '/interactive');
+    assert.equal(interactive.status, 200);
+    assert.deepEqual(JSON.parse(interactive.text), {
+      capture: 'interactive', literal: { kind: 'lookup', source: 'run', pointer: '/item' },
+    });
+  });
+
 test('valid definitions requiring deferred features fail before the listener starts', { timeout: 30_000 }, async (t) => {
   const workspace = await copyCheckout(t);
   const catalog = await readFile(join(workspace, 'services', 'catalog.json'), 'utf8');
   const cases = [
     [(rule) => { rule.match.method = 'CONNECT'; }, /unsupported HTTP method/],
-    [(rule) => { rule.response = { status: 200, bodyTemplate: { kind: 'literal', value: 1 } }; }, /response templates/],
     [(rule) => {
       rule.sequence = { policy: 'cycle', responses: [rule.response, {
-        status: 201, headerTemplates: { 'x-product': { kind: 'single', parts: ['sample'] } },
+        status: 201, headerTemplates: { 'x-correlation-id': { kind: 'single', parts: ['sample'] } },
       }] };
       delete rule.response;
-    }, /response templates/],
+    }, /header reserved by the runtime/],
     [(rule) => { rule.response.headers = { 'Transfer-Encoding': 'chunked' }; }, /header reserved by the runtime/],
   ];
   for (const [edit, diagnostic] of cases) {
