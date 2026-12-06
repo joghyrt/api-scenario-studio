@@ -144,7 +144,9 @@ export async function runScenario(
       services.set(serviceId, service);
     }
     if (run.expired()) throw new Error('Run deadline reached during preflight');
-    owned = await openOwnedContext(snapshot.revision, [...services.values()], true, runSignal);
+    owned = await openOwnedContext(snapshot, [...services.values()], {
+      signal: runSignal, preflight, captures: () => captures.values,
+    });
     for (const step of prepared) {
       const stopped = interruption(userSignal, run);
       if (stopped !== undefined) {

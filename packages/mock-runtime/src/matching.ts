@@ -47,3 +47,16 @@ export function matchRequestHead(
 export function matchesBody(match: PreparedMatch, body: ReadonlyJsonValue | undefined, budget = new WorkBudget()): boolean {
   return matchesJson(match.body, body, budget);
 }
+
+export function matchedVariables(match: PreparedMatch, target: RequestTarget, work: WorkBudget): ReadonlyJsonValue {
+  const variables: Record<string, string> = {};
+  for (const [index, pattern] of match.segments.entries()) {
+    work.spend();
+    const segment = target.segments[index];
+    if (pattern.startsWith('{') && segment !== undefined) {
+      work.bulk(pattern.length + segment.decoded.length);
+      Object.defineProperty(variables, pattern.slice(1, -1), { value: segment.decoded, enumerable: true });
+    }
+  }
+  return variables;
+}

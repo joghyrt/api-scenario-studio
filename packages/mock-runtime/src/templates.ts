@@ -86,12 +86,12 @@ export class TemplateEvaluator {
     throw new TemplateFailure('LOOKUP_MISSING');
   }
 
-  private interpolate(parts: StringTemplate, max: number): string {
+  private interpolate(parts: StringTemplate, max: number, minimum = false): string {
     let length = 0;
     const chunks: string[] = [];
     for (const part of parts) {
       this.work.spend();
-      const value = typeof part === 'string' ? part : this.resolve(part);
+      const value = typeof part === 'string' ? part : minimum ? '' : this.resolve(part);
       if (typeof value !== 'string') throw new TemplateFailure('INTERPOLATION_TYPE');
       length += value.length;
       if (length > max) throw new RuntimeFailure('RESOURCE_LIMIT');
@@ -144,8 +144,10 @@ export class TemplateEvaluator {
     return this.evaluate(bodyTemplate, new JsonOutput(MAX_BODY_BYTES, this.work), 0);
   }
 
-  headers(kind: 'request' | 'response'): Map<string, string[]> {
-    const invalid = () => new TemplateFailure('HTTP_ADMISSION');
+  headers(
+    kind: 'request' | 'response', minimum = false,
+    invalid: (detail: string) => Error = () => new TemplateFailure('HTTP_ADMISSION'),
+  ): Map<string, string[]> {
     const headers = staticHeaders(this.plan.fields.headers, kind, invalid);
     let bytes = 2;
     let count = 0;
@@ -159,10 +161,10 @@ export class TemplateEvaluator {
     for (const [name, values] of headers) for (const value of values) add(name, value);
     for (const [name, template] of Object.entries(this.plan.fields.headerTemplates ?? {})) {
       const normalized = name.toLowerCase();
-      if (headers.has(normalized) || normalized === 'content-type') throw invalid();
+      if (headers.has(normalized) || normalized === 'content-type') throw invalid('has an invalid templated header name.');
       const parts = template.kind === 'single' ? [template.parts] : template.values;
       const values = parts.map((part) => {
-        const value = this.interpolate(part, MAX_HEADER_BYTES - bytes - name.length - 4);
+        const value = this.interpolate(part, MAX_HEADER_BYTES - bytes - name.length - 4, minimum);
         add(name, value);
         return value;
       });

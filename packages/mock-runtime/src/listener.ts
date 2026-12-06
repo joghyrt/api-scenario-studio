@@ -6,12 +6,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { parseJsonText } from '@api-scenario-studio/storage';
+import type { ReadonlyJsonValue } from '@api-scenario-studio/storage';
 import type { MockListenerView, RequestDecision, RequestRecord, ScenarioDecision } from './contracts.js';
 import { contentMode, MAX_BODY_BYTES, MAX_HEADER_BYTES, requestHeaders } from './http-message.js';
 import type { PreparedResponse } from './http-message.js';
 import { journal } from './journal.js';
 import { RuntimeFailure, WorkBudget } from './limits.js';
+import { matchedVariables } from './matching.js';
 import { MAX_TARGET_LENGTH, parseRequestTarget } from './request-target.js';
+import { renderResponse } from './response.js';
 import { selectResponse } from './rules.js';
 import type { PreparedRule, RequestBody } from './rules.js';
 import { copyState, planState } from './state.js';
@@ -68,7 +71,8 @@ export interface ListenerConfiguration {
 }
 
 interface ContextCallbacks {
-  readonly runOwned?: boolean;
+  readonly captures?: () => ReadonlyJsonValue;
+  readonly fixture: ReadonlyJsonValue;
   accepting(): boolean;
   checkState(delta: number): void;
   commit(delta: number): number;
@@ -110,7 +114,7 @@ export async function listen(
       receive?.(outcome);
       sendError(response, correlationId, status, code);
     };
-    if (context.runOwned === true && receive === undefined) return fail(403, 'RUN_REQUEST_REQUIRED');
+    if (context.captures !== undefined && receive === undefined) return fail(403, 'RUN_REQUEST_REQUIRED');
     if (!context.accepting() || activeRequests >= maxActiveRequests) return fail(503, 'LISTENER_BUSY');
     activeRequests += 1;
     const method = request.method?.toUpperCase() ?? '';
@@ -182,7 +186,14 @@ export async function listen(
         const { route, ruleId, sequencePosition, nextPosition } = selected;
         decision = { route, matchedRuleId: ruleId };
         // All fallible planning precedes synchronous publication. The transport runs after publication.
-        budget.bulk(selected.response.workBytes);
+        const namespaces = 'templates' in selected.response ? {
+          'request.path': matchedVariables(selected.match, target, budget),
+          'request.query': Object.fromEntries(target.query),
+          state: state.value,
+          fixture: context.fixture,
+          run: context.captures?.() ?? {},
+        } : {};
+        const rendered = renderResponse(selected.response, namespaces, budget);
         const candidate = planState(state, selected.effects, budget, (size) => context.checkState(size - state.bytes));
         commitOrder = context.commit(candidate.bytes - state.bytes);
         state = candidate;
@@ -194,13 +205,13 @@ export async function listen(
         });
         const send = () => {
           try {
-            sendResponse(response, correlationId, selected.response);
+            sendResponse(response, correlationId, rendered);
           } catch {
             response.destroy();
           }
         };
-        if (selected.response.delayMs === 0) send();
-        else deliveryTimer = setTimeout(send, selected.response.delayMs);
+        if (rendered.delayMs === 0) send();
+        else deliveryTimer = setTimeout(send, rendered.delayMs);
       } catch (error) {
         const code = error instanceof RuntimeFailure ? error.code : 'RESPONSE_PREPARATION_FAILED';
         decision = { ...decision, engineError: code };

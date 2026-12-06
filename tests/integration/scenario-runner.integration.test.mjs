@@ -231,8 +231,7 @@ test('runner exchanges an admitted request at the native parser boundary and pre
 test('preflight rejects invalid and deferred features and ignores unreferenced services', options, async (t) => {
   const path = await fixture(t, {
     [paymentsFile](service) {
-      delete service.rules[0].response.body;
-      service.rules[0].response.bodyTemplate = { kind: 'literal', value: 'synthetic' };
+      service.rules[0].match.method = 'CONNECT';
     },
   });
   const snapshot = await load(path);
@@ -255,6 +254,17 @@ test('preflight rejects invalid and deferred features and ignores unreferenced s
   await writeFile(file, JSON.stringify(scenario));
   assert.equal((await runScenario(await load(path), id)).code, 'UNSUPPORTED_CAPABILITY');
   assert.equal(spy.mock.callCount(), 1);
+});
+
+test('maintained template scenario resolves all namespaces and sequence bodies against pre-effect state', options, async () => {
+  const workspace = fileURLToPath(new URL('../../examples/typed-replay/', import.meta.url));
+  const snapshot = await load(workspace);
+  const [first, second] = await Promise.all([runScenario(snapshot, 'typed-replay'), runScenario(snapshot, 'typed-replay')]);
+  for (const result of [first, second]) {
+    assert.equal(result.status, 'passed', JSON.stringify(result));
+    assert.deepEqual(result.steps.map((step) => step.observedStatus), [200, 200, 202, 200]);
+    assert.deepEqual(result.steps.map((step) => step.decision.sequencePosition), [undefined, 1, 2, undefined]);
+  }
 });
 
 test('assertion failure and real engine failure have distinct CLI outcomes and skip later steps', options, async (t) => {

@@ -32,8 +32,8 @@ Normalize method to uppercase. Parse the raw request target once; preserve query
 2. Select context from the listener's assigned run, or the interactive context. If explicit context header support is added, validate and authorize it; never create unbounded contexts from arbitrary input.
 3. Evaluate rules against normalized request and state snapshot. Evaluate method, path, headers, query, body and state. Each predicate emits a structured result.
 4. Sort by descending integer priority and then stored order. First full match wins. Capture path parameters only after successful matching.
-5. Resolve response from fixed response or sequence. Render bounded data with injected clock and PRNG. Apply state changes to a copy; reject an invalid effect.
-6. Commit state, sequence count and decision trace atomically under per-context lock. Release lock, then simulate latency and send response.
+5. Select a fixed or sequence response, render it against the pre-effect state and validate the resulting HTTP message. Plan ordered effects within the remaining request work budget.
+6. Publish state, sequence position, accounting and the commit ordinal synchronously. Then apply the response delay and send the response.
 7. On no match, return 404 with `NO_MATCH` and correlation ID, with details available only through the control API. Malformed input returns 400/413/415 as appropriate. Engine failures use 500 and distinct internal error codes.
 
 ## Matching operators
@@ -50,9 +50,9 @@ The static rule contract selects exactly one of `response` and `sequence`. A seq
 
 ## State and templates
 
-Initial state is JSON object per service, cloned on context creation. Operations: set, remove, increment numeric value. Reject missing increment target, incompatible type, dangerous key names and pointers outside allowed depth. V1 simple declarative template lookup with explicit namespaces `request.path`, `request.query`, `state`, `fixture`, `run`; missing lookup returns deterministic render error unless explicit default is provided. Whole-value substitution preserves types. The proposed validation contract specifies escaping according to the final JSON, header, text or target context. No JS, shell, filesystem or arbitrary network lookup. Seeded synthetic IDs and sample selection use per-context deterministic generator with a versioned algorithm. Logical timestamp is injected; do not call current wall time from pure functions.
+The shared runtime prepares static response constraints and lookup pointers before binding. Selected fixed and sequence responses render opt-in `bodyTemplate` and `headerTemplates` using decoded `request.path` variables, decoded `request.query` names with ordered string arrays, pre-effect `state`, pinned `fixture` data and earlier committed `run` captures. A missing lookup may use an explicit default. Whole-value lookups preserve JSON types with independent composite ownership. Rendered headers and body pass the HTTP limits before state planning. [Persisted templates](17-validation.md#persisted-templates)
 
-Responses support opt-in `bodyTemplate` and `headerTemplates` fields in the model and structural schema. The AST defines typed lookup, explicit defaults and string template parts. Literal bodies and headers keep their existing interpretation. The complete service validator checks response template scope and static invariants. M2/M3 own evaluation, context-specific escaping, post-render validation and atomic publication. [Persisted templates](17-validation.md#persisted-templates)
+`startMockListener(snapshot, serviceId)` and `openMockContext(snapshot)` use the pinned fixture namespace. The service-only overload uses an empty fixture namespace. Interactive runs use an empty capture namespace. A selected response that fails rendering terminates with a stable 500 engine code. It publishes no state mutation, sequence advancement or commit ordinal. Once committed, a transition survives interrupted delivery and subsequent assertion or capture failures.
 
 Each persisted effect uses `op` and `pointer`. `set` carries a JSON `value`, `increment` a numeric `value`, and `remove` excludes `value`. M3.1 checks that the increment result is finite and commits the ordered changes atomically.
 

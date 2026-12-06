@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "id": "sample",
+  "name": "Sample service",
+  "listen": {
+    "port": 0
+  },
+  "initialState": {
+    "count": 0
+  },
+  "rules": [
+    {
+      "id": "source",
+      "priority": 10,
+      "match": {
+        "method": "GET",
+        "path": "/source"
+      },
+      "response": {
+        "status": 200,
+        "bodyTemplate": {
+          "kind": "lookup",
+          "source": "fixture",
+          "pointer": "/fixtures~1sample.json"
+        }
+      }
+    },
+    {
+      "id": "inspect",
+      "priority": 10,
+      "match": {
+        "method": "POST",
+        "path": "/inspect/{item}",
+        "body": [
+          {
+            "pointer": "/count",
+            "op": "eq",
+            "value": 3
+          }
+        ]
+      },
+      "sequence": {
+        "policy": "exhaust",
+        "responses": [
+          {
+            "status": 200,
+            "headerTemplates": {
+              "x-example": {
+                "kind": "repeat",
+                "values": [
+                  [
+                    "first"
+                  ],
+                  [
+                    {
+                      "kind": "lookup",
+                      "source": "fixture",
+                      "pointer": "/fixtures~1sample.json/label"
+                    }
+                  ]
+                ]
+              }
+            },
+            "bodyTemplate": {
+              "kind": "object",
+              "fields": {
+                "item": {
+                  "kind": "lookup",
+                  "source": "request.path",
+                  "pointer": "/item"
+                },
+                "tag": {
+                  "kind": "lookup",
+                  "source": "request.query",
+                  "pointer": "/tag"
+                },
+                "before": {
+                  "kind": "lookup",
+                  "source": "state",
+                  "pointer": "/count"
+                },
+                "label": {
+                  "kind": "lookup",
+                  "source": "fixture",
+                  "pointer": "/fixtures~1sample.json/label"
+                },
+                "saved": {
+                  "kind": "lookup",
+                  "source": "run",
+                  "pointer": "/item",
+                  "default": null
+                },
+                "explicitNull": {
+                  "kind": "lookup",
+                  "source": "run",
+                  "pointer": "/nil",
+                  "default": "missing"
+                }
+              }
+            }
+          },
+          {
+            "status": 202,
+            "bodyTemplate": {
+              "kind": "lookup",
+              "source": "state",
+              "pointer": "/count"
+            }
+          }
+        ]
+      },
+      "effects": [
+        {
+          "op": "increment",
+          "pointer": "/count",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": "count",
+      "priority": 10,
+      "match": {
+        "method": "GET",
+        "path": "/count"
+      },
+      "response": {
+        "status": 200,
+        "bodyTemplate": {
+          "kind": "lookup",
+          "source": "state",
+          "pointer": "/count"
+        }
+      }
+    },
+    {
+      "id": "interactive",
+      "priority": 10,
+      "match": {
+        "method": "GET",
+        "path": "/interactive"
+      },
+      "response": {
+        "status": 200,
+        "bodyTemplate": {
+          "kind": "object",
+          "fields": {
+            "capture": {
+              "kind": "lookup",
+              "source": "run",
+              "pointer": "/item",
+              "default": "interactive"
+            },
+            "literal": {
+              "kind": "literal",
+              "value": {
+                "kind": "lookup",
+                "source": "run",
+                "pointer": "/item"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

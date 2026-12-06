@@ -1,7 +1,8 @@
 import type { NoMatchReason } from './rules.js';
 
 type InvalidContextCode = 'UNKNOWN_SERVICE' | 'DUPLICATE_SERVICE' | 'UNSUPPORTED_CAPABILITY';
-export type EngineErrorCode = 'RESOURCE_LIMIT' | 'WORK_LIMIT' | 'STATE_EFFECT_FAILED' | 'RESPONSE_PREPARATION_FAILED';
+export type EngineErrorCode = 'RESOURCE_LIMIT' | 'WORK_LIMIT' | 'STATE_EFFECT_FAILED'
+  | 'RESPONSE_PREPARATION_FAILED' | 'RESPONSE_RENDER_FAILED';
 
 export type RuntimeErrorCode = InvalidContextCode | EngineErrorCode | 'LISTENER_START_FAILED' | 'CANCELLED'
   | 'SCENARIO_NOT_FOUND' | 'INVALID_REQUEST' | 'STEP_TIMEOUT' | 'RUN_TIMEOUT' | 'HTTP_FAILED' | 'DECISION_UNAVAILABLE';

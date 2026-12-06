@@ -17,7 +17,9 @@ async function serveCatalog(snapshot: WorkspaceSnapshot): Promise<string | undef
 }
 
 declare const snapshot: WorkspaceSnapshot;
-// @ts-expect-error The public runtime accepts a narrowed service definition, not an entire workspace.
+const fixtureListener: MockListener = await startMockListener(snapshot, 'catalog');
+await fixtureListener.close();
+// @ts-expect-error The snapshot overload requires a service identifier.
 startMockListener(snapshot);
 // @ts-expect-error A lookup may fail and must be checked before passing the selection to the runtime.
 startMockListener(snapshot.getService('missing'));

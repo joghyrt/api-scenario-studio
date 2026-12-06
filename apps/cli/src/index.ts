@@ -111,9 +111,10 @@ async function main(): Promise<number> {
       return scenarioExitCode[result.status];
     }
 
-    const service = serviceId === undefined ? undefined : loaded.snapshot.getService(serviceId);
-    if (service === undefined) return configError(`Unknown service ${JSON.stringify(serviceId)}.`);
-    const listener = await startMockListener(service);
+    if (serviceId === undefined || loaded.snapshot.getService(serviceId) === undefined) {
+      return configError(`Unknown service ${JSON.stringify(serviceId)}.`);
+    }
+    const listener = await startMockListener(loaded.snapshot, serviceId);
     try {
       if (signal.aborted) return 4;
       stdout.write(`${listener.url}\n`);

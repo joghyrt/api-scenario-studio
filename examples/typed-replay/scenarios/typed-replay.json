@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "id": "typed-replay",
+  "name": "Typed captures and templates",
+  "steps": [
+    {
+      "id": "capture",
+      "request": {
+        "serviceId": "sample",
+        "method": "GET",
+        "timeoutMs": 3000,
+        "path": "/source"
+      },
+      "assertions": [
+        {
+          "kind": "status",
+          "equals": 200
+        }
+      ],
+      "captures": [
+        {
+          "name": "code",
+          "pointer": "/code"
+        },
+        {
+          "name": "item",
+          "pointer": "/item"
+        },
+        {
+          "name": "nil",
+          "pointer": "/missing"
+        }
+      ]
+    },
+    {
+      "id": "render",
+      "request": {
+        "serviceId": "sample",
+        "method": "POST",
+        "timeoutMs": 3000,
+        "targetTemplate": {
+          "segments": [
+            [
+              "inspect"
+            ],
+            [
+              {
+                "kind": "lookup",
+                "source": "run",
+                "pointer": "/code"
+              }
+            ]
+          ],
+          "query": [
+            {
+              "name": "tag",
+              "value": [
+                "space +"
+              ]
+            },
+            {
+              "name": "tag",
+              "value": [
+                ""
+              ]
+            },
+            {
+              "name": "active"
+            }
+          ]
+        },
+        "bodyTemplate": {
+          "kind": "lookup",
+          "source": "run",
+          "pointer": "/item"
+        },
+        "headerTemplates": {
+          "x-sample": {
+            "kind": "single",
+            "parts": [
+              {
+                "kind": "lookup",
+                "source": "fixture",
+                "pointer": "/fixtures~1sample.json/label"
+              }
+            ]
+          }
+        }
+      },
+      "assertions": [
+        {
+          "kind": "status",
+          "equals": 200
+        },
+        {
+          "kind": "json",
+          "pointer": "",
+          "op": "eq",
+          "value": {
+            "item": "café 31",
+            "tag": [
+              "space +",
+              ""
+            ],
+            "before": 0,
+            "label": "Synthetic label",
+            "saved": {
+              "count": 3,
+              "options": [
+                true,
+                null
+              ]
+            },
+            "explicitNull": null
+          }
+        },
+        {
+          "kind": "header",
+          "name": "x-example",
+          "op": "eq",
+          "value": "Synthetic label"
+        }
+      ]
+    },
+    {
+      "id": "advance",
+      "request": {
+        "serviceId": "sample",
+        "method": "POST",
+        "timeoutMs": 3000,
+        "targetTemplate": {
+          "segments": [
+            [
+              "inspect"
+            ],
+            [
+              {
+                "kind": "lookup",
+                "source": "run",
+                "pointer": "/code"
+              }
+            ]
+          ],
+          "query": [
+            {
+              "name": "tag",
+              "value": [
+                "space +"
+              ]
+            },
+            {
+              "name": "tag",
+              "value": [
+                ""
+              ]
+            },
+            {
+              "name": "active"
+            }
+          ]
+        },
+        "bodyTemplate": {
+          "kind": "lookup",
+          "source": "run",
+          "pointer": "/item"
+        }
+      },
+      "assertions": [
+        {
+          "kind": "status",
+          "equals": 202
+        },
+        {
+          "kind": "json",
+          "pointer": "",
+          "op": "eq",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": "state",
+      "request": {
+        "serviceId": "sample",
+        "method": "GET",
+        "timeoutMs": 3000,
+        "path": "/count"
+      },
+      "assertions": [
+        {
+          "kind": "json",
+          "pointer": "",
+          "op": "eq",
+          "value": 2
+        }
+      ]
+    }
+  ]
+}

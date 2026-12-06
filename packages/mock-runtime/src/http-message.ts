@@ -73,6 +73,9 @@ export function staticHeaders(
       throw refuse('has an invalid HTTP header.');
     }
     if (isUnsafeKey(normalized) || headers.has(normalized)) throw refuse('has an unsafe or duplicate HTTP header.');
+    if (values.length === 0 || (normalized === 'content-type' && values.length !== 1)) {
+      throw refuse('has invalid HTTP header multiplicity.');
+    }
     headers.set(normalized, values);
   }
 
@@ -96,16 +99,20 @@ export function staticBody(
 }
 
 export function prepareResponse(
-  definition: DeepReadonly<ResponseDefinition>, refuse: (detail: string) => Error,
+  definition: DeepReadonly<ResponseDefinition>, headers: Map<string, string[]>,
+  body: ReadonlyJsonValue | undefined, refuse: (detail: string) => Error,
 ): PreparedResponse {
-  const { status, body, delayMs = 0 } = definition;
-  if (definition.bodyTemplate !== undefined || definition.headerTemplates !== undefined) {
-    throw refuse('requires unsupported response templates.');
-  }
+  const { status, delayMs = 0, bodyTemplate } = definition;
   if (!Number.isInteger(status) || status < 200 || status > 599) throw refuse('has an invalid response status.');
-  if (bodyFree.has(status) && body !== undefined) throw refuse('has a body on a body-free status.');
+  if (bodyFree.has(status) && (body !== undefined || bodyTemplate !== undefined)) {
+    throw refuse('has a body on a body-free status.');
+  }
   if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 10_000) throw refuse('exceeds the response delay limit.');
-  const headers = staticHeaders(definition.headers, 'response', refuse);
+  if (bodyTemplate !== undefined && body === undefined) {
+    const type = headers.get('content-type')?.[0] ?? defaultContentType;
+    if (contentMode(type) === undefined) throw refuse('has an unsupported HTTP content type or body.');
+    headers.set('content-type', [type]);
+  }
   const { text, length } = staticBody(body, headers, refuse);
   if (status !== 204 && status !== 304) headers.set('content-length', [String(length)]);
 
