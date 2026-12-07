@@ -1,6 +1,6 @@
 # M4.2 Editing and Run Results
 
-**Proposal for independent architecture review**
+**Independent architecture decision** Approved with amendments on 2026-12-07 for implementation in [Draft PR #19](https://github.com/joghyrt/api-scenario-studio/pull/19). The reviewed architecture head was `6e342e950b4aa3aee2e22dded8cc9dd137417d61`. [All five hosted checkpoint jobs](https://github.com/joghyrt/api-scenario-studio/actions/runs/47827437473) passed on that head before implementation.
 
 **Source baseline** `23f48fdd0445e3bf4304773b280fc55f6bc126b5`, the accepted M3.2 merge
 
@@ -131,7 +131,7 @@ type Terminal = ScenarioTerminal | {
   status: 'infrastructure_error'; code: 'CLEANUP_FAILED'; originalOutcome: ScenarioTerminal
 }
 type RunControlFailure = { status: 'control_error'; code: 'RUN_RESULT_UNAVAILABLE' }
-type RunSummary = { id: string; scenarioId: string; revision: Revision; elapsedMs: number } & (
+type RunSummary = { id: string; requestId: string; scenarioId: string; revision: Revision; elapsedMs: number } & (
   | { phase: 'running' | 'cancelling' }
   | { phase: 'settled'; outcome: Terminal | RunControlFailure }
 )
@@ -147,13 +147,7 @@ type SafeDecision =
   | { kind: 'engine_error'; correlationId: string; matchedRuleId?: string
       code: Extract<ScenarioDecision, { kind: 'engine_error' }>['code']; templateDiagnostic?: TemplateDiagnostic }
   | { kind: 'request_error'; correlationId: string }
-type RunStepProjection<T> = T extends ScenarioStepResult ? {
-  [K in keyof T]:
-    K extends 'assertions' ? OutcomeList<AssertionOutcome> :
-    K extends 'captures' ? OutcomeList<CaptureOutcome> :
-    K extends 'decision' ? SafeDecision : T[K]
-} : never
-type RunStep = RunStepProjection<ScenarioStepResult>
+// RunStep declares each status variant and its allowlisted fields explicitly.
 type SettledRun = Omit<Extract<RunSummary, { phase: 'settled' }>, 'outcome'>
 type RunDetail =
   | Extract<RunSummary, { phase: 'running' | 'cancelling' }>
@@ -305,14 +299,29 @@ Exact repeat uses the **current verified revision**, even when an older matching
 
 M4.2a establishes the publication and pinning contract needed by both clients. M4.2b and M4.2c can proceed independently once that contract is stable. M4.2d integrates both and closes the saved-revision parity journey. Verify each increment separately on the maintained Windows, Ubuntu and macOS matrix with the same five hosted checks, including the minimum-runtime and audit/SBOM jobs. Use Node's test runner with temporary checkout copies, explicit deadlines, IPv4 loopback, OS-assigned ports and visible teardown failures. Use the existing guarded Playwright stack and synthetic fixtures. Keep M4.1's reviewed Vite/PostCSS path, fail-closed Lightning CSS guard, local pinned Chrome Headless Shell, local bundled assets and offline browser acceptance. Preserve PR #16's accepted risk scope. [Delivery gates][delivery] · [Quality matrix][quality] · [Dependency restrictions][dependencies]
 
-## Pending independent decisions and qualification
+## Independent approval and mandatory amendments
 
-- Approve the proposed Storage opening/preview and verified-snapshot overloads, and the conservative pre-write rejection while any retiring snapshot is leased.
-- Approve the route contract, distinct body policies and retention bounds, including the scope of run request deduplication and the terminal-only progress contract.
-- Approve the safe result projection and current-only exact-repeat rule. Qualify maximum projection size and peak memory during snapshot overlap and four concurrent runs. If the documented caps fail qualification, return for review before adjusting the contract.
-- Qualify exact-length and deadline enforcement with the existing Fastify and Node stack. Confirm native editor control usability with keyboard, zoom, themes and dense definitions before reconsidering dependency needs.
+The maintainer authorizes M4.2a through M4.2d in the existing draft PR. The complete specification applies with the following amendments taking precedence. The checkpoint remains part of that PR. Record architecture acceptance separately from the independently verified implementation commits. [Accepted ADR-026](16-decisions.md#adr-026--studio-editing-snapshot-ownership-and-run-results)
 
-ADR-026 remains Proposed. Independent architecture approval precedes implementation. [Proposed ADR-026](16-decisions.md#adr-026--studio-editing-snapshot-ownership-and-run-results)
+### M42-A01 Explicit editing activation
+
+Launcher root selection grants read access. Before acquiring the first editor, confirm editing explicitly for the current launcher session and selected root. The confirmation explains the requirement for an ordinary trusted local folder, replacement of one existing JSON file, normal parent permission inheritance on Windows and the exclusion of network, provider-backed, synchronized and special-metadata locations. Explain both the logical revision and exact selected-byte checks. The first editor action can carry this confirmation. Startup, reads, navigation, validation, refresh and retries never activate editing. Each Save still requires its own Storage approval for the captured root, target, revision, attempt and exact submitted draft. All existing eligibility checks apply.
+
+### M42-A02 Exact JSON values
+
+Start editing from the exact opening text. Preserve signed zero, explicit null, absent optional properties, array order, repeated headers and queries, Unicode string code units, unchanged extensions and template ASTs, and stable definition, rule and step IDs. Keep malformed text as entered, including duplicate keys. Storage alone authoritatively parses and validates the draft. Reuse bounded platform-neutral serialization where practical and keep the existing dependency graph. Strong revision ETags cover deterministic definition representations only, with byte-stable output across equivalent revisions with different source formatting or object key order. Opening text, warnings, live status and receipts carry the revision as data. Verify a display-name save through Studio and Storage preserves unrelated values and extensions.
+
+### M42-A03 Explicit result projection
+
+Declare and project the allowlisted fields of each step, decision, terminal and replay variant explicitly. Include ordered step IDs, status and primary code, observed HTTP status, approved decision metadata and bounded template locations, outcome counts, indexed outcomes, first failures, replay eligibility and identity, and the aggregate fingerprint. An omitted count is evaluated items minus retained indexed items. Display unavailable detail explicitly. Label effects as configured operation counts. Distinguish staged captures from a committed batch. Private replay evidence, capture values, raw state and unrestricted traffic stay private.
+
+### M42-A04 Start response reconciliation
+
+Retain the existing client request identifier as `requestId` in active and settled summaries. Studio locates a previously admitted action with `GET /runs` after transport loss. Request IDs convey no authority outside the authenticated launcher session. Equivalent reuse of a retained key returns the existing record. Conflicting reuse returns `RUN_REQUEST_CONFLICT`. An absent or evicted record leaves the outcome unknown. A new Start requires a new explicit action. Verify concurrent admissions with identical inputs and different request identifiers.
+
+### Implementation qualification
+
+Keep the approved limits. Measure peak RSS with a large current snapshot, a leased retiring snapshot, one transient acquisition and four active runs. Measure maximum mandatory and retained result sizes separately. Qualify the 200-step projection, exact-length and five-second ingress enforcement, native editor control usability, and browser behavior at 200% zoom. Return for architecture review before increasing any cap that fails qualification.
 
 ## Deferred scope
 
