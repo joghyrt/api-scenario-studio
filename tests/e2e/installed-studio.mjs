@@ -16,19 +16,32 @@ async function keyboardActivate(button) {
   await button.press('Enter');
 }
 
-async function captureInstalledResult(page) {
+async function captureInstalledResult(page, credentials) {
   const directory = new URL('../../.cache/studio-screenshots/', import.meta.url);
   await mkdir(directory, { recursive: true });
   for (const [label, width, height] of [['desktop', 1440, 900], ['tablet', 1024, 768], ['mobile', 390, 844]]) {
     await page.setViewportSize({ width, height });
-    for (const colorScheme of ['light', 'dark']) {
-      await page.emulateMedia({ colorScheme });
+    for (const theme of ['dark', 'light']) {
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-      const path = fileURLToPath(new URL(`installed-runs-${label}-${colorScheme}.png`, directory));
-      await page.screenshot({ path, animations: 'disabled', timeout: 5_000 });
+      const markup = await page.content();
+      assert.ok(credentials.every((value) => !markup.includes(value)), 'Studio credentials must be absent from screenshot content');
+      const path = fileURLToPath(new URL(`installed-runs-${label}-${theme}.png`, directory));
+      const bytes = await page.screenshot({ path, animations: 'disabled', timeout: 5_000 });
+      for (let offset = 8; offset < bytes.length;) {
+        const length = bytes.readUInt32BE(offset);
+        const chunk = bytes.toString('ascii', offset + 4, offset + 8);
+        assert.ok(['IHDR', 'IDAT', 'IEND', 'sRGB'].includes(chunk), 'Screenshots must contain only image data');
+        offset += length + 12;
+      }
+      await page.getByRole('button', { name: theme === 'dark' ? 'Light theme' : 'Dark theme' }).click();
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('html').evaluate((element) => { element.style.zoom = '2'; });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.getByRole('combobox', { name: 'Compare with' }).waitFor();
+  await page.locator('html').evaluate((element) => { element.style.zoom = ''; });
 }
 
 function send(url, options) {
@@ -69,8 +82,14 @@ export async function exerciseInstalledBrowser(t, launch, workspace, runScenario
   const originals = collectFiles(workspace);
   const { browser, page, context, seen, errors, unexpected } = await openBrowser(t, launch.origin);
   const initialNavigate = performance.now();
+  const session = page.waitForResponse(launch.origin + '/api/v1/session');
   try { await page.goto(launch.href); }
   catch { assert.fail('Unable to open the installed Studio launch page'); }
+  const exchange = await session;
+  assert.equal(exchange.status(), 200);
+  const { sessionToken, csrfToken } = await exchange.json();
+  const credentials = [new URLSearchParams(launch.hash.slice(1)).get('bootstrap'), sessionToken, csrfToken];
+  assert.ok(credentials.every((value) => typeof value === 'string' && value.length > 0));
   const nav = page.getByRole('navigation');
   const select = (name) => nav.getByRole('button', { name, exact: true }).click();
   const start = async (label) => {
@@ -155,7 +174,7 @@ export async function exerciseInstalledBrowser(t, launch, workspace, runScenario
   await choices.getByRole('option', { name: /checkout-recovery/u }).waitFor({ state: 'attached' });
   await choices.selectOption({ index: 1 });
   await page.getByText('Equal under Replay Profile 1.', { exact: true }).waitFor();
-  await captureInstalledResult(page);
+  await captureInstalledResult(page, credentials);
   const paymentStopMs = await stop('Payments', payments);
   await stop('Catalog', replacement);
   assert.deepEqual(unexpected, []);
