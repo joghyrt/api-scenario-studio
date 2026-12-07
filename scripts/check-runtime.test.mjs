@@ -82,3 +82,17 @@ test('runtime CLI checks the active Node.js executable', () => {
   assert.match(result.stdout, /satisfies >=22\.21\.0 <23\.0\.0/);
   assert.ok(result.stdout.includes(process.versions.node));
 });
+
+test('Studio launcher refuses unsupported versions before importing its application', () => {
+  const script = fileURLToPath(new URL('../apps/cli/bin/studio.mjs', import.meta.url));
+  for (const version of ['22.20.0', '23.0.0']) {
+    const source = 'Object.defineProperty(process.versions, "node", { value: ' + JSON.stringify(version) + ' });';
+    const result = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(source), script, '--help'],
+      { encoding: 'utf8', timeout: 5000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /Install Node\.js >=22\.21\.0 <23\.0\.0 and rerun studio/);
+    assert.ok(result.stderr.includes(version));
+  }
+});

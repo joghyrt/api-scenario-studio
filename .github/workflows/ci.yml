@@ -48,6 +48,45 @@ jobs:
           npm ci --ignore-scripts --no-audit
       - name: Run project verification
         run: npm run verify
+      - name: Prepare the approved Ubuntu installer containment tool
+        if: runner.os == 'Linux'
+        run: |
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            setup="$(mktemp -d "${RUNNER_TEMP}/studio-bwrap-XXXXXX")"
+            package="$setup/bubblewrap.deb"
+            binary="$setup/bwrap"
+            trap 'rm -f -- "$binary" "$package"; rmdir -- "$setup"' EXIT
+            curl --fail --silent --show-error --proto '=https' --max-time 60 \
+              --output "$package" https://security.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb
+            printf '%s  %s\n' 2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094 "$package" | sha256sum --check
+            test "$(dpkg-deb --field "$package" Package)" = bubblewrap
+            test "$(dpkg-deb --field "$package" Architecture)" = amd64
+            test "$(dpkg-deb --field "$package" Version)" = 0.9.0-1ubuntu0.3
+            dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/bin/bwrap > "$binary"
+            printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 "$binary" | sha256sum --check
+            sudo install --owner=root --group=root --mode=0755 "$binary" /usr/bin/bwrap
+          fi
+          printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 /usr/bin/bwrap | sha256sum --check
+          /usr/bin/bwrap --version
+      - name: Load the approved Ubuntu Bubblewrap profile
+        if: runner.os == 'Linux'
+        run: |
+          setup="$(mktemp -d "${RUNNER_TEMP}/studio-apparmor-XXXXXX")"
+          package="$setup/apparmor-profiles.deb"
+          profile="$setup/bwrap-userns-restrict"
+          trap 'rm -f -- "$profile" "$package"; rmdir -- "$setup"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 60 \
+            --output "$package" https://security.ubuntu.com/ubuntu/pool/main/a/apparmor/apparmor-profiles_4.0.1really4.0.1-0ubuntu0.24.04.9_all.deb
+          printf '%s  %s\n' 90b02aa006eea7702cd4e851343e469e41365dda42145a3cb035de1d6c773b8c "$package" | sha256sum --check
+          test "$(dpkg-deb --field "$package" Package)" = apparmor-profiles
+          test "$(dpkg-deb --field "$package" Version)" = 4.0.1really4.0.1-0ubuntu0.24.04.9
+          dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/share/apparmor/extra-profiles/bwrap-userns-restrict > "$profile"
+          printf '%s  %s\n' 11d39094f044f0cda0febb3ad517b830301da6b2ce929664af09ee9e4dd264f9 "$profile" | sha256sum --check
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo apparmor_parser --replace "$profile"
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+      - name: Qualify the locally generated internal package
+        run: npm run test:packaging
       - name: Exercise the Control API under the native loader guard
         run: node --import ./scripts/deny-lightning-css.mjs --test tests/integration/control-server.integration.test.mjs
       - name: Check Studio CSS and HMR under the native loader guard

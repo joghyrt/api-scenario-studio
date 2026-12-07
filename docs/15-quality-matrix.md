@@ -43,6 +43,10 @@ Independent review accepted the implementation within M1.04 scope. Both the impl
 
 Controlled copies of checkout cover service and scenario edits, manifest reordering, exact-byte no-change, formatting-only replacement, unchanged fixtures and immutable snapshots with independent revision vectors. Fault injection covers rejected and indeterminate rename, cancellation, cleanup, directory sync, invalid reload and equal-revision byte drift. The 5 MiB selected-file and 32 MiB aggregate limits are exercised at the limit and one byte beyond it. Independent review accepted this private persistence scope. All five new regressions passed on hosted Windows, Ubuntu, macOS and the minimum Node.js runtime. Q03 and Q04 retain product-level save and diagnostic gates. Q05 still requires coordination and stale-edit handling. Q14 still requires actual checkout execution over HTTP. [M1.05 acceptance evidence](implementation-status.md#m105-independent-implementation-acceptance)
 
+## Restricted internal packaging evidence
+
+M6.1b passed independent review at `b8648cd1373ccc86e531800881c488c93de0c0b7`. All five hosted checks passed on attempt 1. This supplies Q25 evidence for the internally staged inventory, notices, official CycloneDX validation and exact SBOM bindings, and Q26–Q27 evidence for the installed CLI, Control, listeners and cleanup on Windows x64, Ubuntu x64 and macOS ARM64. The three jobs built platform-local archives. Canonical same-archive qualification, cross-version installation recovery and the full installed UI, accessibility and performance acceptance remain pending. [M6.1b acceptance and counts](30-m61b-internal-packaging.md#final-independent-acceptance)
+
 ## Product acceptance criteria
 
 ### M4.2 editing and execution evidence
