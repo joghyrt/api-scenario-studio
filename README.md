@@ -6,26 +6,19 @@ API Scenario Studio is a proposed open-source workbench for building reproducibl
 
 Start a stateful HTTP mock or run a scenario with typed captures, templates and deterministic replay from a validated Workspace v1 directory. Storage also supports coordinated saves of one existing JSON definition and rejects stale edits while preserving the draft. [Implementation status](docs/implementation-status.md) · [MVP roadmap](docs/23-product-first-mvp.md)
 
-The verified npm package is qualified for restricted internal use. Public installation remains pending. [Internal packaging acceptance](docs/30-m61b-internal-packaging.md#final-independent-acceptance)
+## Run a first checkout
+
+Follow the [0.1.0 internal installation guide](docs/release/installation.md) with an approved archive. Copy the packaged checkout into a user-owned folder and run the installed shim against the copy. [Five-minute quickstart](docs/release/quickstart.md) · [Post-merge packaging acceptance](docs/30-m61b-internal-packaging.md#post-merge-windows-acceptance)
+
+```sh
+studio run "<checkout-copy>" --scenario checkout-recovery
+```
+
+Expect HTTP 200, 503 and 200 with four passing assertions. Public installation remains pending.
 
 ## Development prerequisites
 
-Use Node.js **22.21.0** and its bundled npm **10.9.4** for development and CI. The application runtime and workspace packages support Node.js `>=22.21.0 <23.0.0`. `.node-version`, `.nvmrc` and the `packageManager` field record the exact toolchain versions. Automatic selection depends on the tools installed in your environment. The root lockfile pins **TypeScript 6.0.3**, **ESLint 10.16.0**, **@eslint/js 10.0.1**, **typescript-eslint 8.74.0** and **globals 17.15.0** as development dependencies.
-
-From the repository root, confirm the active versions, run both guards, and install from the root lockfile.
-
-```sh
-node --version
-node -p "process.execPath"
-npm --version
-npm version --json
-npm run check:runtime
-npm run check:toolchain
-npm ci --ignore-scripts --no-audit
-npm ls --all
-```
-
-In Windows PowerShell, `npm.cmd` also invokes the npm launcher. `check:runtime` enforces the supported Node.js range. `check:toolchain` verifies the exact development pins, their consistency and the version reported by the active npm CLI. `--ignore-scripts` skips the `preinstall` hook, so run the explicit runtime guard before the clean install.
+For the source-based commands below, install the workspaces with Node.js 22.21.0 and npm 10.9.4. [Contributor setup](CONTRIBUTING.md#development-runtime)
 
 ## Start the Catalog mock
 

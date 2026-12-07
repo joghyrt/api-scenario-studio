@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { startControlServer } from '@api-scenario-studio/control-server';
 import { makeProbeWorkspace, previewSecrets } from '../fixtures/studio-probe.mjs';
-import { launchLocalChromium } from './local-chromium.mjs';
+import { launchLocalChromium, openBrowser } from './local-chromium.mjs';
 
 const root = new URL('../../', import.meta.url);
 const checkout = fileURLToPath(new URL('examples/checkout/', root));
@@ -25,36 +25,6 @@ const themeSizes = [
   ['tablet', 1024, 768],
   ['mobile', 390, 844],
 ];
-
-async function openBrowser(t, origin) {
-  const browser = await launchLocalChromium();
-  t.after(() => browser.close());
-  const context = await browser.newContext({
-    serviceWorkers: 'block',
-    viewport: { width: 1440, height: 900 },
-    colorScheme: 'dark',
-  });
-  const errors = [];
-  const unexpected = [];
-  const seen = [];
-  await context.route('**/*', async (route) => {
-    if (new URL(route.request().url()).origin === origin) await route.continue();
-    else {
-      unexpected.push('Unexpected browser HTTP origin');
-      await route.abort();
-    }
-  });
-  await context.routeWebSocket('**/*', async (socket) => {
-    unexpected.push('Unexpected browser WebSocket');
-    await socket.close();
-  });
-  const page = await context.newPage();
-  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.type()); });
-  page.on('pageerror', () => { errors.push('pageerror'); });
-  page.on('request', (request) => { seen.push(request); });
-  page.setDefaultTimeout(7_500);
-  return { page, context, seen, errors, unexpected };
-}
 
 async function launchStudio(t, directory) {
   const processHandle = spawn(process.execPath, [cli, 'ui', directory], {

@@ -85,7 +85,15 @@ jobs:
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
           sudo apparmor_parser --replace "$profile"
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+      - name: Prepare local headless Chromium on Linux
+        if: runner.os == 'Linux'
+        run: npm run studio:browser -- --with-deps
+      - name: Prepare local headless Chromium on Windows and macOS
+        if: runner.os != 'Linux'
+        run: npm run studio:browser
       - name: Qualify the locally generated internal package
+        env:
+          STUDIO_PACKAGING_BROWSER: '1'
         run: npm run test:packaging
       - name: Exercise the Control API under the native loader guard
         run: node --import ./scripts/deny-lightning-css.mjs --test tests/integration/control-server.integration.test.mjs
@@ -93,12 +101,6 @@ jobs:
         run: |
           node scripts/check-vite-postcss.mjs .
           npm run test:studio-vite
-      - name: Prepare local headless Chromium on Linux
-        if: runner.os == 'Linux'
-        run: npm run studio:browser -- --with-deps
-      - name: Prepare local headless Chromium on Windows and macOS
-        if: runner.os != 'Linux'
-        run: npm run studio:browser
       - name: Run Studio browser acceptance
         run: npm run test:e2e
       - name: Retain synthetic Studio screenshots

@@ -9,12 +9,14 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { createInternalPackage } from '../../../scripts/package-internal.mjs';
 import { collectFiles, limits, readBoundedFile, verifyDigest } from '../../../scripts/release/files.mjs';
 import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scripts/release/process.mjs';
 import { assets, schemas } from '../../../scripts/release/production.mjs';
 import { verifyInstalledFiles } from './installed-files.mjs';
 import { containmentProbe, installerContainment } from './installer-containment.mjs';
+import { exerciseInstalledBrowser } from '../../e2e/installed-studio.mjs';
 
 const packageName = 'api-scenario-studio';
 const runtimeMs = 10_000;
@@ -327,6 +329,51 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
   assert.deepEqual(collectFiles(workspace), expectedFiles);
 }
 
+async function browserJourney(t, cleanup, install, cwd, workspace) {
+  const preload = join(cwd, 'browser-shutdown.mjs');
+  writeFileSync(preload, [
+    "import process from 'node:process';",
+    "process.stdin.once('data', () => { process.stdin.pause(); process.emit('SIGINT'); });",
+  ].join('\n'), { flag: 'wx' });
+  const env = {
+    ...install.env,
+    STUDIO_QUALIFICATION_WORKSPACE: workspace,
+    NODE_OPTIONS: '--import=' + pathToFileURL(preload).href,
+  };
+  const child = windows
+    ? spawn(env.ComSpec, ['/d', '/v:off', '/s', '/c', '"node_modules\\.bin\\studio.cmd ui "%STUDIO_QUALIFICATION_WORKSPACE%""'], {
+      cwd: install.prefix, env, windowsHide: true, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    : spawn(join(install.prefix, 'node_modules/.bin/studio'), ['ui', workspace], {
+      cwd, env: install.env, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  const observed = observe(child, 65_000, 'Installed Studio browser launcher');
+  const stop = () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (windows) child.stdin.end('stop');
+    else child.kill('SIGINT');
+  };
+  cleanup.push(async () => {
+    stop();
+    try { await bounded(observed.result, 'Installed browser launcher did not shut down'); }
+    finally { await observed.finish(); }
+  });
+  const url = await bounded(observed.startup(), 'Studio shim did not announce a listening URL');
+  const runScenario = (args) => JSON.parse(cliProcess(install, cwd, ['run', workspace, ...args]));
+  const ports = await exerciseInstalledBrowser(t, url, workspace, runScenario);
+  const stopped = performance.now();
+  stop();
+  const { code, signal, stderr } = await bounded(observed.result, 'Installed browser launcher did not shut down');
+  assert.equal(code, 0);
+  assert.equal(signal, null);
+  assert.equal(stderr.length, 0);
+  for (const endpoint of [...ports, url.origin]) {
+    await assert.rejects(fetch(endpoint, { signal: AbortSignal.timeout(runtimeMs) }), (error) => error.cause?.code === 'ECONNREFUSED');
+  }
+  t.diagnostic(JSON.stringify({ installedBrowserShutdownMs: Math.round(performance.now() - stopped),
+    shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
+}
+
 test('verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes',
   { timeout: 480_000 }, async (t) => {
     const input = createInternalPackage();
@@ -404,6 +451,12 @@ test('verified internal package installs offline, runs outside the monorepo, and
     const checkoutFiles = originalExamples.filter(({ path }) => path.startsWith('checkout/'))
       .map((file) => ({ ...file, path: file.path.slice('checkout/'.length) }));
     await studioJourney(cleanup, previous, cwd, checkout, checkoutFiles);
+    if (process.env.STUDIO_PACKAGING_BROWSER === '1') {
+      const browserCheckout = join(cwd, 'browser checkout');
+      cpSync(checkout, browserCheckout, { recursive: true, errorOnExist: true });
+      await browserJourney(t, cleanup, previous, cwd, browserCheckout);
+      assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
+    }
 
     const fail = setup('failed-sibling', join(cwd, 'missing.tgz'));
     await assert.rejects(fail.install, (error) => Number.isInteger(error.status) && error.status !== 0 && /ENOENT/u.test(error.stderr));

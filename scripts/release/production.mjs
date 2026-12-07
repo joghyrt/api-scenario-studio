@@ -8,6 +8,17 @@ import { checkPath, collectFiles, comparePath, jsonBytes, readJson, sha256 } fro
 const scope = '@api-scenario-studio/';
 export const privateModules = ['control-server', 'mock-runtime', 'model', 'storage', 'validation'];
 export const assets = ['index.html', 'assets/studio.js', 'assets/studio.css', 'third-party-licenses.txt'];
+const releaseDocs = [
+  'docs/release/installation.md',
+  'docs/release/quickstart.md',
+  'docs/release/cli.md',
+  'docs/release/workspace.md',
+  'docs/release/studio.md',
+  'docs/release/scenarios.md',
+  'docs/release/replay.md',
+  'docs/release/troubleshooting.md',
+  'docs/release/limitations.md',
+];
 export const schemas = ['common', 'scenario', 'service', 'workspace'].map((name) => name + '.schema.json');
 export const exampleFiles = [
   'checkout/contracts/catalog.openapi.yaml', 'checkout/fixtures/products.json', 'checkout/scenarios/checkout-recovery.json',
@@ -92,7 +103,7 @@ export function productionPlan(source) {
   const packageJson = {
     name: root.name, version: root.version, private: true, description: root.description, license: root.license, type: 'module',
     engines: { node: root.engines.node }, bin: cli.bin, dependencies, bundleDependencies: Object.keys(dependencies),
-    files: ['bin/', 'dist/', 'examples/', 'README.md', 'SECURITY.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
+    files: ['bin/', 'dist/', 'examples/', ...releaseDocs, 'README.md', 'SECURITY.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
   };
   return { components, packageJson, lockSha256: reviewedLockSha256, cliDependencies: cli.dependencies };
 }
@@ -139,6 +150,7 @@ export function stageProduction(build, production, stage, plan) {
     copy(cliAsset, 'dist/studio/' + leaf);
   }
   for (const leaf of exampleFiles) copy('examples/' + leaf);
+  for (const path of releaseDocs) copy(path);
   copy('LICENSE');
   copy('scripts/release/notices/README.md', 'README.md');
   copy('scripts/release/notices/SECURITY.md', 'SECURITY.md');

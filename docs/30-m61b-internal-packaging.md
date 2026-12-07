@@ -83,6 +83,45 @@ All three profiles passed the exact installed file, executable target and wrappe
 
 Windows qualification retains the Node.js Permission Model for trusted installer code. It provides no malicious-code sandbox or network-denial policy at the pinned runtime. The hosted administrative profile and the standard-user local result are separate observations. Ubuntu qualification retains the reviewed Bubblewrap executable and vendor AppArmor profile. macOS retains the parameterized Seatbelt profile. Their exact inputs, checks and platform limitations remain applicable. [Containment decisions and checksums](16-decisions.md#m61b-r01-installer-containment-trial) · [SBOM input checksums](16-decisions.md#m61b-r04-official-schema-inputs)
 
+## Post-merge Windows acceptance
+
+PR #22 retains independent acceptance for restricted internal packaging. Its final head `b129202fa68db0828c7cb446f49f113a96399f99` and squash commit `56b8eec742a557e124f82b44a2cc744bdd8b1f3d` share tree `f7893d16966e8eaf86b3c1c28292dd7d9944ae0a`. On merged-main attempt 1, Windows passed project verification and failed installed-package qualification. Ubuntu, macOS, the minimum runtime job and the supply-chain job passed. The Windows guarded Control and browser steps were skipped after the failure. [Final PR CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47926340125) · [Merged-main attempt 1](https://github.com/joghyrt/api-scenario-studio/actions/runs/47928127916/attempts/1) · [Windows failure](https://github.com/joghyrt/api-scenario-studio/actions/runs/47928127916/job/147008909572)
+
+GitHub ran one Windows retry on the same source and tree. The merged-main workflow finished successfully on attempt 2. Windows passed on the retry and the other four required jobs carried forward successful results. Windows project verification passed 534 tests with one platform skip. Installed-package qualification passed in 298,303 ms, guarded Control passed 17 cases, Studio CSS and HMR passed, and browser acceptance passed 12 cases. Tracked-file verification passed. This closes M6.1b post-merge acceptance for restricted internal packaging. [Merged-main attempt 2](https://github.com/joghyrt/api-scenario-studio/actions/runs/47928127916/attempts/2) · [Windows retry](https://github.com/joghyrt/api-scenario-studio/actions/runs/47928127916/job/147020396782)
+
+The Windows archive was 1,419,358 bytes compressed and 9,423,360 bytes inflated. SHA-256 `5f45ed486e24239c971dbc72be2b0771a2111e8ed986d2e27b8a748ae233161a` matched the reviewed bytes. Inventory SHA-256 `732ade1996ea3c064db6d0c765d2f9034d6cfecc23779a9e024da65370657d5f` covered all 2,321 ordinary archive files at mode 0644. Exact installed contents, 12 Windows shims and runtime SBOM `1c1d9b938b8c95561795385b0a1257f1a715e1e3b2de0de6b9f277e7b69814ae` passed qualification. Registry sentinel counts were zero connections and zero requests. The expected failed sibling, controlled interruption after the exact 11,357-byte `LICENSE`, previous installation preservation, sibling install, uninstall, reinstall, shutdown and teardown passed. The user workspace copy remained byte-identical.
+
+| Installer operation | Retry wall time |
+|---|---:|
+| Initial install | 33,513 ms |
+| Expected failed sibling | Unavailable |
+| Controlled interruption and partial removal | Unavailable |
+| New sibling install | 37,017 ms |
+| Uninstalls | Unavailable |
+| Reinstall | 36,282 ms |
+| Final cleanup | Unavailable |
+
+## M61B-R06 — Installer diagnostic proposal
+
+The successful retry allows this diagnostic change to proceed separately from M6.1c. The qualification log emitted wall times for three completed installs. The remaining operations have successful test evidence without individual timing records.
+
+The test reported `node-permission-model npm install exceeded its deadline` after 351,844 ms of total test time, including package generation and work before the failure. The installer deadline is 60,000 ms. Successful Windows runs recorded the following wall times. The 51,296 ms sibling install left 8,704 ms of headroom. The timed-out phase and the cause of the delay remain unknown. [Reviewed corrected-head CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47921079124) · [Final PR CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47926340125)
+
+| Windows run | Initial install | New sibling install | Reinstall |
+|---|---:|---:|---:|
+| Corrected head | 32,665 ms | 51,296 ms | 32,271 ms |
+| Final PR head | 42,700 ms | 38,245 ms | 39,721 ms |
+
+[`process.mjs`](../scripts/release/process.mjs) provides the shared bounds and synchronous package-build process wrapper. The asynchronous installer observer lives in the [installed-package integration test](../tests/integration/packaging/installed-package.integration.test.mjs). Its error label contains the containment kind and npm verb, which several phases share. The observer retains the deadline or output-cap reason in memory, then rejects on close before returning status or output. The npm preload writes resource usage on normal exit, so forced termination can leave it unavailable. The test emits its aggregate installer evidence after all body assertions. That placement loses evidence from earlier successful phases when a later phase fails and leaves the outcome of the final cleanup hook outside the aggregate record.
+
+Add start and settlement records with fixed IDs for `initial-install`, `expected-failed-sibling`, `controlled-interruption`, `new-sibling-install`, `uninstall-sibling`, `reinstall`, `uninstall-previous`, `uninstall-reinstall` and `final-cleanup`. Record the partial prefix removal as a distinct recovery step. Use a monotonic clock and include elapsed milliseconds, the applicable deadline, exit code or signal, an allowlisted termination reason and captured output byte counts. Include CPU time and peak RSS only when validated resource data is available for that invocation. Use explicit unavailable values for observations lost on forced termination. Record actual cleanup outcomes for process settlement, sentinel shutdown and owned directory removal, including when a body assertion fails.
+
+After a timeout, request termination first and report whether the owned child settled. Inspect only the owned prefix and cache, using fixed relative locations, an entry and byte budget, and no symlink or reparse-point traversal. Report presence flags for the materialization milestone and shims, bounded entry counts and logical bytes, and whether the scan was incomplete. Emit only fixed labels, numeric observations and allowlisted statuses. Keep file names, absolute paths, environment values, process arguments and configuration and log contents out of diagnostics. Replace the installer's npm debug-log excerpt with a bounded classification such as the expected missing archive, using the existing evidence privately where required to validate that branch.
+
+Preserve the deadline, output cap, child termination and owned teardown. Diagnostics must preserve the primary failure if collection fails. Add deterministic coverage for successful settlement, expected nonzero exit, spawn error, timeout, output cap, deliberate interruption, diagnostic collection failure and cleanup failure. Include a privacy regression with synthetic private paths and secret-like output, and verify that a timed-out child remains a failed qualification after cleanup. Keep the existing platform containment, offline and scripts-disabled install, exact archive and installed file checks, SBOM, shim, recovery and product assertions as the end-to-end gates.
+
+Retain the 60-second installer deadline, the 480-second integration deadline and the 900-second workflow job deadline. The integration test makes eight sequential npm invocations on Windows: five installs including the expected failure and controlled interruption, and three uninstalls. Their cap total is already 480 seconds before generation, installed-product checks or cleanup, so the overall deadline can bind earlier. A blanket 120-second Windows installer cap would total 960 seconds. Raising only the five install caps would total 780 seconds before other work. Either change would require a separately approved budget based on repeated hosted phase measurements, with time reserved for termination and cleanup and all other job steps. The cap bounds CI qualification work. Product performance has its own acceptance measurements. [Workflow job budget](../.github/workflows/ci.yml) · [Product resource acceptance](26-m61-release-architecture-proposal.md#resource-and-accessibility-qualification)
+
 ## Release gates
 
 Independent local builds can establish file identity and raw archive reproducibility for the measured toolchain and platform. Each existing CI runner builds and installs its own bytes. The same canonical archive still needs approved restricted transfer and installation on Windows x64, Ubuntu x64 and macOS ARM64. The current npm pin is approved for the trusted internal workflow only.
