@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { release, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
@@ -17,6 +17,9 @@ import { assets, schemas } from '../../../scripts/release/production.mjs';
 import { verifyInstalledFiles } from './installed-files.mjs';
 import { containmentProbe, installerContainment } from './installer-containment.mjs';
 import { exerciseInstalledBrowser } from '../../e2e/installed-studio.mjs';
+import { openBrowser } from '../../e2e/local-chromium.mjs';
+import { exerciseSaveRecovery } from '../../e2e/save-recovery.mjs';
+import { measureInstalledResources } from './installed-resources.mjs';
 
 const packageName = 'api-scenario-studio';
 const runtimeMs = 10_000;
@@ -26,6 +29,7 @@ const windows = process.platform === 'win32';
 const launcherFiles = windows ? ['studio', 'studio.cmd', 'studio.ps1'] : ['studio'];
 const control = '/api/v1';
 const replayFingerprint = '486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3';
+const resourceQualification = process.env.STUDIO_PACKAGING_RESOURCES === '1';
 
 function bounded(promise, message, ms = runtimeMs) {
   return Promise.race([promise, delay(ms, undefined, { ref: false }).then(() => assert.fail(message))]);
@@ -329,8 +333,8 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
   assert.deepEqual(collectFiles(workspace), expectedFiles);
 }
 
-async function browserJourney(t, cleanup, install, cwd, workspace) {
-  const preload = join(cwd, 'browser-shutdown.mjs');
+async function browserJourney(t, cleanup, install, cwd, workspace, exercise) {
+  const preload = join(cwd, basename(workspace) + '-shutdown.mjs');
   writeFileSync(preload, [
     "import process from 'node:process';",
     "process.stdin.once('data', () => { process.stdin.pause(); process.emit('SIGINT'); });",
@@ -360,7 +364,7 @@ async function browserJourney(t, cleanup, install, cwd, workspace) {
   });
   const url = await bounded(observed.startup(), 'Studio shim did not announce a listening URL');
   const runScenario = (args) => JSON.parse(cliProcess(install, cwd, ['run', workspace, ...args]));
-  const ports = await exerciseInstalledBrowser(t, url, workspace, runScenario);
+  const ports = await exercise(t, url, workspace, runScenario);
   const stopped = performance.now();
   stop();
   const { code, signal, stderr } = await bounded(observed.result, 'Installed browser launcher did not shut down');
@@ -374,8 +378,63 @@ async function browserJourney(t, cleanup, install, cwd, workspace) {
     shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
 }
 
-test('verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes',
-  { timeout: 480_000 }, async (t) => {
+async function installedRecovery(t, url, workspace) {
+  const { page, browser, unexpected } = await openBrowser(t, url.origin);
+  try {
+    await exerciseSaveRecovery(page, unexpected, url.origin, url.href, workspace);
+    const files = collectFiles(workspace);
+    assert.ok(files.every(({ path }) => path !== '.studio-local/writer-v1.lock' && !path.includes('.studio-save-')));
+    t.diagnostic('Installed conflict recovery preserved the draft and external bytes and released writer ownership.');
+    return [];
+  } finally {
+    await browser.close();
+  }
+}
+
+async function launchMeasuredStudio(cleanup, install, cwd, workspace, label) {
+  const samples = join(cwd, label + '.jsonl');
+  const preload = join(cwd, label + '-memory.mjs');
+  writeFileSync(preload, [
+    "import process from 'node:process';",
+    "import { appendFileSync } from 'node:fs';",
+    'let count = 0;',
+    'const measure = () => {',
+    '  const { rss, heapUsed } = process.memoryUsage();',
+    '  appendFileSync(' + JSON.stringify(samples) + ', JSON.stringify({ rss, heapUsed }) + "\\n");',
+    '  if (++count === 180) clearInterval(timer);',
+    '};',
+    'const timer = setInterval(measure, 500).unref();',
+    'measure();',
+  ].join('\n'), { flag: 'wx' });
+  const started = performance.now();
+  const child = spawn(process.execPath, [...runtimePreload(), '--import', pathToFileURL(preload).href,
+    join(install.pkg, 'bin/studio.mjs'), 'ui', workspace], {
+    cwd, env: install.env, windowsHide: true, stdio: windows ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+  });
+  const observed = observe(child, 90_000, 'Installed Studio resource launcher');
+  cleanup.push(observed.finish);
+  const launch = await bounded(observed.startup(), 'Measured Studio did not announce a listening URL');
+  const launchMs = performance.now() - started;
+  const snapshot = () => readFileSync(samples, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line));
+  return {
+    launch, launchMs, started, snapshot,
+    async close() {
+      const start = performance.now();
+      if (windows) child.send('stop');
+      else assert.ok(child.kill('SIGINT'));
+      const { code, signal, stderr } = await bounded(observed.result, 'Measured Studio launcher did not shut down');
+      assert.equal(code, 0);
+      assert.equal(signal, null);
+      assert.equal(stderr.length, 0);
+      await assert.rejects(fetch(launch.origin, { signal: AbortSignal.timeout(runtimeMs) }), (error) => error.cause?.code === 'ECONNREFUSED');
+      return performance.now() - start;
+    },
+  };
+}
+
+const qualificationName = resourceQualification ? 'verified installed product resource workloads'
+  : 'verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes';
+test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, async (t) => {
     const input = createInternalPackage();
     const cleanup = [];
     let outside;
@@ -434,6 +493,15 @@ test('verified internal package installs offline, runs outside the monorepo, and
     const checkout = join(user, 'checkout');
     const typed = join(user, 'typed-replay');
     assert.deepEqual(installedSchemas(previous, cwd), input.manifest.schemas.map(({ sha256 }) => sha256));
+    if (resourceQualification) {
+      await measureInstalledResources(t, checkout, cwd, input.manifest,
+        (workspace, label) => launchMeasuredStudio(cleanup, previous, cwd, workspace, label));
+      await previous.remove();
+      await closeRegistry();
+      assert.deepEqual({ installerConnections, installerRequests }, { installerConnections: 0, installerRequests: 0 });
+      assert.deepEqual(collectFiles(user), originalExamples);
+      return;
+    }
 
     const result = JSON.parse(cliProcess(previous, cwd, ['run', checkout, '--scenario', 'checkout-recovery']));
     assert.equal(result.status, 'passed');
@@ -454,7 +522,15 @@ test('verified internal package installs offline, runs outside the monorepo, and
     if (process.env.STUDIO_PACKAGING_BROWSER === '1') {
       const browserCheckout = join(cwd, 'browser checkout');
       cpSync(checkout, browserCheckout, { recursive: true, errorOnExist: true });
-      await browserJourney(t, cleanup, previous, cwd, browserCheckout);
+      // Reproduce the accepted M4.2 replay inputs without changing either maintained example.
+      const paymentsPath = join(browserCheckout, 'services/payments.json');
+      const payments = JSON.parse(readFileSync(paymentsPath, 'utf8'));
+      payments.rules[0].response.delayMs = 900;
+      writeFileSync(paymentsPath, JSON.stringify(payments));
+      await browserJourney(t, cleanup, previous, cwd, browserCheckout, exerciseInstalledBrowser);
+      const recoveryCheckout = join(cwd, 'recovery checkout');
+      cpSync(checkout, recoveryCheckout, { recursive: true, errorOnExist: true });
+      await browserJourney(t, cleanup, previous, cwd, recoveryCheckout, installedRecovery);
       assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
     }
 

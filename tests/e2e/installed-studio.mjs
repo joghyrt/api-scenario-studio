@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { collectFiles } from '../../scripts/release/files.mjs';
 import { openBrowser } from './local-chromium.mjs';
 
@@ -8,6 +9,27 @@ const revision = '8e565ff855243aaccd806972664dfd9f6ad52c599de6aeb661fc3d649d75c2
 const fingerprint = '298d7599ecf295e18ae62ca0882809aa6d72965acbd3105b29d7fa18357ca5c6';
 const logicalStart = '2026-01-01T00:00:00.000Z';
 const catalogFile = 'services/catalog.json';
+
+async function keyboardActivate(button) {
+  await button.focus();
+  assert.ok(await button.evaluate((element) => element.matches(':focus-visible') || element === document.activeElement));
+  await button.press('Enter');
+}
+
+async function captureInstalledResult(page) {
+  const directory = new URL('../../.cache/studio-screenshots/', import.meta.url);
+  await mkdir(directory, { recursive: true });
+  for (const [label, width, height] of [['desktop', 1440, 900], ['tablet', 1024, 768], ['mobile', 390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      const path = fileURLToPath(new URL(`installed-runs-${label}-${colorScheme}.png`, directory));
+      await page.screenshot({ path, animations: 'disabled', timeout: 5_000 });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
 
 function send(url, options) {
   return fetch(url, { signal: AbortSignal.timeout(3_000), ...options });
@@ -20,10 +42,10 @@ function isClosed(endpoint) {
 async function saveCatalog(page, price) {
   await page.getByRole('button', { name: 'Edit definition' }).click();
   await page.getByRole('button', { name: 'Activate editing' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Activate editing' }).click();
+  await keyboardActivate(page.getByRole('dialog').getByRole('button', { name: 'Activate editing' }));
   const body = page.getByRole('textbox', { name: 'Body JSON', exact: true });
   await body.fill(JSON.stringify({ ...JSON.parse(await body.inputValue()), priceMinor: price }));
-  await page.getByRole('button', { name: 'Validate draft' }).click();
+  await keyboardActivate(page.getByRole('button', { name: 'Validate draft' }));
   await page.getByText('Draft is valid.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText('Save verified.', { exact: true }).waitFor();
@@ -45,7 +67,7 @@ function verifyResults(detail, cli) {
 
 export async function exerciseInstalledBrowser(t, launch, workspace, runScenario) {
   const originals = collectFiles(workspace);
-  const { page, context, seen, errors, unexpected } = await openBrowser(t, launch.origin);
+  const { browser, page, context, seen, errors, unexpected } = await openBrowser(t, launch.origin);
   const initialNavigate = performance.now();
   try { await page.goto(launch.href); }
   catch { assert.fail('Unable to open the installed Studio launch page'); }
@@ -120,7 +142,7 @@ export async function exerciseInstalledBrowser(t, launch, workspace, runScenario
     return url.origin === launch.origin && /^\/api\/v1\/runs\/[a-f0-9]{32}$/u.test(url.pathname)
       && response.ok() && (await response.json()).phase === 'settled';
   });
-  await page.getByRole('button', { name: 'Run scenario' }).click();
+  await keyboardActivate(page.getByRole('button', { name: 'Run scenario' }));
   const { id } = await (await admission).json();
   const detail = await settled;
   assert.equal(new URL(detail.url()).pathname, '/api/v1/runs/' + id);
@@ -128,11 +150,12 @@ export async function exerciseInstalledBrowser(t, launch, workspace, runScenario
   const cli = runScenario(['--scenario', 'checkout-recovery', '--seed', '13', '--logical-start', logicalStart,
     '--expected-revision', revision, '--expected-execution-version', '1']);
   verifyResults(await detail.json(), cli);
-  await page.getByRole('button', { name: 'Repeat exact run' }).click();
+  await keyboardActivate(page.getByRole('button', { name: 'Repeat exact run' }));
   const choices = page.getByRole('combobox', { name: 'Compare with' });
   await choices.getByRole('option', { name: /checkout-recovery/u }).waitFor({ state: 'attached' });
   await choices.selectOption({ index: 1 });
   await page.getByText('Equal under Replay Profile 1.', { exact: true }).waitFor();
+  await captureInstalledResult(page);
   const paymentStopMs = await stop('Payments', payments);
   await stop('Catalog', replacement);
   assert.deepEqual(unexpected, []);
@@ -141,5 +164,6 @@ export async function exerciseInstalledBrowser(t, launch, workspace, runScenario
   assert.ok(seen.some((request) => new URL(request.url()).pathname === '/assets/studio.css'));
   t.diagnostic(JSON.stringify({ installedBrowser: true, revision, fingerprint, checkout: [200, 503, 200], assertions: 4,
     authenticatedReadyMs, catalogStopMs, catalogRestartMs, paymentStopMs }));
+  await browser.close();
   return [catalog, replacement, payments];
 }

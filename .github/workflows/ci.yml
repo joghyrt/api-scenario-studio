@@ -117,6 +117,7 @@ jobs:
             .cache/studio-screenshots/mobile-light.png
             .cache/studio-screenshots/editor-*.png
             .cache/studio-screenshots/runs-*.png
+            .cache/studio-screenshots/installed-runs-*.png
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

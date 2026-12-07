@@ -49,5 +49,5 @@ export async function openBrowser(t, origin) {
   page.on('pageerror', () => { errors.push('pageerror'); });
   page.on('request', (request) => { seen.push(request); });
   page.setDefaultTimeout(7_500);
-  return { page, context, seen, errors, unexpected };
+  return { browser, page, context, seen, errors, unexpected };
 }

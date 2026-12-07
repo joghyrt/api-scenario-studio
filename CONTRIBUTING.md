@@ -2,7 +2,7 @@
 
 ## Development runtime
 
-Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 (supported range: `>=22.21.0 <23.0.0`). Verify dependency compatibility using package metadata and applicable tests. Changes to the Node.js major version require explicit maintainer approval and a documented architecture decision. Use Node.js 22.21.0 and its bundled npm 10.9.4 for development. Follow the [verified installation steps](README.md#development-prerequisites).
+Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 (supported range `>=22.21.0 <23.0.0`). Verify dependency compatibility using package metadata and applicable tests. Changes to the Node.js major version require explicit maintainer approval and a documented architecture decision. Use Node.js 22.21.0 and its bundled npm 10.9.4 for development. Follow the [verified installation steps](#code-quality).
 
 ## Contributions
 
