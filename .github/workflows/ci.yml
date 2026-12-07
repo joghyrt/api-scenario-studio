@@ -48,6 +48,8 @@ jobs:
           npm ci --ignore-scripts --no-audit
       - name: Run project verification
         run: npm run verify
+      - name: Qualify the locally generated internal package
+        run: npm run test:packaging
       - name: Exercise the Control API under the native loader guard
         run: node --import ./scripts/deny-lightning-css.mjs --test tests/integration/control-server.integration.test.mjs
       - name: Check Studio CSS and HMR under the native loader guard

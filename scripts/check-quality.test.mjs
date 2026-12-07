@@ -172,12 +172,14 @@ test('npm test commands register every maintained runtime test in their scopes',
       'scripts/check-lightning-css.test.mjs']],
     ['test:unit', [modelTests, validationTests, storageTests, mockTests, controlTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
+    ['test:packaging', ['tests/integration/packaging/**/*.test.mjs']],
     ['test:coverage', [modelTests, validationTests, storageTests, mockTests, controlTests, ...storageIntegration,
       'tests/integration/mock-runtime.integration.test.mjs', 'tests/integration/scenario-runner.integration.test.mjs',
       'tests/integration/control-server.integration.test.mjs']],
   ]) {
     const files = [];
-    for await (const file of glob(patterns, { cwd })) {
+    const exclude = command === 'test:integration' ? ['tests/integration/packaging/**'] : [];
+    for await (const file of glob(patterns, { cwd, exclude })) {
       files.push(file.replaceAll('\\', '/'));
     }
     assert.ok(files.length > 0, `No tests found for ${command}`);

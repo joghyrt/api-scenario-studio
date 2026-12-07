@@ -91,6 +91,7 @@ The example also exercises a response sequence and pre-effect state. Re-run it w
 | `npm run test:integration` | Checks checkout integrity, package and schema exports, temporary filesystem I/O, and real HTTP through the shared runtime and compiled CLI |
 | `npm run test:types` | Compiles consumers of generated public declarations, including documented negative cases |
 | `npm run test:model` | Forces a fresh build and runs the model unit and compile-time checks |
+| `npm run package:internal` and `npm run test:packaging` | Build and verify the restricted internal npm archive, then separately qualify an installed copy in clean prefixes. [Internal packaging](docs/30-m61b-internal-packaging.md) |
 | `npm run test:coverage` | Forces a fresh build and reports Node.js coverage for compiled workspace JavaScript during unit, Storage, mock and scenario integration tests |
 
 After installation, run `npm run verify`. For standalone `test:unit`, `test:integration` and `test:types`, first run `npm run build -- --force` to refresh the compiled packages and schema assets. Run these checks sequentially when they share build output.
