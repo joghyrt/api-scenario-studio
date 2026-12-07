@@ -14,4 +14,7 @@ export type {
 export type { DeepReadonly, ReadonlyJsonValue, WorkspaceSnapshot, WorkspaceSource } from './snapshot.js';
 export type { DocumentSource, StorageDiagnostic, StorageFailureResult, StorageSource, WorkspaceResource } from './diagnostics.js';
 export { openWorkspaceEditing } from './editing.js';
-export type { WorkspaceDefinitionEditor, WorkspaceDefinitionTarget, WorkspaceSaveApproval, WorkspaceSaveResult } from './editing.js';
+export type {
+  EditorDraftValidation, WorkspaceDefinitionEditor, WorkspaceDefinitionTarget, WorkspaceSaveApproval, WorkspaceSaveResult,
+  WorkspaceVerifiedSaveOptions, WorkspaceVerifiedSaveResult,
+} from './editing.js';

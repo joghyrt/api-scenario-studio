@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ControlDiagnostic, ControlError, ControlSession } from './api.js';
 
 export const host = '127.0.0.1';
@@ -8,7 +8,20 @@ export const maxHeaderBytes = 16_384;
 const sessionPath = '/api/v1/session';
 const maxHeaderCount = 128;
 const maxBodyBytes = 1_024;
+export const editLimit = 1024 * 1024;
+export const runLimit = 1024;
 const unsafeHeaderNames = new Set(['__proto__', 'constructor', 'prototype']);
+const singleHeaders = ['if-match', 'x-studio-editing', 'x-studio-editor', 'x-studio-attempt', 'x-studio-run-request'];
+const draftType = /^text\/plain[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8")[ \t]*$/iu;
+const runType = /^application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/iu;
+const requestHeaders = new WeakMap<FastifyRequest, ReadonlyMap<string, readonly string[]>>();
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    bodyPolicy?: 'draft' | 'run';
+  }
+}
 
 function normalizeHeaders(raw: readonly string[]): ReadonlyMap<string, readonly string[]> | 'invalid' | 'limit' {
   if (raw.length > maxHeaderCount * 2) return 'limit';
@@ -43,10 +56,30 @@ export function fail(
   message: string,
   details?: readonly ControlDiagnostic[],
 ): FastifyReply {
-  const error: ControlError = {
-    error: { code, message, correlationId: randomUUID(), ...(details === undefined ? {} : { details }) },
-  };
-  return reply.code(status).send(error);
+  return reply.code(status).send({ error: controlError(code, message, details === undefined ? {} : { details }) });
+}
+
+export function controlError(code: string, message: string, extra: Omit<ControlError['error'], 'code' | 'message' | 'correlationId'> = {}): ControlError['error'] {
+  return { code, message, correlationId: randomUUID(), ...extra };
+}
+
+export function field(request: FastifyRequest, name: string): string | undefined {
+  return requestHeaders.get(request)?.get(name)?.[0];
+}
+
+export function useBodyParser(app: FastifyInstance): void {
+  app.removeAllContentTypeParsers();
+  for (const mediaType of [draftType, runType]) {
+    app.addContentTypeParser(mediaType, { parseAs: 'buffer' }, (_request, body, done) => {
+      try {
+        if (typeof body === 'string') throw new TypeError('Expected request bytes.');
+        done(null, utf8.decode(body));
+      }
+      catch {
+        done(Object.assign(new Error('Invalid UTF-8 request.'), { code: 'INVALID_UTF8', statusCode: 400 }));
+      }
+    });
+  }
 }
 
 function token(): string {
@@ -63,6 +96,30 @@ export function createSecurity() {
   let bootstrap: string | undefined = token();
   const launchToken = bootstrap;
   const session: ControlSession = { sessionToken: token(), csrfToken: token() };
+  let upload: FastifyRequest | undefined;
+  const ingress = new WeakMap<FastifyRequest, ReturnType<typeof setTimeout>>();
+  const admittedHandlers = new WeakSet<FastifyRequest>();
+
+  function clearIngress(request: FastifyRequest): void {
+    const timer = ingress.get(request);
+    if (timer !== undefined) clearTimeout(timer);
+    ingress.delete(request);
+  }
+
+  function releaseBody(request: FastifyRequest): void {
+    clearIngress(request);
+    if (upload === request) upload = undefined;
+  }
+
+  function attachBodyHooks(app: FastifyInstance): void {
+    app.addHook('preHandler', (request, _reply, done) => {
+      clearIngress(request);
+      if (request.routeOptions.config.bodyPolicy !== undefined) admittedHandlers.add(request);
+      done();
+    });
+    app.addHook('onResponse', (request, _reply, done) => { releaseBody(request); done(); });
+    app.addHook('onError', (request, _reply, _error, done) => { releaseBody(request); done(); });
+  }
 
   function authorize(request: FastifyRequest, reply: FastifyReply): FastifyReply | undefined {
     reply.headers({
@@ -108,6 +165,40 @@ export function createSecurity() {
       return fail(reply, 401, 'CONTROL_BOOTSTRAP', 'The Studio launch link is invalid or has already been used.');
     }
     const lengths = headers.get('content-length');
+    const policy = request.routeOptions.config.bodyPolicy;
+    if (singleHeaders.some((name) => (headers.get(name)?.length ?? 0) > 1)) {
+      return fail(reply, 400, 'DUPLICATE_HEADER', 'Supply this request header only once.');
+    }
+    requestHeaders.set(request, headers);
+    if (policy !== undefined) {
+      const types = headers.get('content-type');
+      if ((lengths?.length ?? 0) > 1 || (types?.length ?? 0) > 1) {
+        return fail(reply, 400, 'DUPLICATE_HEADER', 'Supply this request header only once.');
+      }
+      if (lengths?.length !== 1 || !/^[0-9]+$/u.test(lengths[0] ?? '') || headers.has('transfer-encoding')) {
+        return fail(reply, 400, 'INVALID_REQUEST', 'Supply one valid content length.');
+      }
+      if (Number(lengths[0]) > (policy === 'draft' ? editLimit : runLimit)) {
+        return fail(reply, 413, 'CONTROL_BODY_LIMIT', 'This Control API request exceeds its size limit.');
+      }
+      if (headers.has('content-encoding') || !(policy === 'draft' ? draftType : runType).test(types?.[0] ?? '')) {
+        return fail(reply, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Use the required UTF-8 media type without an encoding.');
+      }
+      if (policy === 'draft') {
+        if (upload !== undefined) return fail(reply, 429, 'EDIT_UPLOAD_BUSY', 'Another editing upload is in progress.');
+        upload = request;
+      }
+      reply.raw.once('close', () => {
+        clearIngress(request);
+        if (!admittedHandlers.has(request)) releaseBody(request);
+      });
+      ingress.set(request, setTimeout(() => {
+        if (reply.sent) return;
+        reply.header('connection', 'close');
+        fail(reply, 408, 'INVALID_REQUEST', 'The request body did not arrive within five seconds.');
+      }, 5_000));
+      return undefined;
+    }
     const bodyLength = Number(lengths?.[0] ?? '0');
     if (bodyLength > maxBodyBytes) return fail(reply, 413, 'CONTROL_BODY_LIMIT', 'This Control API request exceeds its size limit.');
     if (bodyLength !== 0 || (lengths?.length ?? 0) > 1 || headers.has('transfer-encoding')) {
@@ -126,5 +217,5 @@ export function createSecurity() {
     return reply.send(session);
   }
 
-  return { authorize, exchange, launchToken, sessionPath, maxBodyBytes };
+  return { authorize, exchange, launchToken, sessionPath, maxBodyBytes, attachBodyHooks, releaseBody };
 }

@@ -45,6 +45,20 @@ Controlled copies of checkout cover service and scenario edits, manifest reorder
 
 ## Product acceptance criteria
 
+### M4.2 editing and execution evidence
+
+M4.2a through M4.2d and ADR-026 implementation passed independent acceptance at `812e2680abba49147cd573c4b1cf10ec6427c79c`. All five findings below are closed. All five hosted checks passed on attempt 1, including 17 guarded Control and 12 browser cases on each platform. Q16 Studio and compiled CLI parity is accepted for the saved checkout and eligible replay journey. The reviewer accepted the existing visual implementation after inspecting all 30 PNGs. This evidence covers the tested UI paths and viewports. Complete WCAG conformance and release-level qualification retain their own gates. [Hosted verification](https://github.com/joghyrt/api-scenario-studio/actions/runs/47848425586) · [Acceptance, counts and limitations](implementation-status.md#m42-final-independent-acceptance)
+
+The Control suite covers exact-byte and revision conflicts, unchanged and formatting-only saves, admission at the UTF-8 and canonical caps, interrupted uploads, the ingress deadline, owned listener pinning, refusal before a third publication, request-ID deduplication, bounded retention and shared-runner cancellation. The browser suite covers editing activation, exact JSON and lost receipt recovery, stale Current and Draft review, keyboard reorder, saved checkout execution, CLI parity, typed replay, expired history and offline responsive use. Projection and peak RSS are measured separately from the retained serialized-byte budget. [Increment results and measurements](implementation-status.md#m42a-local-checkpoint)
+
+| Independent review | Regression evidence |
+|---|---|
+| M42-R01 | An uncertain write stales publication while owned activity and receipts remain usable. Verified refresh can restore admission with a retained writer restriction. Current version, invalidity and opening revision drift have distinct outcomes. |
+| M42-R02 | Browser controls retain incomplete numeric and JSON input through keyboard navigation, rule selection and Keep draft. Focused-field Save sends the latest input. Destructive mode and discard dialogs name the affected contents and preserve the draft on cancellation. |
+| M42-R03 | Ordinary copies undergo formatting-only and logical changes during review. A failed reopen and an unavailable receipt preserve the draft. The user reviews the exact returned file, reapplies a change and saves while preserving an external field. |
+| M42-R04 | Delayed list reads cross confirmed Start and Cancel. Browser reads retry after a temporary failure. Delayed admission, settled detail, navigation, reconciliation and actual retention eviction remain covered. |
+| M42-R05 | Service and scenario diagnostics select the proper child and focus its field, with inline accessible descriptions. Malformed JSON uses the parser position. Truncation remains visible and combined HTTP admission identifies a participant with redacted evidence. |
+
 ### M3.1 acceptance coverage
 
 | Scope | Evidence |

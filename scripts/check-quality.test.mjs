@@ -172,8 +172,9 @@ test('npm test commands register every maintained runtime test in their scopes',
       'scripts/check-lightning-css.test.mjs']],
     ['test:unit', [modelTests, validationTests, storageTests, mockTests, controlTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
-    ['test:coverage', [modelTests, validationTests, storageTests, mockTests, ...storageIntegration,
-      'tests/integration/mock-runtime.integration.test.mjs', 'tests/integration/scenario-runner.integration.test.mjs']],
+    ['test:coverage', [modelTests, validationTests, storageTests, mockTests, controlTests, ...storageIntegration,
+      'tests/integration/mock-runtime.integration.test.mjs', 'tests/integration/scenario-runner.integration.test.mjs',
+      'tests/integration/control-server.integration.test.mjs']],
   ]) {
     const files = [];
     for await (const file of glob(patterns, { cwd })) {

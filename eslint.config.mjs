@@ -206,7 +206,7 @@ const privatePersistence = new Map([
     ['fs/replacement.ts', ['EditorPreconditionFailure', 'EditorPreconditionCode']],
   ])],
   ['persistence/editor-opening.ts', new Map([['persistence/editor.ts', ['acquireEditorOpening']]])],
-  ['persistence/editor.ts', new Map([['editing.ts', ['workspaceEditors', 'Receipt']]])],
+  ['persistence/editor.ts', new Map([['editing.ts', ['createWorkspaceEditors', 'workspaceEditors', 'Receipt']]])],
   ['persistence/writer-coordinator.ts', new Map([
     ['persistence/editor.ts', ['writerRegistry', 'AdmissionCode', 'WriterBinding', 'WriterRegistry']],
   ])],
@@ -219,7 +219,8 @@ const privatePersistence = new Map([
   ['persistence/plan.ts', new Map([
     ['fs/replacement.ts', ['takePlan', 'PlanEvidence', 'SavePlan']],
     ['persistence/save.ts', ['createPlanner', 'WorkspaceSaveDraft', 'EditorPlanning']],
-    ['persistence/editor.ts', ['withinDraftLimits']],
+    ['persistence/editor.ts', ['canonicalEditLimit', 'inspectEditorDraft', 'withinDraftLimits']],
+    ['editing.ts', ['canonicalEditLimit']],
   ])],
   ['fs/replacement.ts', new Map([
     ['persistence/save.ts', ['getReplacementEvidence', 'matchesReplacementSource', 'replacementPrimitives']],
@@ -270,7 +271,7 @@ const storageImports = {
               names.push('continueAuthorizedLoad', 'IndexedWorkspaceDocuments');
             }
             if (filename === join(storageSource, 'persistence', 'plan.ts')) {
-              names.push('continueAuthorizedLoad', 'IndexedWorkspaceDocuments', 'checkManifestPlan', 'recordValidation');
+              names.push('continueAuthorizedLoad', 'IndexedWorkspaceDocuments', 'LoadContinuationInput', 'checkManifestPlan', 'recordValidation');
             }
             if (filename === join(storageSource, 'persistence', 'editor-opening.ts')) names.push('continueAuthorizedLoad');
             if (filename === join(storageSource, 'persistence', 'save.ts')) names.push('reloadWorkspaceForVerification');

@@ -6,21 +6,21 @@ function isArray(value: ReadonlyJsonValue): value is readonly ReadonlyJsonValue[
   return Array.isArray(value);
 }
 
-function emitValue(value: ReadonlyJsonValue, write: WriteChunk, depth: number): void {
+function emitValue(value: ReadonlyJsonValue, write: WriteChunk, depth: number, compact: boolean): void {
   if (value === null || typeof value !== 'object') {
     if (typeof value === 'string') write(JSON.stringify(value));
     else write(Object.is(value, -0) ? '-0' : String(value));
     return;
   }
 
-  const entryIndent = '\n' + '  '.repeat(depth + 1);
-  const closingIndent = '\n' + '  '.repeat(depth);
+  const entryIndent = compact ? '' : '\n' + '  '.repeat(depth + 1);
+  const closingIndent = compact ? '' : '\n' + '  '.repeat(depth);
   if (isArray(value)) {
     write('[');
     let separator = entryIndent;
     for (const element of value) {
       write(separator);
-      emitValue(element, write, depth + 1);
+      emitValue(element, write, depth + 1, compact);
       separator = ',' + entryIndent;
     }
     if (value.length > 0) write(closingIndent);
@@ -37,8 +37,8 @@ function emitValue(value: ReadonlyJsonValue, write: WriteChunk, depth: number): 
     if (member === undefined) throw new Error('Missing owned JSON member.');
     write(separator);
     write(JSON.stringify(key));
-    write(': ');
-    emitValue(member, write, depth + 1);
+    write(compact ? ':' : ': ');
+    emitValue(member, write, depth + 1, compact);
     separator = ',' + entryIndent;
   }
   if (keys.length > 0) write(closingIndent);
@@ -46,7 +46,7 @@ function emitValue(value: ReadonlyJsonValue, write: WriteChunk, depth: number): 
 }
 
 /** Storage-only emission of owned data within the admitted JSON depth and size limits. */
-export function emitCanonicalJson(value: ReadonlyJsonValue, write: WriteChunk): void {
-  emitValue(value, write, 0);
-  write('\n');
+export function emitCanonicalJson(value: ReadonlyJsonValue, write: WriteChunk, compact = false): void {
+  emitValue(value, write, 0, compact);
+  if (!compact) write('\n');
 }

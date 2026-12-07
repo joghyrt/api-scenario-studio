@@ -41,6 +41,11 @@ async function editCatalog(root: AuthorizedWorkspaceRoot, signal: AbortSignal): 
     const saved: WorkspaceSaveResult = await opened.editor.save((selection) => selection.text.length > 0, { signal });
     if (saved.status === 'saved') {
       const revision: string = saved.revision;
+      // @ts-expect-error A verified save cannot report a changed root.
+      const changed = saved.rootChanged;
+    }
+    if (saved.status === 'uncertain' && saved.rootChanged) {
+      const mustReauthorize: true = saved.rootChanged;
     }
     if (saved.status === 'conflict') {
       // @ts-expect-error A conflict cannot publish a replacement revision.

@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { isRootChange, StorageFailure } from '../diagnostics.js';
 import type { StorageDiagnostic } from '../diagnostics.js';
+import { serializeCanonicalJson } from '../canonical/serializer.js';
 import { replacementPrimitives } from '../fs/replacement.js';
 import { requireAnchor, verifyRoot } from '../fs/root.js';
 import type { AuthorizedWorkspaceRoot, WorkspaceLoadOptions } from '../fs/root.js';
@@ -14,7 +15,7 @@ import type { DefinitionTarget, WorkspaceWriteGrant, WriteApproval } from './aut
 import { acquireEditorOpening } from './editor-opening.js';
 import { EditorPreconditionFailure, readEditorRequest } from './editor-preconditions.js';
 import type { EditorPreconditionCode } from './editor-preconditions.js';
-import { withinDraftLimits } from './plan.js';
+import { canonicalEditLimit, inspectEditorDraft, withinDraftLimits } from './plan.js';
 import { createEditorSaver } from './save.js';
 import type { ByteEvidence } from './source-evidence.js';
 import { writerRegistry } from './writer-coordinator.js';
@@ -143,6 +144,7 @@ export function createEditorManager(
   let binding: WriterBinding | undefined;
   let closing: WriterBinding | undefined;
   let snapshot: WorkspaceSnapshot | undefined;
+  let candidate: { readonly operation: object; readonly snapshot: WorkspaceSnapshot } | undefined;
   let reserved = false;
   let workspaceState: 'ready' | 'needs-refresh' | 'root-changed' = 'ready';
   let quarantined = false;
@@ -161,6 +163,7 @@ export function createEditorManager(
   }
 
   function invalidate(editor: Editor): void {
+    if (editor.pending !== undefined && candidate?.operation === editor.pending.operation) candidate = undefined;
     editor.base = undefined;
     editor.pending = undefined;
   }
@@ -238,6 +241,7 @@ export function createEditorManager(
     binding = undefined;
     root = undefined;
     snapshot = undefined;
+    candidate = undefined;
     history.length = 0;
     for (const [session, editor] of editors) closeEditor(session, editor);
     const draining = closing;
@@ -263,13 +267,18 @@ export function createEditorManager(
       if (editor !== undefined) closeEditor(session, editor);
     },
 
-    async open(requested: DefinitionTarget, options: WorkspaceLoadOptions = {}) {
+    async open(requested: DefinitionTarget, options: WorkspaceLoadOptions & {
+      expectedRevision?: string; maxCanonicalBytes?: number;
+    } = {}) {
       const target = copyTarget(requested);
       const current = root;
       if (current === undefined) return { status: 'closed' as const };
       if (workspaceState === 'root-changed') return { status: 'root-changed' as const };
       if (quarantined || binding?.recoveryRequired() || workspaceState === 'needs-refresh') return { status: 'reconciliation-required' as const };
       if (target === undefined) return { status: 'target-changed' as const };
+      if (options.expectedRevision !== undefined && options.expectedRevision !== snapshot?.revision) {
+        return { status: 'revision-mismatch' as const };
+      }
       if (editors.size >= editorLimit || !reserve()) return { status: 'busy' as const };
       try {
         const result = await acquireEditorOpening(current, target, options);
@@ -277,13 +286,27 @@ export function createEditorManager(
         if (result.status !== 'opened') return recordLoadFailure(result);
         const opened = result.opening;
         if (opened === undefined) return { status: 'target-changed' as const };
+        if (options.expectedRevision !== undefined && options.expectedRevision !== opened.snapshot.revision) {
+          workspaceState = 'needs-refresh';
+          return { status: 'revision-mismatch' as const };
+        }
+        if (options.maxCanonicalBytes !== undefined && opened.selected.length > canonicalEditLimit(options.maxCanonicalBytes)) {
+          return { status: 'edit-size-limit' as const };
+        }
         const definition = target.kind === 'manifest' ? opened.snapshot.manifest
           : target.kind === 'service' ? opened.snapshot.getService(target.id) : opened.snapshot.getScenario(target.id);
         if (definition === undefined) return { status: 'target-changed' as const };
+        if (options.maxCanonicalBytes !== undefined) {
+          const canonical = serializeCanonicalJson(definition);
+          if (!canonical.ok || canonical.byteLength > options.maxCanonicalBytes) return { status: 'edit-size-limit' as const };
+        }
         const session: EditorSession = Object.freeze({ [sessionBrand]: true });
         const base = makeBase(opened.snapshot.revision, opened.selected);
         editors.set(session, { root: current, target, base, pending: undefined, submission: undefined });
-        snapshot = opened.snapshot;
+        if (options.expectedRevision === undefined) {
+          candidate = undefined;
+          snapshot = opened.snapshot;
+        }
         return { status: 'opened' as const, session, editBase: base.token, revision: base.revision, text: opened.text, definition };
       } finally {
         reserved = false;
@@ -302,9 +325,26 @@ export function createEditorManager(
         if (snapshot?.revision !== result.snapshot.revision) {
           for (const editor of editors.values()) invalidate(editor);
         }
+        candidate = undefined;
         snapshot = result.snapshot;
         workspaceState = 'ready';
-        return { status: 'loaded' as const, snapshot };
+        return { status: 'loaded' as const, snapshot, recoveryRequired: quarantined || binding?.recoveryRequired() === true };
+      } finally {
+        reserved = false;
+      }
+    },
+
+    async validate(session: EditorSession, text: string, options: WorkspaceLoadOptions & { maxCanonicalBytes: number }) {
+      const editor = editors.get(session);
+      if (editor === undefined) return { status: 'blocked' as const, code: 'EDITOR_CLOSED' };
+      const code = currentFailure(editor);
+      const base = editor.base;
+      if (code !== undefined || base === undefined) return { status: 'blocked' as const, code: code ?? 'UNRELATED_EDIT_BASE' };
+      const limit = canonicalEditLimit(options.maxCanonicalBytes);
+      if (!reserve()) return { status: 'blocked' as const, code: 'SNAPSHOT_BUSY' };
+      try {
+        const result = await inspectEditorDraft(editor.root, editor.target, text, base, options, limit);
+        return editor.closed ? { status: 'blocked' as const, code: 'EDITOR_CLOSED' } : result;
       } finally {
         reserved = false;
       }
@@ -393,7 +433,8 @@ export function createEditorManager(
       else releaseSubmission(editor);
     },
 
-    async save(session: EditorSession, consent: EditorWriteConsent, request: EditorSaveRequest, options: WorkspaceLoadOptions = {}) {
+    async save(session: EditorSession, consent: EditorWriteConsent, request: EditorSaveRequest,
+      options: WorkspaceLoadOptions & { maxCanonicalBytes?: number } = {}) {
       const editor = editors.get(session);
       const writer = binding;
       if (editor === undefined || editor.closed || writer === undefined) {
@@ -454,6 +495,7 @@ export function createEditorManager(
             const { lease } = acquired;
             let retain = false;
             let receipt: Receipt | undefined;
+            let verified: { snapshot: WorkspaceSnapshot; selected: ByteEvidence; created: number } | undefined;
             let ownership: MarkerRelease;
             try {
               if (elapsed(now(), started, activeLimit)) active.abort();
@@ -463,10 +505,10 @@ export function createEditorManager(
               } else {
                 const grant = authority.issueForEditor(editorRoot, editor.target, lease);
                 submission.grant = grant;
-                let verified: { snapshot: WorkspaceSnapshot; selected: ByteEvidence; created: number } | undefined;
                 let change: Receipt['change'];
                 const result = await execute(editorRoot, grant, { signal: operationSignal }, {
                   target: editor.target, text, lease,
+                  ...(options.maxCanonicalBytes !== undefined && { maxCanonicalBytes: options.maxCanonicalBytes }),
                   check() {
                     if (elapsed(now(), started, activeLimit)) active.abort();
                     if (operationSignal.aborted) throw new EditorPreconditionFailure('ABORTED');
@@ -485,18 +527,10 @@ export function createEditorManager(
                 if (binding === writer) {
                   if (receipt.code === 'ROOT_CHANGED' || receipt.rootChanged) invalidateWorkspace('root-changed');
                   else if (receipt.status === 'replaced-unverified' || receipt.status === 'indeterminate'
-                    || receipt.code === 'STALE_REVISION' || receipt.code === 'TARGET_CHANGED' || receipt.code === 'UNSUPPORTED_VERSION'
+                    || receipt.code === 'STALE_REVISION' || receipt.code === 'TARGET_CHANGED' || receipt.loadStatus === 'compatibility'
                     || receipt.code === 'CURRENT_WORKSPACE_INVALID' || receipt.code === 'SOURCE_CHANGED'
                     || receipt.code === 'STAGE_IDENTITY_UNCERTAIN') invalidateWorkspace('needs-refresh');
                   else if (receipt.code === 'SELECTED_BYTES_CHANGED') invalidate(editor);
-                  if (verified !== undefined) {
-                    snapshot = verified.snapshot;
-                    invalidate(editor);
-                    if (!editor.closed && !quarantined) {
-                      const base = makeBase(snapshot.revision, verified.selected, verified.created);
-                      editor.pending = { base, operation: receipt.operation, generation };
-                    }
-                  }
                 }
               }
             } finally {
@@ -504,6 +538,14 @@ export function createEditorManager(
               if (ownership !== 'released') {
                 quarantine();
                 quarantineEditors();
+              }
+            }
+            if (ownership === 'released' && binding === writer && verified !== undefined && receipt !== undefined) {
+              invalidate(editor);
+              if (!editor.closed && !quarantined) {
+                const base = makeBase(verified.snapshot.revision, verified.selected, verified.created);
+                candidate = { operation: receipt.operation, snapshot: verified.snapshot };
+                editor.pending = { base, operation: receipt.operation, generation };
               }
             }
             return publish(Object.freeze({
@@ -531,28 +573,32 @@ export function createEditorManager(
     async acknowledge(session: EditorSession, operation: object) {
       const editor = editors.get(session);
       const pending = editor?.pending;
+      const accepted = candidate;
       if (editor === undefined || pending === undefined || pending.operation !== operation || quarantined
-        || binding?.recoveryRequired() || workspaceState !== 'ready') {
+        || accepted?.operation !== operation || binding?.recoveryRequired() || workspaceState !== 'ready' || !reserve()) {
+        if (editor !== undefined && pending?.operation === operation) invalidate(editor);
         return { status: 'unavailable' as const };
       }
       try {
         await verifyRoot(requireAnchor(editor.root), undefined);
+        if (editor.pending !== pending || candidate !== accepted || workspaceState !== 'ready'
+          || quarantined || binding?.recoveryRequired()) return { status: 'unavailable' as const };
+        if (elapsed(now(), pending.base.created, editBaseLifetime)) return { status: 'expired' as const };
+        snapshot = accepted.snapshot;
+        editor.base = pending.base;
+        if (editor.draft?.generation === pending.generation) editor.saved = pending.generation;
+        else if (editor.draft !== undefined) editor.review = true;
+        return { status: 'acknowledged' as const, editBase: pending.base.token, revision: pending.base.revision, snapshot };
       } catch (error) {
         if (root === editor.root && !editor.closed && error instanceof StorageFailure && isRootChange(error.diagnostic)) {
           invalidateWorkspace('root-changed');
         }
         return { status: 'unavailable' as const };
+      } finally {
+        if (candidate === accepted) candidate = undefined;
+        if (editor.pending === pending) editor.pending = undefined;
+        reserved = false;
       }
-      if (editor.pending !== pending || workspaceState !== 'ready' || quarantined || binding?.recoveryRequired()) {
-        return { status: 'unavailable' as const };
-      }
-      editor.pending = undefined;
-      if (elapsed(now(), pending.base.created, editBaseLifetime)) return { status: 'expired' as const };
-      if (snapshot?.revision !== pending.base.revision) return { status: 'unavailable' as const };
-      editor.base = pending.base;
-      if (editor.draft?.generation === pending.generation) editor.saved = pending.generation;
-      else if (editor.draft !== undefined) editor.review = true;
-      return { status: 'acknowledged' as const, editBase: pending.base.token, revision: pending.base.revision };
     },
 
     receipts(): readonly Receipt[] {
@@ -562,4 +608,8 @@ export function createEditorManager(
   };
 }
 
-export const workspaceEditors = createEditorManager(() => performance.now(), replacementPrimitives);
+export function createWorkspaceEditors(): ReturnType<typeof createEditorManager> {
+  return createEditorManager(() => performance.now(), replacementPrimitives);
+}
+
+export const workspaceEditors = createWorkspaceEditors();

@@ -130,7 +130,7 @@ Verify the exact toolchain versions, then run `npm run check:runtime`, `npm run 
 
 `npm run verify` runs the runtime guard, toolchain guard, ESLint, TypeScript typecheck and `npm test` in order. `npm test` forces one production build, then runs `test:foundation`, `test:quality`, `test:unit`, `test:integration` and `test:types`. Each stage begins after the previous stage succeeds. Run `npm run build -- --force` before standalone unit, integration or type checks. `test:model` builds and runs model unit and type checks.
 
-`npm run test:coverage` uses experimental Node.js 22 coverage for loaded compiled Model, Validation, Storage and Mock Runtime JavaScript in unit suites and confined Storage integration cases. It reports lines, branches and functions with source-map remapping disabled. Declaration files, maps, schema assets, tests, development tooling and dependencies lie outside this scope. It has no repository-wide threshold. [Node.js coverage documentation](https://nodejs.org/download/release/latest-jod/docs/api/test.html#collecting-code-coverage)
+`npm run test:coverage` uses experimental Node.js 22 coverage for loaded compiled Model, Validation, Storage, Mock Runtime and Control Server JavaScript in the registered unit and integration suites. It reports lines, branches and functions with source-map remapping disabled. Declaration files, maps, schema assets, tests, development tooling and dependencies lie outside this scope. It has no repository-wide threshold. [Node.js coverage documentation](https://nodejs.org/download/release/latest-jod/docs/api/test.html#collecting-code-coverage)
 
 The registered Storage acceptance suite imports the private persistence cases. The same cases run through integration, coverage and the compiled-package minimum-runtime workflow without changing the root scripts or hosted check definitions.
 
@@ -151,3 +151,7 @@ Dependabot is a follow-up maintenance option. Consider periodic npm and Actions 
 ## Definition of done
 
 Feature implemented end-to-end without stubbed behavior, code reviewed, tests run and evidence recorded, UI has error/empty/loading states where applicable, no unsafe defaults or unapproved dependencies, docs updated, cross-platform paths checked, no private/sensitive test data. Report any missing checks or known bugs. Measure source size only for maintainability diagnostics, never create redundant code to satisfy a numerical target.
+
+## M4.2 delivery checkpoint
+
+ADR-026 was accepted with M42-A01 through M42-A04 before implementation. The four increments cover Control editing and revision publication, the Control Run Registry, Studio editors and Studio results and replay. Verify each increment separately. Browser acceptance uses disposable synthetic copies and the pinned offline assets. The three-platform verification matrix, compiled Node.js 22.21.0 check and separate audit/SBOM job retain their existing names. [Implementation evidence](implementation-status.md#m42a-local-checkpoint) · [Accepted acceptance criteria](25-m42-architecture-proposal.md#f-implementation-increments-and-acceptance)
