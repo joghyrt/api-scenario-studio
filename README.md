@@ -106,7 +106,7 @@ npm exec --offline -- studio ui ./examples/checkout
 
 Open the one-time launch link printed by the CLI. Keep the process running while using Studio. The workspace overview links to the read-only service definitions. Open Catalog, start its loopback listener and select **Send request**. The inspector shows the live HTTP status, selected rule, correlation ID and bounded response preview. Use **Stop listener** to release the port. Restart Studio to load edited workspace files or to issue a fresh launch link.
 
-The CLI serves the bundled browser assets and local notices. Studio supports an explicit GET to an enabled literal rule on a listener it owns. The inspector also shows requests from other local clients. Studio uses the shared runtime for stateful mocks. Scenario execution is available through the CLI. M4.2 retains editing and Studio run results, and OpenAPI import remains deferred. [Control API contract](docs/14-api-cli.md#m41-local-control-checkpoint)
+The CLI serves the bundled browser assets and local notices. Studio supports an explicit GET to an enabled literal rule on an owned listener. Choose **Edit definition** and confirm the requirements for the selected local folder to validate and save an existing definition. Start **Scenarios** on a saved revision. The **Runs** view shows ordered results and compares retained Profile 1 identities. Studio and the CLI use the same local mock runtime and Scenario Runner. [Control API contract](docs/14-api-cli.md#m42-editing-and-run-routes)
 
 ## Studio development and browser checks
 

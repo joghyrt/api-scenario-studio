@@ -818,6 +818,14 @@ The synthetic 200-step projection with 64-character IDs, first failures and boun
 
 Studio opens an existing definition after explicit local-folder activation. Native controls edit service names, rules, scenarios and steps. Range-based edits start from the exact Storage opening text and leave unrelated JSON values intact. The browser keeps one memory-only draft, names the verified workspace and listener revisions, and supports validation, conflict review, receipt reconciliation and explicit discard. The browser suite verifies signed zero, null, Unicode code units, repeated header and query order, untouched extensions and a template AST through a real save. It also exercises duplicate-key diagnostics, retained drafts, keyboard reorder, both themes, three viewport sizes and 200% zoom.
 
+## M4.2d local checkpoint
+
+The Studio browser accepts saved-revision runs, cancellation across navigation, terminal result inspection and exact repeat. During a dropped Start response, a lookup reconciles the admitted request without submitting another Start. Comparison uses the complete Profile 1 identity and aggregate fingerprint, and distinguishes incompatible, observational and withheld detail.
+
+The disposable checkout browser journey starts Catalog and Payments, verifies real loopback requests, edits and validates Catalog's response, saves through Storage, checks untouched source and fixture bytes and verifies the pinned listener through an explicit restart. Studio and the compiled CLI agree on the saved scenario's HTTP 200, 503 and 200, four passing assertions and eligible fingerprint. The typed replay reference is `486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3`. Browser tests exercise revision mismatch, actual history eviction, cancellation, stale drafts and recovery after lost responses. Editor and Runs screenshots cover 1440 × 900, 1024 × 768 and 390 × 844 in light and dark themes. Keyboard interaction and 200% zoom are exercised separately. [Draft PR and hosted results](https://github.com/joghyrt/api-scenario-studio/pull/19/checks)
+
+The Windows full and runtime npm audits reported zero findings. Verification of the installed development SBOM counted 174 components and 289 edges. The lockfile and dependency declarations match the PR #18 baseline, including Fastify 5.12.8 and the fast-json-stringify 7.3.11 override.
+
 ## M4.1 local checkpoint
 
 The local changes are on `feat/m4-01-studio-shell` for independent review. The verified source increment covers the formatter and the protected Control API. The Vite/Lightning CSS gate blocks the React shell and associated browser acceptance. [Dependency review and advisory disposition](24-m41-dependency-review.md) · [ADR-023](16-decisions.md#adr-023--studio-control-boundary)

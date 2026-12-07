@@ -7,11 +7,17 @@ import type {
   ListenerStatus,
   OwnedListener,
   ProbeResult,
+  RunDetail,
+  RunList,
+  RunRequest,
+  RunSummary,
   SaveReceipt,
+  ScenarioDefinitionView,
   ServiceDetails,
   ServiceRequests,
 } from '@api-scenario-studio/control-server';
 import { member, raw, scanDraft } from './draft-source.js';
+import { editText } from './edit-text.js';
 import { text } from './text.js';
 
 export class StudioError extends Error {
@@ -29,6 +35,10 @@ type RequestOptions = { readonly body?: string; readonly asText?: boolean; reado
 export type DefinitionTarget = { readonly kind: 'services' | 'scenarios'; readonly id: string };
 
 function definitionPath(target: DefinitionTarget) { return `/${target.kind}/${target.id}`; }
+
+function requireUtf8Draft(body: string): void {
+  if (/[\uD800-\uDFFF]/u.test(body)) throw new StudioError(editText.utf8Draft, [], 'INVALID_DRAFT');
+}
 
 export function opaqueId(): string {
   return crypto.randomUUID().replaceAll('-', '');
@@ -90,6 +100,9 @@ export class StudioClient {
   }
 
   workspace() { return this.send<EditingOverview>('/workspace', 'GET'); }
+  scenario(id: string, signal: AbortSignal) {
+    return this.send<ScenarioDefinitionView>(`/scenarios/${id}/definition`, 'GET', signal);
+  }
   refresh() { return this.send<EditingOverview>('/workspace/refresh', 'POST'); }
   stopOwned(id: string) { return this.send<OwnedListener>(`/listeners/${id}/stop`, 'POST'); }
   async definitionSource(target: DefinitionTarget) {
@@ -102,13 +115,15 @@ export class StudioClient {
       headers: { 'if-match': `"${revision}"`, ...(activate && { 'x-studio-editing': 'activate' }) },
     });
   }
-  validateDraft(editor: EditorOpening, body: string) {
+  async validateDraft(editor: EditorOpening, body: string) {
+    requireUtf8Draft(body);
     return this.send<DraftCheck>(`/editors/${editor.editorId}/validate`, 'POST', undefined, {
       body,
       headers: { 'if-match': `"${editor.revision}"`, 'content-type': 'text/plain; charset=utf-8' },
     });
   }
-  saveDraft(target: DefinitionTarget, editor: EditorOpening, attempt: string, body: string) {
+  async saveDraft(target: DefinitionTarget, editor: EditorOpening, attempt: string, body: string) {
+    requireUtf8Draft(body);
     return this.send<SaveReceipt>(definitionPath(target) + '/definition', 'PUT', undefined, {
       body,
       headers: {
@@ -121,6 +136,20 @@ export class StudioClient {
   }
   closeEditor(id: string) { return this.send<void>(`/editors/${id}`, 'DELETE'); }
   receipt(id: string, attempt: string) { return this.send<SaveReceipt>(`/editors/${id}/attempts/${attempt}`, 'GET'); }
+  runs(signal: AbortSignal) { return this.send<RunList>('/runs', 'GET', signal); }
+  run(id: string, signal: AbortSignal) { return this.send<RunDetail>(`/runs/${id}`, 'GET', signal); }
+  startRun(body: RunRequest, requestId: string) {
+    return this.send<RunSummary>('/runs', 'POST', undefined, {
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'x-studio-run-request': requestId },
+    });
+  }
+  repeatRun(id: string, requestId: string) {
+    return this.send<RunSummary>(`/runs/${id}/replay`, 'POST', undefined, {
+      headers: { 'x-studio-run-request': requestId },
+    });
+  }
+  cancelRun(id: string) { return this.send<RunSummary>(`/runs/${id}/cancel`, 'POST'); }
   service(id: string, signal: AbortSignal) { return this.send<ServiceDetails>(`/services/${id}`, 'GET', signal); }
   history(id: string, signal?: AbortSignal) { return this.send<ServiceRequests>(`/services/${id}/requests`, 'GET', signal); }
   pendingServiceAction(id: string) { return this.actions.get(id); }

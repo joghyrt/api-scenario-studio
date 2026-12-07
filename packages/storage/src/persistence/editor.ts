@@ -576,6 +576,7 @@ export function createEditorManager(
       const accepted = candidate;
       if (editor === undefined || pending === undefined || pending.operation !== operation || quarantined
         || accepted?.operation !== operation || binding?.recoveryRequired() || workspaceState !== 'ready' || !reserve()) {
+        if (editor !== undefined && pending?.operation === operation) invalidate(editor);
         return { status: 'unavailable' as const };
       }
       try {

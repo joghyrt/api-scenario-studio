@@ -1,5 +1,5 @@
 import type { RequestRecord } from '@api-scenario-studio/mock-runtime';
-import type { ServiceDefinition, WorkspaceManifest } from '@api-scenario-studio/model';
+import type { ScenarioDefinition, ServiceDefinition, WorkspaceManifest } from '@api-scenario-studio/model';
 import type { DeepReadonly } from '@api-scenario-studio/storage';
 
 export type ListenerStatus = { readonly state: 'stopped' | 'starting' | 'stopping' }
@@ -68,6 +68,7 @@ export interface Definition<T> {
   readonly revision: string;
   readonly definition: DeepReadonly<T>;
 }
+export type ScenarioDefinitionView = Definition<ScenarioDefinition>;
 
 export interface OwnedListener {
   readonly id: string;

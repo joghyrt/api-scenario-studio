@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -8,7 +9,9 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { startControlServer } from '@api-scenario-studio/control-server';
 import { makeProbeWorkspace, previewSecrets } from '../fixtures/studio-probe.mjs';
 import { launchLocalChromium } from './local-chromium.mjs';
@@ -16,6 +19,7 @@ import { launchLocalChromium } from './local-chromium.mjs';
 const root = new URL('../../', import.meta.url);
 const checkout = fileURLToPath(new URL('examples/checkout/', root));
 const cli = fileURLToPath(new URL('apps/cli/bin/studio.mjs', root));
+const runProgram = promisify(execFile);
 const themeSizes = [
   ['desktop', 1440, 900],
   ['tablet', 1024, 768],
@@ -88,6 +92,11 @@ async function tabTo(page, expected) {
 
 async function noOverflow(page) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Content must remain inside the viewport.');
+}
+
+async function executeScenario(directory, args) {
+  const { stdout } = await runProgram(process.execPath, [cli, 'run', directory, ...args], { timeout: 10_000 });
+  return JSON.parse(stdout);
 }
 
 async function captureM42(page, frame) {
@@ -568,6 +577,7 @@ test('Studio activates editing, keeps exact admitted values and reconciles a los
 
   await page.getByRole('navigation').getByRole('button', { name: 'Scenarios' }).click();
   await page.getByRole('button', { name: /Checkout recovery/u }).click();
+  await page.getByRole('button', { name: 'Edit definition' }).click();
   const openedScenario = page.waitForResponse(`${server.origin}/api/v1/scenarios/checkout-recovery/editors`);
   await page.getByRole('button', { name: 'Open editor' }).click();
   const opened = await openedScenario;
@@ -583,5 +593,163 @@ test('Studio activates editing, keeps exact admitted values and reconciles a los
   assert.equal(await steps.evaluate((element) => element === document.activeElement), true);
   await page.getByRole('button', { name: 'Discard draft' }).click();
   assert.deepEqual(await readFile(scenario), scenarioBefore);
+  assert.deepEqual(unexpected, []);
+});
+
+test('Studio saves checkout, reconciles one Start, compares CLI parity and cancels across navigation', { timeout: 55_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-runs-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(checkout, directory, { recursive: true });
+  const catalog = join(directory, 'services/catalog.json');
+  const payments = join(directory, 'services/payments.json');
+  const paymentDefinition = JSON.parse(await readFile(payments, 'utf8'));
+  paymentDefinition.rules[0].response.delayMs = 900;
+  await writeFile(payments, JSON.stringify(paymentDefinition));
+  const unchanged = ['studio.json', 'services/payments.json', 'scenarios/checkout-recovery.json', 'fixtures/products.json'];
+  const originals = await Promise.all(unchanged.map((file) => readFile(join(directory, file))));
+  const { page, server, seen, unexpected } = await openFixture(t, directory);
+  await page.goto(server.launchUrl);
+  const nav = page.getByRole('navigation');
+  const running = async (label) => {
+    await nav.getByRole('button', { name: label }).click();
+    await page.getByRole('button', { name: 'Start listener' }).click();
+    await page.getByText('Running', { exact: true }).waitFor();
+    return page.locator('.listener > code').innerText();
+  };
+  const catalogUrl = await running('Catalog');
+  const paymentUrl = await running('Payments');
+  const charged = await fetch(paymentUrl + '/payments', { method: 'POST', signal: AbortSignal.timeout(3_000) });
+  assert.equal(charged.status, 503);
+  assert.ok(charged.headers.has('x-correlation-id'));
+  await page.getByRole('complementary', { name: 'Request inspector' }).getByText(/503/u).first().waitFor();
+  await nav.getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await page.getByRole('complementary', { name: 'Request inspector' }).getByText('HTTP 200', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Edit definition' }).click();
+  await page.getByRole('button', { name: 'Activate editing' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Activate editing' }).click();
+  const body = page.getByRole('textbox', { name: 'Body JSON', exact: true });
+  const updated = { ...JSON.parse(await body.inputValue()), priceMinor: 1399 };
+  await body.fill(JSON.stringify(updated));
+  await page.getByRole('button', { name: 'Validate draft' }).click();
+  await page.getByText('Draft is valid.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Save verified.', { exact: true }).waitFor();
+  const saved = JSON.parse(await readFile(catalog, 'utf8'));
+  assert.equal(saved.rules[0].response.body.priceMinor, 1399);
+  const after = await Promise.all(unchanged.map((file) => readFile(join(directory, file))));
+  assert.deepEqual(after, originals);
+  const fetchProduct = async (url) => (await fetch(url + '/products/1', { signal: AbortSignal.timeout(3_000) })).json();
+  assert.equal((await fetchProduct(catalogUrl)).priceMinor, 1299);
+  await nav.getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('button', { name: 'Stop listener' }).click();
+  await page.getByText('Stopped', { exact: true }).waitFor();
+  await assert.rejects(() => fetchProduct(catalogUrl));
+  assert.equal((await fetchProduct(await running('Catalog'))).priceMinor, 1399);
+
+  const runsPath = server.origin + '/api/v1/runs';
+  const selectScenario = async () => {
+    await nav.getByRole('button', { name: 'Scenarios' }).click();
+    await page.getByRole('button', { name: /Checkout recovery/u }).click();
+  };
+  await selectScenario();
+  await page.getByRole('textbox', { name: 'Seed override' }).fill('13');
+  const sent = page.waitForRequest((request) => request.url() === runsPath && request.method() === 'POST');
+  await page.route(runsPath, async (route) => {
+    if (route.request().method() !== 'POST') { await route.fallback(); return; }
+    const response = await route.fetch();
+    assert.equal(response.status(), 202);
+    await route.abort();
+  });
+  await page.getByRole('button', { name: 'Run scenario' }).click();
+  const admitted = await sent;
+  await page.getByRole('heading', { name: 'Run result · Passed' }).waitFor();
+  await page.unroute(runsPath);
+  assert.equal(seen.filter((request) => request.url() === runsPath && request.method() === 'POST').length, 1);
+  const timeline = page.getByRole('group', { name: 'Step results' });
+  const rows = timeline.getByRole('button');
+  assert.equal(await rows.count(), 3);
+  assert.deepEqual(await rows.locator('span:nth-child(2)').allTextContents(), ['200', '503', '200']);
+  assert.deepEqual(await rows.locator('span:nth-child(3)').allTextContents(), ['1 / 1', '1 / 1', '2 / 2']);
+  await rows.nth(1).click();
+  await page.getByRole('region', { name: 'Decision' }).getByText('temporary-failure', { exact: true }).waitFor();
+  await page.getByText('Configured operations', { exact: true }).waitFor();
+  const revision = admitted.postDataJSON().revision;
+  const cliRun = await executeScenario(directory, ['--scenario', 'checkout-recovery', '--seed', '13', '--expected-revision', revision]);
+  assert.equal(cliRun.status, 'passed');
+  assert.deepEqual(cliRun.steps.map(({ observedStatus }) => observedStatus), [200, 503, 200]);
+  await page.getByText(cliRun.replay.fingerprint, { exact: true }).waitFor();
+  await captureM42(page, 'runs');
+  await page.getByRole('button', { name: 'Repeat exact run' }).click();
+  const choices = page.getByRole('combobox', { name: 'Compare with' });
+  await choices.getByRole('option', { name: /checkout-recovery/u }).waitFor({ state: 'attached' });
+  await choices.selectOption({ index: 1 });
+  await page.getByText('Equal under Replay Profile 1.', { exact: true }).waitFor();
+
+  await selectScenario();
+  await page.getByRole('button', { name: 'Run scenario' }).click();
+  await page.getByRole('button', { name: 'Cancel run' }).waitFor();
+  await nav.getByRole('button', { name: 'Services', exact: true }).click();
+  await nav.getByRole('button', { name: 'Runs' }).click();
+  await page.getByRole('button', { name: 'Cancel run' }).click();
+  await page.getByRole('heading', { name: 'Run result · Cancelled' }).waitFor();
+  assert.deepEqual(unexpected, []);
+  await server.close();
+  await assert.rejects(() => fetchProduct(paymentUrl));
+});
+
+test('Studio shows the typed replay reference and handles revision mismatch and actual history eviction', { timeout: 45_000 }, async (t) => {
+  const typed = await mkdtemp(join(tmpdir(), 'studio-replay-'));
+  t.after(() => rm(typed, { recursive: true, force: true }));
+  await cp(fileURLToPath(new URL('examples/typed-replay/', root)), typed, { recursive: true });
+  const { page, server, unexpected } = await openFixture(t, typed);
+  const exchange = page.waitForResponse(server.origin + '/api/v1/session');
+  await page.goto(server.launchUrl);
+  const { sessionToken, csrfToken } = await (await exchange).json();
+  await page.getByRole('navigation').getByRole('button', { name: 'Scenarios' }).click();
+  await page.getByRole('button', { name: /Typed captures and templates/u }).click();
+  await page.getByRole('button', { name: 'Run scenario' }).click();
+  const reference = '486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3';
+  await page.getByText(reference, { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Repeat exact run' }).click();
+  await page.getByRole('combobox', { name: 'Compare with' }).getByRole('option', { name: /typed-replay/u }).waitFor({ state: 'attached' });
+  await page.getByText(reference, { exact: true }).waitFor();
+  assert.equal((await executeScenario(typed, ['--scenario', 'typed-replay'])).replay.fingerprint, reference);
+  const manifestFile = join(typed, 'studio.json');
+  const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+  await writeFile(manifestFile, JSON.stringify({ ...manifest, name: 'Alternate typed revision' }));
+  const refreshed = page.waitForResponse(server.origin + '/api/v1/workspace/refresh');
+  await page.getByRole('button', { name: 'Refresh workspace' }).click();
+  const { revision } = await (await refreshed).json();
+  await page.getByText(/Exact repeat requires the source revision/u).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Repeat exact run' }).isDisabled(), true);
+
+  const control = (path, method, headers = {}, body) => fetch(server.origin + '/api/v1' + path, {
+    method,
+    body,
+    signal: AbortSignal.timeout(3_000),
+    headers: {
+      authorization: `Bearer ${sessionToken}`,
+      ...(method === 'POST' && { origin: server.origin, 'x-studio-csrf': csrfToken }),
+      ...headers,
+    },
+  });
+  for (let index = 0; index < 16; index += 1) {
+    const admission = await control('/runs', 'POST', {
+      'content-type': 'application/json',
+      'x-studio-run-request': randomBytes(16).toString('hex'),
+    }, JSON.stringify({ revision, scenarioId: 'typed-replay' }));
+    assert.equal(admission.status, 202);
+    const { id } = await admission.json();
+    const limit = performance.now() + 2_500;
+    for (;;) {
+      const current = await (await control(`/runs/${id}`, 'GET')).json();
+      if (current.phase === 'settled') break;
+      assert.ok(performance.now() < limit, 'Expected admitted replay to settle');
+      await delay(15);
+    }
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByText('This run has expired from the retained history.', { exact: true }).waitFor();
   assert.deepEqual(unexpected, []);
 });

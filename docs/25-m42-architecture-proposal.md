@@ -78,7 +78,7 @@ All routes in the table use `/api/v1` on the bound IPv4 loopback Control origin.
 | `GET /services/:id/definition`, `GET /scenarios/:id/definition` | 200 `Definition<T>` from the current snapshot, with a strong revision tag on this deterministic representation. Existing service detail keeps its live status response. | Authenticated read |
 | `POST /listeners/:id/stop` | Empty body, 200 `OwnedListener` showing stopped when the owned transition completes. | Session owns the listener ID, independent of current definition membership |
 | `GET /scenarios` | 200 `ScenarioList` with at most 128 summaries. | Authenticated read |
-| `POST /services/:id/editors`, `POST /scenarios/:id/editors` | Empty body. 201 `EditorOpening`, with server-side editor ownership and bounded exact opening text. | One strong `If-Match` equals both the published and Storage opening revision |
+| `POST /services/:id/editors`, `POST /scenarios/:id/editors` | Empty body. 201 `EditorOpening`, with server-side editor ownership and bounded exact opening text. | One strong `If-Match` equals both the published and Storage opening revision. First confirmed acquisition carries `X-Studio-Editing: activate`. |
 | `POST /editors/:id/validate` | UTF-8 definition text, 200 `DraftCheck` including invalid draft diagnostics. Workspace and admission failures use the error envelope. | Scoped editor and opening `If-Match` |
 | `PUT /services/:id/definition`, `PUT /scenarios/:id/definition` | UTF-8 definition text, `X-Studio-Editor` and `X-Studio-Attempt`. 200 verified `SaveReceipt` on success. | Scoped editor matches target, exact strong `If-Match`, and fresh Storage base checks |
 | `GET /editors/:id/attempts/:attemptId` | 200 `SaveReceipt` for current or settled receipt. A completed failure returns its safe reason and phase. A repeated save attempt ID gets a conflict. | Scoped editor and known attempt |
@@ -147,7 +147,7 @@ type SafeDecision =
   | { kind: 'engine_error'; correlationId: string; matchedRuleId?: string
       code: Extract<ScenarioDecision, { kind: 'engine_error' }>['code']; templateDiagnostic?: TemplateDiagnostic }
   | { kind: 'request_error'; correlationId: string }
-// RunStep declares each status variant and its allowlisted fields explicitly.
+// RunStep declares each status variant and its allowlisted fields in run-api.ts.
 type SettledRun = Omit<Extract<RunSummary, { phase: 'settled' }>, 'outcome'>
 type RunDetail =
   | Extract<RunSummary, { phase: 'running' | 'cancelling' }>
@@ -156,7 +156,7 @@ type RunDetail =
       replay: ScenarioReplay; steps: readonly RunStep[] })
 ```
 
-Project decisions by kind from the current public runner unions. Add configured-effect counts only for a matched rule available in the pinned definition. Use discriminated step variants in the public declaration so callers can narrow on status. `SafeFieldLocation` contains an admitted field/pointer or bounded parser position and no offending value. Publish Control DTOs via its existing type exports. Studio imports them as types only. Server validation and output projection preserve the shared runner's versioned result and eligibility. [Runtime public types][contracts] · [Existing Control DTOs][api-types]
+Project decisions by kind from the current public runner unions. Add configured-effect counts only for a matched rule available in the pinned definition. Use discriminated step variants in the public declaration so callers can narrow on status. `SafeFieldLocation` contains an admitted field/pointer or bounded parser position and no offending value. Publish Control DTOs via its existing type exports. Studio imports them as types only. Server validation and output projection preserve the shared runner's versioned result and eligibility. [Runtime public types][contracts] · [Editing DTOs](../packages/control-server/src/api.ts) · [Run DTOs](../packages/control-server/src/run-api.ts)
 
 | HTTP | Stable codes and meaning |
 |---|---|

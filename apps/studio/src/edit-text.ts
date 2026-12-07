@@ -22,6 +22,7 @@ export const editText = {
   invalidForm: 'Review the draft JSON or validate it before using the form fields.',
   oversize: 'This definition is read-only at the current editing size limit.',
   tooLarge: 'The UTF-8 draft exceeds 1 MiB.',
+  utf8Draft: 'Escape any unpaired Unicode surrogate in the draft JSON before submitting it.',
   diagnostics: 'Draft diagnostics',
   valid: 'Draft is valid.',
   omitted: 'Additional diagnostics were omitted.',

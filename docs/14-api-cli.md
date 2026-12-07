@@ -53,6 +53,26 @@ On Node.js 22.21.0, the Control Server reads `IncomingMessage.rawHeaders` and gr
 
 The probe accepts a service and rule identifier only. Control derives the GET path from the loaded definition and the port from that service's owned IPv4 loopback listener. It forwards zero browser credentials, takes no redirect and accepts one active probe per service. Studio reads listener state and the journal together. It links a preview to the entry with the returned correlation ID and discards it when that entry is absent. `studio ui <workspace>` prints the one-time link and stops the server and its owned listeners on process shutdown. [Redaction policy and limits](10-security.md#m41-diagnostic-response-previews) · [Architecture decision](16-decisions.md#adr-023--studio-control-boundary) · [Dependency review](24-m41-dependency-review.md)
 
+### M4.2 editing and run routes
+
+The routes below use `/api/v1` and the existing authenticated loopback session. Every mutation requires the exact local Origin and independent CSRF token. Use the [public editing DTOs](../packages/control-server/src/api.ts) and [run DTOs](../packages/control-server/src/run-api.ts) for the complete fields and discriminants.
+
+| Method and path | Request and response |
+|---|---|
+| `GET /workspace`, `POST /workspace/refresh` | `EditingOverview` includes the verified revision, freshness, editing availability, defaults and owned listener revisions. Refresh has an empty body and reserves publication. |
+| `GET /services/:id/definition`, `GET /scenarios/:id/definition` | Deterministic `Definition<T>` and quoted strong revision ETag. |
+| `POST /services/:id/editors`, `POST /scenarios/:id/editors` | Empty body, strong `If-Match` and `X-Studio-Editing: activate` on first confirmed acquisition. Returns 201 `EditorOpening` with exact text. |
+| `POST /editors/:id/validate` | Exact draft with strong `If-Match`. Returns `DraftCheck` for a valid or invalid draft. |
+| `PUT /services/:id/definition`, `PUT /scenarios/:id/definition` | Exact draft, strong `If-Match`, `X-Studio-Editor` and fresh `X-Studio-Attempt`. Verified success returns `SaveReceipt`. |
+| `GET /editors/:id/attempts/:attemptId`, `DELETE /editors/:id` | Look up a pending or settled `SaveReceipt`. DELETE closes the scoped editor with 204 when no operation owns it. |
+| `POST /listeners/:id/stop` | Empty body. Stop an owned listener even after its service is removed and return `OwnedListener`. |
+| `GET /scenarios` | Revision and `ScenarioList` summaries. |
+| `POST /runs` | `RunRequest` with `X-Studio-Run-Request`. Returns 202 `RunSummary` once Control admits a new run. |
+| `GET /runs`, `GET /runs/:id` | `RunList` in reverse admission order, or `RunDetail`. Each includes the admitted `requestId`. |
+| `POST /runs/:id/cancel`, `POST /runs/:id/replay` | Empty body. Cancel signals the owned execution. Replay uses a retained eligible identity and a new `X-Studio-Run-Request`. Retained equivalent Start or Replay keys resolve to the owned record. |
+
+Draft bodies require `text/plain; charset=utf-8` and a decimal content length of at most 1 MiB. Run creation accepts at most 1 KiB of `application/json` or `application/json; charset=utf-8`. Other routes accept empty bodies. A Start response may be lost after admission. Locate the associated `requestId` in `GET /runs`. An absent record leaves the outcome unknown. A duplicate key with conflicting input returns 409 `RUN_REQUEST_CONFLICT`. A Save response may also be lost after authorization. Check its attempt receipt or refresh and review before a fresh action. Only deterministic definition responses use strong ETags. [Bounds and HTTP codes](25-m42-architecture-proposal.md#e-proposed-control-api-contracts)
+
 ## Error contract
 
 ```json

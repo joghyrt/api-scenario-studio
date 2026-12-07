@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { ControlDiagnostic, EditingOverview } from '@api-scenario-studio/control-server';
 import type { DefinitionTarget } from './client.js';
 import { describe } from './client.js';
@@ -6,12 +7,13 @@ import { DefinitionFields } from './editor-fields.js';
 import type { StudioEditor } from './editor-state.js';
 import { editText } from './edit-text.js';
 
-export function EditorView({ target, title, workspace, editor, returnToDraft }: {
+export function EditorView({ target, title, workspace, editor, returnToDraft, children }: {
   target: DefinitionTarget;
   title: string;
   workspace: EditingOverview;
   editor: StudioEditor;
   returnToDraft: () => void;
+  children?: ReactNode;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -64,6 +66,7 @@ export function EditorView({ target, title, workspace, editor, returnToDraft }: 
       <code className="muted">{target.id}</code>
     </header>
     <p className="edit-revision">{editText.revision} <code>{workspace.revision}</code></p>
+    {children}
     {problem !== undefined && <p role="alert">{problem}</p>}
     {workspace.ownedListeners.filter((listener) => listener.serviceId === target.id && target.kind === 'services')
       .map((listener) => <p className="edit-revision" key={listener.id}>

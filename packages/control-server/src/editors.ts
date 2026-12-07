@@ -272,6 +272,7 @@ export function registerEditors(app: FastifyInstance, workspace: ControlWorkspac
         editor.busy = true;
         editor.attempts.set(attemptId, { attemptId, status: 'pending' });
         function settle(status: number, error: ControlError['error'], uncertain = false) {
+          if (workspace.closing) return reply.code(status).send({ error });
           workspace.markEditingFailure(error.code);
           editor?.attempts.set(attemptId ?? '', { attemptId: attemptId ?? '', status: uncertain ? 'uncertain' : 'rejected', error });
           return reply.code(status).send({ error });

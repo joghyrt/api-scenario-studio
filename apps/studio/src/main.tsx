@@ -6,11 +6,14 @@ import type { DefinitionTarget, StudioClient, StudioError } from './client.js';
 import { useEditor } from './editor-state.js';
 import { EditorView } from './editor-view.js';
 import { editText } from './edit-text.js';
+import { useRuns } from './run-state.js';
+import { describeRun, RunForm, RunsView, SavedSteps } from './run-view.js';
+import { runText } from './run-text.js';
 import { ServiceView } from './service.js';
 import { text } from './text.js';
 import './studio.css';
 
-type View = { kind: 'overview' | 'services' | 'scenarios' } | { kind: 'service'; id: string }
+type View = { kind: 'overview' | 'services' | 'scenarios' | 'runs' } | { kind: 'service' | 'scenario'; id: string }
   | { kind: 'edit'; target: DefinitionTarget };
 const token = launchToken();
 const root = document.getElementById('root');
@@ -74,6 +77,7 @@ function App() {
   const [leaveFor, setLeaveFor] = useState<View>();
   const main = useRef<HTMLElement>(null);
   const editor = useEditor(client, setWorkspace);
+  const runs = useRuns(client);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   function load(active: StudioClient) {
@@ -126,6 +130,10 @@ function App() {
   }
 
   function open(id: string) { navigate({ kind: 'service', id }); }
+  function openRuns() { show({ kind: 'runs' }); }
+  const scenarioId = view.kind === 'scenario' ? view.id
+    : view.kind === 'edit' && view.target.kind === 'scenarios' ? view.target.id : undefined;
+  const scenario = workspace?.scenarios.find(({ id }) => id === scenarioId);
   const services: readonly ServiceSummary[] = workspace?.services ?? [];
   const session = token === null || disconnected || problem?.message === text.disconnected ? text.offline
     : problem !== undefined ? text.connectionError : workspace === undefined ? text.connecting : text.local;
@@ -145,8 +153,6 @@ function App() {
         <div className="sidebar-workspace">
           <p className="eyebrow">{text.workspace}</p>
           <strong>{workspace?.manifest.name ?? text.title}</strong>
-          <button type="button" className="button quiet" disabled={client === undefined || refreshing}
-            onClick={() => { if (client !== undefined) refreshWorkspace(client, true); }}>{editText.refresh}</button>
         </div>
         <nav aria-label={text.workspace}>
           <button type="button" className="nav-item" aria-current={view.kind === 'overview' ? 'page' : undefined}
@@ -155,6 +161,8 @@ function App() {
             onClick={() => navigate({ kind: 'services' })}>{text.services}</button>
           <button type="button" className="nav-item" aria-current={view.kind === 'scenarios' ? 'page' : undefined}
             onClick={() => navigate({ kind: 'scenarios' })}>{text.scenarios}</button>
+          <button type="button" className="nav-item" aria-current={view.kind === 'runs' ? 'page' : undefined}
+            onClick={() => navigate({ kind: 'runs' })}>{runText.runs}</button>
           {editor.draft !== undefined && view.kind !== 'edit' &&
             <button type="button" className="nav-item" onClick={() => {
               if (editor.draft !== undefined) edit(editor.draft.target);
@@ -164,9 +172,16 @@ function App() {
             aria-current={view.kind === 'service' && view.id === service.id ? 'page' : undefined}
             onClick={() => open(service.id)}><span aria-hidden="true">◇</span>{service.name}</button>)}
         </nav>
+        <button type="button" className="button quiet workspace-refresh" disabled={client === undefined || refreshing}
+          onClick={() => { if (client !== undefined) refreshWorkspace(client, true); }}>{editText.refresh}</button>
         <a className="licenses muted" href="/third-party-licenses.txt" target="_blank" rel="noopener noreferrer">{text.licenses}</a>
       </aside>
       <main id="workspace-main" tabIndex={-1} ref={main}>
+        {runs.error !== undefined && <p className="state-card" role="alert">{runs.error}</p>}
+        {runs.unavailable !== undefined && <p className="state-card" role="status">{runs.unavailable}</p>}
+        {runs.unknown && <div className="state-card" role="alert"><p>{runText.unknown}</p>
+          <button type="button" className="button" onClick={runs.check}>{runText.check}</button>
+        </div>}
         {refreshProblem !== undefined && <p className="state-card" role="alert">{refreshProblem}</p>}
         {workspace !== undefined && workspace.freshness !== 'verified' && <p className="state-card" role="status">{editText.stale}</p>}
         {leaveFor !== undefined && <div className="state-card edit-stack" role="alert">
@@ -195,29 +210,53 @@ function App() {
                 onListenerChange={() => refreshWorkspace(client)} />
                 : view.kind === 'edit' ? <EditorView target={view.target} workspace={workspace} editor={editor}
                   title={workspace[view.target.kind].find(({ id }) => id === view.target.id)?.name ?? view.target.id}
-                  returnToDraft={() => { if (editor.draft !== undefined) show({ kind: 'edit', target: editor.draft.target }); }} />
-                  : view.kind === 'scenarios' ? <div className="workspace-view">
-                    <header className="page-heading"><h1>{text.scenarios}</h1></header>
-                    <section className="panel" aria-label={text.scenarios}>
-                      {workspace.scenarios.length === 0 && <p className="panel-body">{editText.scenariosEmpty}</p>}
-                      <ul className="collection">{workspace.scenarios.map((scenario) => <li key={scenario.id}>
-                        <button className="service-link" type="button" onClick={() => edit({ kind: 'scenarios', id: scenario.id })}>
-                          <span><strong>{scenario.name}</strong><code>{scenario.id}</code></span>
-                          <span className="muted">{scenario.stepCount} {editText.stepCount}</span>
-                        </button>
-                      </li>)}</ul>
-                    </section>
-                  </div>
-                    : <div className="workspace-view"><WorkspaceView workspace={workspace} view={view.kind} open={open} />
-                      {workspace.ownedListeners.filter((listener) => !workspace.services.some(({ id }) => id === listener.serviceId))
-                        .map((listener) => <div key={listener.id} className="listener panel">
-                          <strong>{listener.serviceId}</strong><code>{listener.revision}</code>
-                          <button type="button" className="button" onClick={() => {
-                            void client.stopOwned(listener.id).then(() => refreshWorkspace(client)).catch((error: unknown) =>
-                              setRefreshProblem(describe(error).message));
-                          }}>{text.stop}</button>
-                        </div>)}
-                    </div>}
+                  returnToDraft={() => { if (editor.draft !== undefined) show({ kind: 'edit', target: editor.draft.target }); }}>
+                  {scenario !== undefined && <RunForm key={scenario.id} scenario={scenario} workspace={workspace}
+                    dirty={editor.draft?.target.kind === 'scenarios' && editor.draft.target.id === scenario.id && editor.dirty}
+                    runs={runs} openRuns={openRuns} />}
+                </EditorView>
+                  : view.kind === 'runs' ? <RunsView runs={runs} workspace={workspace} client={client} />
+                    : view.kind === 'scenario' ? <div className="workspace-view">
+                      {scenario === undefined ? <p>{runText.unavailable}</p> : <>
+                        <header className="page-heading row">
+                          <div><h1>{scenario.name}</h1><code>{scenario.id}</code></div>
+                          <button type="button" className="button" onClick={() => edit({ kind: 'scenarios', id: scenario.id })}>
+                            {editText.edit}
+                          </button>
+                        </header>
+                        <RunForm key={scenario.id} scenario={scenario} workspace={workspace}
+                          dirty={editor.draft?.target.kind === 'scenarios' && editor.draft.target.id === scenario.id && editor.dirty}
+                          runs={runs} openRuns={openRuns} />
+                        <SavedSteps key={`${scenario.id}-${workspace.revision}`} client={client} scenarioId={scenario.id} revision={workspace.revision} />
+                      </>}
+                    </div>
+                      : view.kind === 'scenarios' ? <div className="workspace-view">
+                        <header className="page-heading"><h1>{text.scenarios}</h1></header>
+                        <section className="panel" aria-label={text.scenarios}>
+                          {workspace.scenarios.length === 0 && <p className="panel-body">{editText.scenariosEmpty}</p>}
+                          <ul className="collection">{workspace.scenarios.map((scenario) => {
+                            const latest = runs.records.find((run) => run.scenarioId === scenario.id);
+                            return <li key={scenario.id}>
+                              <button className="service-link" type="button" onClick={() => navigate({ kind: 'scenario', id: scenario.id })}>
+                                <span><strong>{scenario.name}</strong><code>{scenario.id}</code></span>
+                                <span className="muted">{scenario.stepCount} {editText.stepCount}
+                                  {latest !== undefined && <small className="latest-run">{runText.lastRun} · {describeRun(latest)}</small>}
+                                </span>
+                              </button>
+                            </li>;
+                          })}</ul>
+                        </section>
+                      </div>
+                        : <div className="workspace-view"><WorkspaceView workspace={workspace} view={view.kind} open={open} />
+                          {workspace.ownedListeners.filter((listener) => !workspace.services.some(({ id }) => id === listener.serviceId))
+                            .map((listener) => <div key={listener.id} className="listener panel">
+                              <strong>{listener.serviceId}</strong><code>{listener.revision}</code>
+                              <button type="button" className="button" onClick={() => {
+                                void client.stopOwned(listener.id).then(() => refreshWorkspace(client)).catch((error: unknown) =>
+                                  setRefreshProblem(describe(error).message));
+                              }}>{text.stop}</button>
+                            </div>)}
+                        </div>}
       </main>
     </div>
   </>;

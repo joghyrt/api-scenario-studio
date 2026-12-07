@@ -2,6 +2,12 @@
 
 Threat model: a malicious website on the user's browser, untrusted imported workspace or spec, malicious mock request, hostile response content, compromised dependency, oversized payload, concurrent edit, and accidental exposure of local data. This is a local development tool, not a production security boundary or general proxy.
 
+## M4.2 local edit and run authority
+
+Launcher root selection grants read access. Explicit activation applies to the selected root and launcher session. Save authorizes the captured target, revision, attempt and exact draft through Storage, with revision and selected-byte checks, portable file eligibility and writer coordination. Ordinary parent-inherited Windows access, local folder requirements and unsupported metadata remain part of the confirmation. An uncertain save preserves the draft and reports the applicable recovery state.
+
+The existing Host, Origin, Fetch Metadata, bearer and CSRF controls apply before scoped UTF-8 body admission. One edit upload and one Storage acquisition can be active. Session-owned editor, listener, attempt and run IDs are scoped handles. Run summaries include request IDs for response reconciliation. Retained detail permits bounded structural diagnostics and explicitly approved result fields. It excludes paths, unrestricted HTTP traffic, raw state, captured values and private replay evidence. The mandatory fresh M6.1 security and dependency review still applies. [Transport, projection and resource limits](25-m42-architecture-proposal.md#e-proposed-control-api-contracts)
+
 ## Foundation CI controls
 
 The workflow uses standard hosted runners, a read-only contents token and reviewed official actions pinned to full commit SHAs. Checkout disables credential persistence. Pull requests use the regular `pull_request` event without repository secrets. Shell steps use fixed commands. The matrix runs without fail-fast, and a newer revision has its own concurrency group.

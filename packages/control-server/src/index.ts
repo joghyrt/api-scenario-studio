@@ -29,6 +29,7 @@ export type {
   OwnedListener,
   ProbeResult,
   SaveReceipt,
+  ScenarioDefinitionView,
   ServiceDetails,
   ServiceRequests,
   ServiceSummary,
@@ -131,7 +132,7 @@ export async function startControlServer(workspacePath: string, assets?: StudioA
       ownedListeners: [...listeners.values()].map((owned) => describe(owned)),
       ...workspace.presentation(),
     };
-    return reply.send(result);
+    return reply.type('application/json; charset=utf-8').send(serializeDefinition(result));
   }
 
   function release(owned: Listener): void {

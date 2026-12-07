@@ -39,7 +39,12 @@ function BodyFields({ form, node }: { form: Form; node: DraftObject }) {
         const next = event.currentTarget.value;
         if (next === '') form.change(writeMember(form.source, node, selected, undefined));
         else {
-          const value = next === 'body' ? 'null' : '{"kind":"literal","value":null}';
+          const current = member(node, selected);
+          const isLiteralNode = readString(form.source, member(current, 'kind')) === 'literal';
+          const literal = isLiteralNode ? member(current, 'value') : undefined;
+          const value = next === 'body'
+            ? literal === undefined ? 'null' : raw(form.source, literal)
+            : `{"kind":"literal","value":${current === undefined ? 'null' : raw(form.source, current)}}`;
           form.change(writeMember(form.source, node, next, value, selected));
         }
       }}>

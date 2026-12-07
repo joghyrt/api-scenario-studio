@@ -45,6 +45,10 @@ Controlled copies of checkout cover service and scenario edits, manifest reorder
 
 ## Product acceptance criteria
 
+### M4.2 editing and execution evidence
+
+The Control suite covers exact-byte and revision conflicts, unchanged and formatting-only saves, admission at the UTF-8 and canonical caps, interrupted uploads, the ingress deadline, owned listener pinning, refusal before a third publication, request-ID deduplication, bounded retention and shared-runner cancellation. The browser suite covers editing activation, exact JSON and lost receipt recovery, stale Current and Draft review, keyboard reorder, saved checkout execution, CLI parity, typed replay, expired history and offline responsive use. Projection and peak RSS are measured separately from the retained serialized-byte budget. [Increment results and measurements](implementation-status.md#m42a-local-checkpoint)
+
 ### M3.1 acceptance coverage
 
 | Scope | Evidence |
