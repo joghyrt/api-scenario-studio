@@ -808,6 +808,12 @@ The Control server accepts explicit editing activation on first editor acquisiti
 
 Windows x64 verification on Node.js 22.21.0 and npm 10.9.4 passed 511 tests, with one POSIX-only skip, zero lint warnings and passing declaration checks. The Control tests used disposable copies for selected-byte and revision drift, invalid draft diagnostics, unchanged and formatting-only saves, signed zero, null and Unicode preservation, byte-stable strong ETags, pinned probes, removal followed by owned Stop, and refusal to publish a third snapshot. Socket tests exercised 1 MiB ingress, canonical output at the cap and one byte over, fatal UTF-8, interrupted upload release and the five-second ingress bound.
 
+## M4.2b local checkpoint
+
+The Control registry admits the saved revision to the shared runner and retains the client request ID. Repeat and cancellation join owned records within the session. Result detail includes the allowlisted decisions, first failures, configured operation counts, capture batch status and Profile 1 identity. The checkout Control run returned 200, 503 and 200 with four passing assertions. The typed replay reference matched across independent Control invocations and exact repeat.
+
+The synthetic 200-step projection with 64-character IDs, first failures and bounded template metadata measured 144,992 bytes of mandatory output and 177,742 bytes with indexed outcomes. A dedicated Windows x64 process reported peak RSS of 147,776 KiB with 8,388,636 fixture bytes per snapshot, a leased retiring snapshot, a transient confined acquisition and four active runs. The RSS includes the process, temporary acquisitions and the active runtime contexts. Exact retained bytes are accounted separately.
+
 ## M4.1 local checkpoint
 
 The local changes are on `feat/m4-01-studio-shell` for independent review. The verified source increment covers the formatter and the protected Control API. The Vite/Lightning CSS gate blocks the React shell and associated browser acceptance. [Dependency review and advisory disposition](24-m41-dependency-review.md) · [ADR-023](16-decisions.md#adr-023--studio-control-boundary)

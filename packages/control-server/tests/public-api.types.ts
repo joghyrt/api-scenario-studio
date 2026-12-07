@@ -3,6 +3,8 @@ import type {
   ControlSession,
   EditorOpening,
   ListenerStatus,
+  RunDetail,
+  RunStep,
   SaveReceipt,
   ServiceDetails,
   StudioAssets,
@@ -39,3 +41,15 @@ function savedRevision(receipt: SaveReceipt): string | undefined {
 const opening: EditorOpening = { editorId: 'opaque', revision: 'revision' };
 // @ts-expect-error A pending receipt does not acknowledge a revision.
 const pending: SaveReceipt = { attemptId: 'opaque', status: 'pending', revision: 'revision' };
+
+function firstCaptureFailure(step: RunStep) {
+  return step.status === 'capture_failed' ? step.captures.firstFailure?.code : undefined;
+}
+
+function fingerprint(run: RunDetail) {
+  if (run.phase === 'settled' && 'replay' in run && run.replay.eligible) return run.replay.fingerprint;
+  return undefined;
+}
+
+// @ts-expect-error Skipped steps include no observed HTTP response.
+const skipped: RunStep = { stepId: 'other', status: 'skipped', observedStatus: 200 };

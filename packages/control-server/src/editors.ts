@@ -20,7 +20,6 @@ interface Editor {
 const idle = 30 * 60 * 1000;
 const handlePattern = /^[0-9a-f]{32}$/u;
 const revisionPattern = /^"[0-9a-f]{64}"$/u;
-export const identifierPattern = /^[a-z][a-z0-9-]{0,62}$/u;
 
 export function newHandle(): string {
   return randomBytes(16).toString('hex');

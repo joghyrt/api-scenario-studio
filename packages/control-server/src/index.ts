@@ -12,6 +12,7 @@ import type {
 } from './api.js';
 import { isHandle, newHandle, registerEditors, serializeDefinition } from './editors.js';
 import { probeListener, probePath } from './probe.js';
+import { registerRuns } from './runs.js';
 import { createSecurity, fail, host, maxHeaderBytes } from './security.js';
 import { createWorkspace } from './workspace.js';
 import type { SnapshotLease } from './workspace.js';
@@ -33,6 +34,24 @@ export type {
   ServiceSummary,
   WorkspaceOverview,
 } from './api.js';
+export type {
+  OutcomeList,
+  RunAssertion,
+  RunCapture,
+  RunControlFailure,
+  RunDetail,
+  RunIdentity,
+  RunList,
+  RunReplay,
+  RunRequest,
+  RunStep,
+  RunSummary,
+  RunTemplateDiagnostic,
+  RunTerminal,
+  SafeDecision,
+  ScenarioList,
+  SettledRunDetail,
+} from './run-api.js';
 
 export interface StudioAssets {
   readonly html: string;
@@ -287,12 +306,15 @@ export async function startControlServer(workspacePath: string, assets?: StudioA
   });
 
   const editors = registerEditors(app, workspace, security);
+  const runs = registerRuns(app, workspace);
 
   function close(): Promise<void> {
     closing ??= (async () => {
       editors.stop();
+      const storage = workspace.close();
+      const executions = runs.close();
       for (const { probe } of listeners.values()) probe?.abort.abort();
-      const operations = [app.close(), workspace.close(), ...[...listeners.values()].map(stopListener)];
+      const operations = [app.close(), storage, executions, ...[...listeners.values()].map(stopListener)];
       const results = await Promise.allSettled(operations);
       for (const owned of listeners.values()) release(owned);
       workspace.release();

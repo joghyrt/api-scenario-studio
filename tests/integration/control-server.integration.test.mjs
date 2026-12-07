@@ -4,12 +4,15 @@ import { randomBytes } from 'node:crypto';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createConnection } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { resourceUsage } from 'node:process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startControlServer } from '@api-scenario-studio/control-server';
 import { serializeCanonicalJson } from '@api-scenario-studio/storage';
+import { projectRun } from '../../packages/control-server/dist/run-projection.js';
 import { makeProbeWorkspace, previewSecrets } from '../fixtures/studio-probe.mjs';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
@@ -588,4 +591,205 @@ test('Control meters exact edit bytes and releases an interrupted or timed-out u
     }
     assert.equal((await (await send(path, 'POST', headers, editor.text)).json()).status, 'valid');
   }
+});
+
+async function settled(send, runId) {
+  const end = performance.now() + 8_000;
+  while (performance.now() < end) {
+    const response = await send(`/runs/${runId}`);
+    assert.equal(response.status, 200);
+    const detail = await response.json();
+    if (detail.phase === 'settled') return detail;
+    await delay(20);
+  }
+  assert.fail('The owned run did not settle.');
+}
+
+function runAdmission(send, input, requestId = attempt()) {
+  return send('/runs', 'POST', { 'content-type': 'application/json', 'x-studio-run-request': requestId }, JSON.stringify(input));
+}
+
+test('Control reconciles distinct request IDs, preserves real checkout outcomes and retains slots through cancellation', { timeout: 25_000 }, async (t) => {
+  const directory = await editableCheckout(t);
+  const paymentsPath = join(directory, 'services/payments.json');
+  const payments = JSON.parse(await readFile(paymentsPath, 'utf8'));
+  payments.rules[0].response.delayMs = 450;
+  await writeFile(paymentsPath, JSON.stringify(payments));
+  const { send, server } = await editingClient(t, directory);
+  const { revision, scenarios } = await (await send('/scenarios')).json();
+  assert.deepEqual(scenarios.map(({ id }) => id), ['checkout-recovery']);
+  const input = { scenarioId: 'checkout-recovery', revision, seed: 7 };
+  const keys = Array.from({ length: 4 }, attempt);
+  const admitted = [];
+  for (const key of keys) {
+    const response = await runAdmission(send, input, key);
+    assert.equal(response.status, 202);
+    admitted.push(await response.json());
+  }
+  const repeat = await runAdmission(send, input, keys[0]);
+  assert.equal(repeat.status, 202);
+  assert.equal((await repeat.json()).id, admitted[0].id);
+  assert.equal(new Set(admitted.map(({ id }) => id)).size, 4);
+  assert.deepEqual((await (await send('/runs')).json()).runs.map(({ requestId }) => requestId), [...keys].reverse());
+  await expectError(await runAdmission(send, { ...input, seed: 8 }, keys[0]), 409, 'RUN_REQUEST_CONFLICT');
+  await expectError(await runAdmission(send, input), 429, 'RUN_CAPACITY');
+  const cancel = await send(`/runs/${admitted[3].id}/cancel`, 'POST');
+  assert.equal(cancel.status, 202);
+  assert.equal((await cancel.json()).phase, 'cancelling');
+  assert.equal((await settled(send, admitted[3].id)).outcome.status, 'cancelled');
+
+  const detail = await settled(send, admitted[0].id);
+  assert.equal(detail.outcome.status, 'passed');
+  assert.deepEqual(detail.steps.map(({ observedStatus }) => observedStatus), [200, 503, 200]);
+  assert.equal(detail.steps.reduce((count, item) => count + item.assertions.passed, 0), 4);
+  assert.deepEqual(detail.steps[1].decision.configuredEffectCounts, { set: 1 });
+  assert.equal(detail.steps[1].decision.matchedRuleId, 'temporary-failure');
+  assert.equal((await runAdmission(send, input, keys[0])).status, 200);
+  for (const body of [
+    '{"scenarioId":"checkout-recovery","scenarioId":"checkout-recovery"}',
+    '\ufeff{}',
+  ]) {
+    await expectError(await send('/runs', 'POST', { 'content-type': 'application/json', 'x-studio-run-request': attempt() }, body), 400, 'INVALID_REQUEST');
+  }
+  await expectError(await runAdmission(send, { ...input, extra: true }), 422, 'INVALID_RUN_OPTIONS');
+  await expectError(await runAdmission(send, { ...input, revision: '0'.repeat(64) }), 409, 'RUN_REVISION_MISMATCH');
+  await server.close();
+});
+
+test('Control repeats the typed Profile 1 reference and evicts settled results in settlement order', { timeout: 25_000 }, async (t) => {
+  const typed = fileURLToPath(new URL('../../examples/typed-replay/', import.meta.url));
+  const { send } = await editingClient(t, typed);
+  const { revision } = await (await send('/scenarios')).json();
+  const input = { scenarioId: 'typed-replay', revision };
+  const started = await (await runAdmission(send, input)).json();
+  const original = await settled(send, started.id);
+  const fingerprint = '486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3';
+  assert.equal(original.replay.fingerprint, fingerprint);
+  assert.ok(original.steps.some(({ captureBatch }) => captureBatch === 'committed'));
+  const repeated = await send(`/runs/${started.id}/replay`, 'POST', { 'x-studio-run-request': attempt() });
+  assert.equal(repeated.status, 202);
+  assert.equal((await settled(send, (await repeated.json()).id)).replay.fingerprint, fingerprint);
+  for (let index = 0; index < 15; index += 1) {
+    const next = await (await runAdmission(send, input)).json();
+    assert.equal((await settled(send, next.id)).replay.fingerprint, fingerprint);
+  }
+  assert.equal((await (await send('/runs')).json()).runs.length, 16);
+  await expectError(await send(`/runs/${original.id}`), 404, 'RUN_NOT_FOUND');
+});
+
+test('Control maximum projection keeps mandatory details and never copies unapproved runtime properties', (t) => {
+  const scenarioId = 's'.repeat(64);
+  const revision = 'a'.repeat(64);
+  const matchedRuleId = 'r'.repeat(64);
+  const meta = { id: 'b'.repeat(32), requestId: 'c'.repeat(32), scenarioId, revision, phase: 'running', elapsedMs: 600_000 };
+  const steps = Array.from({ length: 200 }, (_, index) => {
+    const indexed = Array.from({ length: 64 }, (_entry, item) => ({
+      status: item === 63 ? 'failed' : 'passed',
+      index: item,
+      code: 'JSON_BODY_UNSUPPORTED',
+      secretValue: 'withhold-value',
+    }));
+    return {
+      status: 'capture_failed',
+      code: 'JSON_BODY_UNSUPPORTED',
+      stepId: `${'s'.repeat(60)}${String(index).padStart(4, '0')}`,
+      observedStatus: 503,
+      assertions: indexed,
+      captures: indexed,
+      decision: {
+        kind: 'matched',
+        matchedRuleId,
+        correlationId: '00000000-0000-0000-0000-000000000000',
+        sequencePosition: 127,
+        privateEvidence: 'withhold-decision',
+      },
+    };
+  });
+  steps[199] = {
+    stepId: steps[199].stepId,
+    status: 'infrastructure_error',
+    observedStatus: 500,
+    code: 'HTTP_FAILED',
+    decision: {
+      kind: 'engine_error',
+      matchedRuleId,
+      correlationId: steps[0].decision.correlationId,
+      code: 'HTTP_FAILED',
+      templateDiagnostic: { category: 'HTTP_ADMISSION', location: { field: 'headerTemplates', component: 'occurrence', index: 127 } },
+    },
+  };
+  const result = {
+    formatVersion: 1,
+    executionVersion: 1,
+    scenarioId,
+    revision,
+    steps,
+    status: 'infrastructure_error',
+    code: 'CLEANUP_FAILED',
+    originalOutcome: { status: 'timed_out', code: 'RUN_TIMEOUT' },
+    replay: {
+      eligible: true,
+      profileVersion: 1,
+      fingerprint: 'd'.repeat(64),
+      privateEvidence: 'withhold-replay',
+      identity: { scenarioId, revision, seed: 0xffffffff, executionVersion: 1, logicalStart: '2026-01-01T00:00:00.000Z' },
+    },
+  };
+  const snapshot = {
+    getScenario: () => ({ steps: steps.map(() => ({ request: { serviceId: 'synthetic' } })) }),
+    getService: () => ({ rules: [{ id: matchedRuleId, effects: [{ op: 'set' }, { op: 'increment' }, { op: 'remove' }] }] }),
+  };
+  const mandatory = projectRun(meta, result, snapshot, 0);
+  const bounded = projectRun(meta, result, snapshot);
+  assert.equal(bounded.detail.steps.length, 200);
+  assert.equal(bounded.detail.steps[198].captures.firstFailure.index, 63);
+  assert.equal(bounded.detail.steps[198].captures.omitted, 64);
+  assert.equal(bounded.detail.steps[198].captureBatch, 'not-committed');
+  assert.equal(bounded.detail.steps[199].decision.templateDiagnostic.location.index, 127);
+  assert.equal(bounded.text.includes('withhold-'), false);
+  assert.ok(mandatory.bytes <= 224 * 1024);
+  assert.ok(bounded.bytes <= 256 * 1024);
+  t.diagnostic(`Mandatory projection ${mandatory.bytes} bytes. Retained result ${bounded.bytes} bytes.`);
+});
+
+test('Control qualifies snapshot overlap, a confined acquisition and four active runs', { timeout: 40_000 }, async (t) => {
+  const directory = await editableCheckout(t);
+  const manifestPath = join(directory, 'studio.json');
+  const paymentsPath = join(directory, 'services/payments.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const scenarioPath = join(directory, manifest.scenarios[0]);
+  const scenario = JSON.parse(await readFile(scenarioPath, 'utf8'));
+  const payments = JSON.parse(await readFile(paymentsPath, 'utf8'));
+  payments.rules[0].response.delayMs = 10_000;
+  for (const step of scenario.steps) step.request.timeoutMs = 20_000;
+  await writeFile(paymentsPath, JSON.stringify(payments));
+  await writeFile(scenarioPath, JSON.stringify(scenario));
+  const large = Array.from({ length: 4 }, (_, index) => `fixtures/large-${index}.json`);
+  manifest.fixtures.push(...large);
+  const content = JSON.stringify(['a'.repeat(1024 * 1024), 'b'.repeat(1024 * 1024)]);
+  await Promise.all(large.map((path) => writeFile(join(directory, path), content)));
+  await writeFile(manifestPath, JSON.stringify(manifest));
+
+  const { send, server } = await editingClient(t, directory);
+  assert.equal((await send(catalog + '/start', 'POST')).status, 200);
+  const initial = await (await send('/workspace')).json();
+  await writeFile(manifestPath, JSON.stringify({ ...manifest, name: 'Large refreshed workspace' }));
+  const refreshed = await send('/workspace/refresh', 'POST');
+  assert.equal(refreshed.status, 200);
+  const { revision, ownedListeners } = await refreshed.json();
+  assert.notEqual(revision, initial.revision);
+  assert.equal(ownedListeners[0].revision, initial.revision);
+
+  for (let index = 0; index < 4; index += 1) {
+    const response = await runAdmission(send, { scenarioId: scenario.id, revision });
+    assert.equal(response.status, 202);
+    await response.json();
+  }
+  const editor = await send(catalog + '/editors', 'POST', { 'if-match': `"${revision}"`, 'x-studio-editing': 'activate' });
+  assert.equal(editor.status, 201);
+  assert.equal((await (await send('/runs')).json()).runs.filter(({ phase }) => phase === 'running').length, 4);
+  const peak = resourceUsage().maxRSS;
+  await server.close();
+  await assert.rejects(get(ownedListeners[0].listener.url + '/products/1'));
+  t.diagnostic(`Peak RSS ${peak} KiB with ${large.length * Buffer.byteLength(content)} fixture bytes per snapshot and four active runs.`);
 });
