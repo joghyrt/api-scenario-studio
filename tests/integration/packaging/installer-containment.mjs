@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { npmCliPath } from '../../../scripts/release/process.mjs';
@@ -46,6 +46,13 @@ export function installerContainment({ prefix, session, outside }) {
   }
   assert.equal(process.platform, 'linux', 'No installer containment profile for this platform');
   const command = systemExecutable('/usr/bin/bwrap');
+  // npm resolves the user's home even with explicit config and cache paths.
+  // Give libc only the sandbox user record and its owned session directory.
+  assert.doesNotMatch(session, /[:\r\n]/u, 'Unsupported Linux installer session path');
+  const passwd = join(session, 'passwd');
+  writeFileSync(passwd, 'studio-installer:x:' + process.getuid() + ':' + process.getgid() + '::' + session + ':/usr/sbin/nologin\n', {
+    flag: 'wx',
+  });
   const toolPaths = [dirname(node), dirname(dirname(realpathSync(npmCliPath())))];
   const mounts = [...new Set(toolPaths)].filter((path) => path !== '/usr' && !path.startsWith('/usr/'))
     .flatMap((path) => ['--ro-bind', path, path]);
@@ -54,13 +61,14 @@ export function installerContainment({ prefix, session, outside }) {
     '--die-with-parent', '--new-session', '--cap-drop', 'ALL', '--disable-userns',
     '--ro-bind', '/usr', '/usr', '--ro-bind-try', '/lib', '/lib', '--ro-bind-try', '/lib64', '/lib64',
     '--ro-bind-try', '/etc/ld.so.cache', '/etc/ld.so.cache', ...mounts,
+    '--ro-bind', passwd, '/etc/passwd',
     '--proc', '/proc', '--dev', '/dev', '--dir', outside,
     '--bind', prefix, prefix, '--bind', session, session, '--remount-ro', '/', '--chdir', outside,
   ];
   return { kind: 'bubblewrap', launch: (args) => ({ command, args: [...namespace, '--', node, ...args] }) };
 }
 
-export function containmentProbe({ prefix, outside, registry }) {
+export function containmentProbe({ prefix, session, outside, registry }) {
   const owned = join(prefix, '.containment-target');
   const link = join(prefix, '.containment-link');
   const denied = join(outside, '.containment-denied');
@@ -69,6 +77,9 @@ export function containmentProbe({ prefix, outside, registry }) {
     "import assert from 'node:assert/strict';",
     "import { readFile, symlink, unlink, writeFile } from 'node:fs/promises';",
     "import { connect } from 'node:net';",
+    "import { homedir } from 'node:os';",
+    "import process from 'node:process';",
+    `if (process.platform === 'linux') assert.equal(homedir(), ${JSON.stringify(session)});`,
     `await writeFile(${JSON.stringify(owned)}, 'owned', { flag: 'wx' });`,
     `await symlink('.containment-target', ${JSON.stringify(link)});`,
     `assert.equal(await readFile(${JSON.stringify(link)}, 'utf8'), 'owned');`,

@@ -161,7 +161,7 @@ function installation(input, outside, registry, id, archive) {
     prefix, pkg, env,
     async preflight() {
       if (windows) return containment.kind;
-      const { observed } = spawnContained(containmentProbe({ prefix, outside, registry }), containment.kind + ' preflight');
+      const { observed } = spawnContained(containmentProbe({ prefix, session, outside, registry }), containment.kind + ' preflight');
       const { code, stderr } = await observed.result;
       assert.equal(code, 0, containment.kind + ' installer containment unavailable: ' + stderr);
       return containment.kind;
