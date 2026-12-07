@@ -1,6 +1,6 @@
 # M6.1 — Distributable MVP architecture proposal
 
-**Status** Architecture approved with conditions on 2026-12-07 at reviewed head `f7ccfdd2d6e01ecd4b68a9b8953eb61a5090dca4`. M6.1a qualification and M61-R01 maintenance have independent acceptance. The maintainer approved M6.1b for restricted internal packaging. M6.1c and M6.1d await separate implementation approval. [ADR-027](16-decisions.md#adr-027--release-artifact-and-distribution-boundary) · [Independent review PR](https://github.com/joghyrt/api-scenario-studio/pull/20)
+**Status** Architecture approved with conditions on 2026-12-07 at reviewed head `f7ccfdd2d6e01ecd4b68a9b8953eb61a5090dca4`. M6.1a qualification and M61-R01 maintenance have independent acceptance. Independent review accepted M6.1b for restricted internal packaging and closed M61B-R01 through M61B-R05. The maintainer approved M6.1c for restricted internal implementation after M6.1b integration. M6.1d awaits separate approval. Public release remains blocked. [M6.1b acceptance](30-m61b-internal-packaging.md#final-independent-acceptance) · [ADR-027](16-decisions.md#adr-027--release-artifact-and-distribution-boundary) · [Independent review PR](https://github.com/joghyrt/api-scenario-studio/pull/20)
 
 ## Accepted product baseline
 
@@ -125,6 +125,8 @@ npm.cmd ls --prefix "$studioHome" --depth=0
 Treat each prefix in the examples as a clean per-user version directory. Use an owned application directory under the user's local application data on Windows, application support on macOS, or data home on Linux. Keep workspaces in separately user-selected directories. Copy synthetic `checkout` and `typed-replay` from `<prefix>/node_modules/api-scenario-studio/examples/` before editing.
 
 For upgrades, use a fresh candidate directory, verify the archive, install and run the installed shim against writable copies. Confirm package version, exact graph, workspace byte preservation, schema admission and replay compatibility. Close old Studio and CLI processes before retiring their installation. Select the new version only after its checks pass. An interrupted or failed install leaves the earlier version available at its explicit shim path. Retain the failed directory for diagnosis or remove only that identified installation directory and retry in a fresh directory. Recover by invoking the earlier qualified shim. Test selection, failed upgrade, partial staging, recovery, removal and clean reinstall on all three platforms. For normal removal, stop the selected version's processes, run the qualified npm's `uninstall --prefix <prefix> --offline --ignore-scripts --no-audit api-scenario-studio` and verify dependency and shim removal. Keep administrator access, global state changes, shell startup changes and workspace writes out of this procedure.
+
+The accepted M6.1b evidence covers platform-local builds and same-version sibling recovery under the reviewed internal containment profiles. The canonical same-archive matrix and cross-version upgrade qualification remain release gates. [Artifact and installed evidence](30-m61b-internal-packaging.md#final-independent-acceptance)
 
 ## M6.1c — Release docs and product acceptance
 

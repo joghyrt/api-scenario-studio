@@ -50,6 +50,39 @@ The local Windows session used a medium-integrity token without the Administrato
 
 The first containment trial at `503363ceb89d510ea2f4b7dd837ccd108d787591` passed on Windows and macOS. Ubuntu verified Bubblewrap and stopped before running npm because the runner denied loopback setup inside the network namespace. The macOS Seatbelt job installed and invoked the real npm executable link, checked four in-prefix relative links and observed 2,317 ordinary files at 0644 and four at 0755. Its locally built archive was 1,419,363 bytes compressed with SHA-256 `995741ffec8701c062b9a2fa52367cb5aa54f413e0a1233b462c3a5c5a0421da`. Both successful jobs interrupted npm after observing the exact 11,357-byte shipped `LICENSE` and recovered in sibling prefixes. [First containment trial](https://github.com/joghyrt/api-scenario-studio/actions/runs/47918545757)
 
+### Final independent acceptance
+
+The reviewer approved PR #22 and closed M61B-R01 through M61B-R05 at head `b8648cd1373ccc86e531800881c488c93de0c0b7`, based on main `067994b57538b45df23bf30c681d61e45cd4e5e5`. The reviewed head and GitHub's temporary merge commit `0f00c28ddb707d4cc1b7fad04cc4cda5120ac9da` share Git tree `fb7a968e083cd8333f57db0c26889b96bdcd5faf`. All five required hosted checks passed on attempt 1. M6.1b is accepted for restricted internal packaging. [PR #22](https://github.com/joghyrt/api-scenario-studio/pull/22) · [Hosted verification](https://github.com/joghyrt/api-scenario-studio/actions/runs/47921079124)
+
+| Finding | Independent disposition |
+|---|---|
+| M61B-R01 | Accepted and closed. The platform-specific containment and preflights passed within the trusted internal boundary. |
+| M61B-R02 | Accepted and closed. |
+| M61B-R03 | Accepted and closed. |
+| M61B-R04 | Accepted and closed. The runtime SBOM passed official structural validation with the three approved inputs. |
+| M61B-R05 | Accepted and closed. |
+
+| Hosted job | Reviewed result |
+|---|---|
+| Verify (windows-2025) | 534 project tests passed with one platform skip. Packaging integration, 17 guarded Control cases and 12 browser cases passed. |
+| Verify (ubuntu-24.04) | 533 project tests passed with two platform skips. Packaging integration, 17 guarded Control cases and 12 browser cases passed. |
+| Verify (macos-15) | 533 project tests passed with two platform skips. Packaging integration, 17 guarded Control cases and 12 browser cases passed. |
+| Model on Node.js 22.21.0 | 412 compiled cases passed with two platform skips. All six loader guard cases passed. |
+| Dependency audit and development SBOM | Full and runtime audits reported zero known findings. The development SBOM contains 175 components and 290 dependency edges. |
+
+The independent local Windows coverage run reported 96.18% lines, 89.68% branches and 97.51% functions for the selected compiled packages.
+
+| Platform-local archive | Compressed bytes | Inflated bytes | Files | SHA-256 |
+|---|---:|---:|---:|---|
+| Windows x64 | 1,419,358 | 9,423,360 | 2,321 | `5f45ed486e24239c971dbc72be2b0771a2111e8ed986d2e27b8a748ae233161a` |
+| Ubuntu x64 and macOS ARM64 | 1,419,363 | 9,423,360 | 2,321 | `995741ffec8701c062b9a2fa52367cb5aa54f413e0a1233b462c3a5c5a0421da` |
+
+The Windows archive recorded mode 0644 on every file. Its runtime SBOM SHA-256 is `1c1d9b938b8c95561795385b0a1257f1a715e1e3b2de0de6b9f277e7b69814ae`. Ubuntu and macOS produced matching file inventories with SHA-256 `4ec1df1af9827ab5e61a301fb2ad91728467ff50017b1854b39eafe3dc36a3bb` and matching runtime SBOMs with SHA-256 `c7d4d9c52949ef8f63d6650b20058d98a5444b1093316074dbc41176fcb98e74`. Each runtime SBOM contains 73 components and 100 edges and binds the exact archive, inventory and shipped dependency evidence. The POSIX archive had 2,320 files at mode 0644 and one at 0755. The installed POSIX application had 2,317 files at mode 0644 and four at 0755.
+
+All three profiles passed the exact installed file, executable target and wrapper checks and invoked Studio through the installed command. Verification covered four relative executable links per POSIX profile and twelve shim files on Windows. The POSIX preflights verified permitted owned writes, relative links, denied outside writes and denied host sentinel connections. All three profiles recorded zero installer registry connections and requests. Each interruption gate verified the exact shipped 11,357-byte `LICENSE` before terminating npm. Sibling verification, cleanup, removal, reinstall and byte preservation of the user workspaces passed. This recovery evidence covers installations of the same version.
+
+Windows qualification retains the Node.js Permission Model for trusted installer code. It provides no malicious-code sandbox or network-denial policy at the pinned runtime. The hosted administrative profile and the standard-user local result are separate observations. Ubuntu qualification retains the reviewed Bubblewrap executable and vendor AppArmor profile. macOS retains the parameterized Seatbelt profile. Their exact inputs, checks and platform limitations remain applicable. [Containment decisions and checksums](16-decisions.md#m61b-r01-installer-containment-trial) · [SBOM input checksums](16-decisions.md#m61b-r04-official-schema-inputs)
+
 ## Release gates
 
 Independent local builds can establish file identity and raw archive reproducibility for the measured toolchain and platform. Each existing CI runner builds and installs its own bytes. The same canonical archive still needs approved restricted transfer and installation on Windows x64, Ubuntu x64 and macOS ARM64. The current npm pin is approved for the trusted internal workflow only.

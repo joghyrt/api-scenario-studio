@@ -6,6 +6,8 @@ API Scenario Studio is a proposed open-source workbench for building reproducibl
 
 Start a stateful HTTP mock or run a scenario with typed captures, templates and deterministic replay from a validated Workspace v1 directory. Storage also supports coordinated saves of one existing JSON definition and rejects stale edits while preserving the draft. [Implementation status](docs/implementation-status.md) · [MVP roadmap](docs/23-product-first-mvp.md)
 
+The verified npm package is qualified for restricted internal use. Public installation remains pending. [Internal packaging acceptance](docs/30-m61b-internal-packaging.md#final-independent-acceptance)
+
 ## Development prerequisites
 
 Use Node.js **22.21.0** and its bundled npm **10.9.4** for development and CI. The application runtime and workspace packages support Node.js `>=22.21.0 <23.0.0`. `.node-version`, `.nvmrc` and the `packageManager` field record the exact toolchain versions. Automatic selection depends on the tools installed in your environment. The root lockfile pins **TypeScript 6.0.3**, **ESLint 10.16.0**, **@eslint/js 10.0.1**, **typescript-eslint 8.74.0** and **globals 17.15.0** as development dependencies.
