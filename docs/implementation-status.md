@@ -1,6 +1,6 @@
 # Implementation status
 
-- **Current phase** M4.1 Studio Shell and M3.2 Typed Captures, Templates and Deterministic Replay independently accepted. [M4.1 acceptance](#m41-final-independent-acceptance) · [M3.2 acceptance](#m32-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
+- **Current phase** M4.2 Editing and Run Results independently accepted. [M4.2 acceptance](#m42-final-independent-acceptance) · [Approved product roadmap](23-product-first-mvp.md)
 - **M0.01 and M0.01a status** Reviewed and accepted by the maintainer through the M0.02 task submission
 - **M0.02 status** Reviewed and accepted by the maintainer through the M0.03 task submission
 - **M0.03 status** Reviewed and accepted by the maintainer through the M0.04 task submission
@@ -52,7 +52,7 @@ The maintainer accepted Node.js 22.21.0 and npm 10.9.4 for development and CI an
 | M1 File model + storage | Validated manifest, service and scenario files, canonical serialization, revision checks and atomic writes | Private coordination is merged. The approved portable public save and recovery are implemented in the M1 completion change. [M1.05 final closure](#m105-final-closure) · [Public editing](20-workspace-persistence.md#public-editing-in-v01) |
 | M2 HTTP engine + CLI | Request matching, priority, responses and sequences, explanation trace and listener lifecycle | M2.1 was squash-merged in PR #12 and passed all five checks on main. M2.2 adds predicates, configured responses, sequences and bounded request inspection to the shared runtime. [Quickstart](../README.md#start-the-catalog-mock) · [M2.1 main CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47311606085) |
 | M3 State + runner | Isolated contexts, transitions, typed captures, shared templates and deterministic replay | M3.1 and M3.2 independently accepted. [M3.1 acceptance](#m31-final-independent-acceptance) · [M3.2 acceptance](#m32-final-independent-acceptance) |
-| M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | M4.1 accepted for the read-only Studio and Catalog request journey. The remaining M4 tasks and release-level gates are open. [M4.1 acceptance](#m41-final-independent-acceptance) |
+| M4 Visual Studio | Workspace shell, service and scenario editors, timeline, trace, themes and fonts | M4.1 and M4.2 independently accepted. Richer authoring and presentation remain deferred to M4.3. [M4.1 acceptance](#m41-final-independent-acceptance) · [M4.2 acceptance](#m42-final-independent-acceptance) |
 | M5 Contract import | Limited OpenAPI 3.0/3.1 import, preview, diagnostics and schema fixtures | Deferred until after the core MVP |
 | M6 Release readiness | Docs, packages, CI, security, licensing and release process | Planned |
 
@@ -837,6 +837,44 @@ The Windows x64 200-step qualification measured 144,992 bytes of mandatory outpu
 The correction set preserves the lockfile, manifests, schema files, reference workspaces and five hosted jobs. The verified development SBOM contains 174 distinct components and 289 edges. Full and runtime audits reported zero findings, and the isolated production-only install passed the guarded Studio launcher, compiled CLI and local HTTP smoke checks. Browser evidence includes editor validation and conflict review in both themes and all three existing viewports. [Draft PR hosted checks](https://github.com/joghyrt/api-scenario-studio/pull/19/checks)
 
 The first corrective head exposed a test-isolation problem on hosted Linux. The fault test released a physical directory while its recovery entry was still registered for the process. The regression keeps the quarantined directory allocated until suite teardown, so later disposable copies cannot acquire that identity. [First corrective workflow](https://github.com/joghyrt/api-scenario-studio/actions/runs/47847407887)
+
+## M4.2 final independent acceptance
+
+The independent source, architecture and UI review returned **APPROVE** at `812e2680abba49147cd573c4b1cf10ec6427c79c`, based on main `876dc68e104c38a140c3932446a936d5834d105c`. It accepted ADR-026 implementation and M4.2a through M4.2d. All five functional findings are closed, with no remaining blocking findings. [PR #19](https://github.com/joghyrt/api-scenario-studio/pull/19) · [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47848425586)
+
+| Finding | Accepted correction |
+|---|---|
+| M42-R01 | Verified workspace freshness and independent write recovery |
+| M42-R02 | Lossless intermediate input and destructive-change confirmation |
+| M42-R03 | Exact reopened-base review and explicit conflict resolution |
+| M42-R04 | Mutation-aware polling and admission reconciliation |
+| M42-R05 | Actionable field diagnostics and accessible focus |
+
+### Independently confirmed hosted verification
+
+All five required checks passed on attempt 1. Each platform passed 17 guarded Control cases and 12 browser cases. Both dependency audits reported zero known findings. The hosted Ubuntu SBOM recorded 175 components and 290 dependency edges. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47848425586)
+
+| Check | Passed | Platform-specific skips |
+|---|---:|---:|
+| Windows | 519 | 1 |
+| Ubuntu | 518 | 2 |
+| macOS | 518 | 2 |
+| Minimum runtime | 412 compiled cases | 2 |
+| Minimum-runtime loader guard | 6 | 0 |
+
+### Local Windows evidence and execution contracts
+
+The local coverage run passed 387 cases for the selected compiled Model, Validation, Storage, Mock Runtime and Control Server packages. Coverage was 96.18% lines, 89.57% branches and 97.51% functions.
+
+Workspace schema, result format, execution semantics and replay profile all remain at version 1. The maintained typed replay reference is `486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3`. Studio and the compiled CLI agreed on the disposable saved checkout revision `8e565ff855243aaccd806972664dfd9f6ad52c599de6aeb661fc3d649d75c228`, fingerprint `298d7599ecf295e18ae62ca0882809aa6d72965acbd3105b29d7fa18357ca5c6`, HTTP 200, 503 and 200, and four passing assertions. Current and retiring snapshot ownership, exact-draft write authorization, safe result projection and the existing Runtime and Control limits remain in force. [ADR-026](16-decisions.md#adr-026--studio-editing-snapshot-ownership-and-run-results)
+
+The 200-step result qualification measured 144,992 mandatory bytes and 177,742 retained bytes. The overlap workload used 8,388,636 fixture bytes per snapshot. Peak RSS for the whole test process was 149,560 KiB in the dedicated local Windows run. The highest observed hosted peak was 238,828 KiB. These observations establish no maximum application memory guarantee.
+
+### Independent UI acceptance
+
+The independent reviewer downloaded the final archive, verified SHA-256 `8b61461d61295b1920a5e66bbc8f96f90e018aed2947b1b88d033ffa83868855` and inspected all 30 PNGs. The accepted visual implementation covers the service inspector, definition editor, validation diagnostics, conflict review and run results in light and dark themes at 1440 × 900, 1024 × 768 and 390 × 844. Screenshots and automated browser tests provide scoped evidence. Complete WCAG conformance remains unassessed. [Reviewed screenshot archive](https://github.com/joghyrt/api-scenario-studio/actions/runs/47848425586/artifacts/16070854409)
+
+Existing definition and child IDs remain fixed. Optional properties without dedicated removal controls can be removed through Exact draft JSON. Run history is session-only. Exact repeat requires the current verified revision. Retained writer ownership evidence still requires manual recovery. M4.3 retains richer structured authoring and presentation. [Manual writer recovery](21-revision-coordination.md#manual-recovery-for-v01)
 
 ## M4.1 local checkpoint
 

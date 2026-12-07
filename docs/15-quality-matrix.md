@@ -47,6 +47,8 @@ Controlled copies of checkout cover service and scenario edits, manifest reorder
 
 ### M4.2 editing and execution evidence
 
+M4.2a through M4.2d and ADR-026 implementation passed independent acceptance at `812e2680abba49147cd573c4b1cf10ec6427c79c`. All five findings below are closed. All five hosted checks passed on attempt 1, including 17 guarded Control and 12 browser cases on each platform. Q16 Studio and compiled CLI parity is accepted for the saved checkout and eligible replay journey. The reviewer accepted the existing visual implementation after inspecting all 30 PNGs. This evidence covers the tested UI paths and viewports. Complete WCAG conformance and release-level qualification retain their own gates. [Hosted verification](https://github.com/joghyrt/api-scenario-studio/actions/runs/47848425586) · [Acceptance, counts and limitations](implementation-status.md#m42-final-independent-acceptance)
+
 The Control suite covers exact-byte and revision conflicts, unchanged and formatting-only saves, admission at the UTF-8 and canonical caps, interrupted uploads, the ingress deadline, owned listener pinning, refusal before a third publication, request-ID deduplication, bounded retention and shared-runner cancellation. The browser suite covers editing activation, exact JSON and lost receipt recovery, stale Current and Draft review, keyboard reorder, saved checkout execution, CLI parity, typed replay, expired history and offline responsive use. Projection and peak RSS are measured separately from the retained serialized-byte budget. [Increment results and measurements](implementation-status.md#m42a-local-checkpoint)
 
 | Independent review | Regression evidence |

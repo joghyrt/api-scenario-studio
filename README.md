@@ -104,9 +104,9 @@ npm run build
 npm exec --offline -- studio ui ./examples/checkout
 ```
 
-Open the one-time launch link printed by the CLI. Keep the process running while using Studio. The workspace overview links to the read-only service definitions. Open Catalog, start its loopback listener and select **Send request**. The inspector shows the live HTTP status, selected rule, correlation ID and bounded response preview. Use **Stop listener** to release the port. Restart Studio to load edited workspace files or to issue a fresh launch link.
+Open the one-time launch link printed by the CLI and keep the process running while using Studio. Open Catalog, start its loopback listener and select **Send request** on an enabled literal GET rule. The inspector shows the live HTTP status, selected rule, correlation ID and bounded response preview. Use **Stop listener** to release the port. Relaunch Studio to issue a fresh launch link.
 
-The CLI serves the bundled browser assets and local notices. Studio supports an explicit GET to an enabled literal rule on an owned listener. Choose **Edit definition** and confirm the requirements for the selected local folder to validate and save an existing definition. Start **Scenarios** on a saved revision. The **Runs** view shows ordered results and compares retained Profile 1 identities. Studio and the CLI use the same local mock runtime and Scenario Runner. [Control API contract](docs/14-api-cli.md#m42-editing-and-run-routes)
+The CLI serves the bundled browser assets and local notices. Use a disposable checkout copy to try editing. Choose **Edit definition**, select **Activate editing** for the selected local folder, then validate and save an existing definition. Use **Refresh workspace** to load external file changes. Stop and start an affected listener to use the new revision. Run a saved scenario from **Scenarios**. **Runs** shows ordered results and compares retained Profile 1 identities. Run history is session-only, and exact repeat requires the current verified revision. Studio and the compiled CLI use the same local mock runtime and Scenario Runner. [M4.2 acceptance](docs/implementation-status.md#m42-final-independent-acceptance) · [Control API contract](docs/14-api-cli.md#m42-editing-and-run-routes)
 
 ## Studio development and browser checks
 
@@ -117,7 +117,7 @@ npm run studio:browser
 npm run test:e2e
 ```
 
-The Vite development server exercises the frontend and hot reload on loopback. Use `studio ui` for the integrated authenticated Control API. The browser test requires a prior build and the explicit headless Chromium installation above. Linux developers missing system libraries can run `npm run studio:browser -- --with-deps`. Browser tests use a synthetic checkout, deny external page traffic, and write six viewport screenshots under the ignored `.cache/studio-screenshots/` directory.
+The Vite development server exercises the frontend and hot reload on loopback. Use `studio ui` for the integrated authenticated Control API. The browser test requires a prior build and the explicit headless Chromium installation above. Linux developers missing system libraries can run `npm run studio:browser -- --with-deps`. Browser tests use a synthetic checkout, deny external page traffic, and write 30 screenshots across five screens, two themes and three viewport sizes under the ignored `.cache/studio-screenshots/` directory.
 
 Vite runs through the Lightning CSS loader guard with PostCSS and CSS minification disabled. `npm run test:lightningcss` tests denied loader attempts. `node scripts/check-vite-postcss.mjs .` additionally checks the real installed JS and addon entrypoints. [Dependency qualification](docs/24-m41-dependency-review.md#guarded-postcss-qualification)
 
@@ -165,9 +165,9 @@ In Node, call `authorizeWorkspaceRoot` with the selected path and approval callb
 
 Use an ordinary, user-controlled local folder. On Windows, new files use normal parent permission inheritance. File-specific permissions, alternate streams, extended attributes and other extended metadata may change or disappear. An interrupted writer may leave the workspace read-only until manually reconciled. [Save contract](docs/20-workspace-persistence.md#public-editing-in-v01) · [Manual recovery](docs/21-revision-coordination.md#manual-recovery-for-v01)
 
-## The planned first complete user journey
+## The checkout journey
 
-Open a local workspace. Load the synthetic checkout example. Start the mock server. Send a request, inspect which rule matched and why, run a scenario that includes a temporary upstream failure, and export a repeatable result to CI. Modify an endpoint in the UI and review a small readable diff in Git. The same engine drives UI and CLI.
+Open a disposable copy of the synthetic checkout in Studio. Start Catalog and Payments, send a request and inspect the rule decision. Edit and save an existing rule, restart the affected listener and run `checkout-recovery`. Inspect the four assertions, compare an eligible repeat and use the compiled CLI to produce the equivalent versioned JSON result. Review the saved definition diff in Git.
 
 ## Documentation map
 

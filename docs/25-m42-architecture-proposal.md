@@ -331,6 +331,10 @@ Keep the approved limits. Measure peak RSS with a large current snapshot, a leas
 - **M42-R04** Use confirmed mutation summaries and supersede earlier list reads. Drain the previous request before issuing a new one. Use the existing 500 ms interval and bound retries at five seconds. Server ownership outlives browser reads.
 - **M42-R05** Map projected structural locations to form controls and safe containing sections. Select an affected rule or step before focusing its field. Keep parser positions, truncation and the raw source available. Combined admission can identify a participating field.
 
+## Final independent implementation acceptance
+
+The independent reviewer approved M4.2a through M4.2d and the implemented ADR-026 at `812e2680abba49147cd573c4b1cf10ec6427c79c`, closing M42-R01 through M42-R05. The five hosted checks passed on attempt 1, and the visual review accepted the existing Studio implementation. The version 1 execution contracts, result projection, exact-draft authority, snapshot ownership and resource limits remain as documented. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47848425586) · [Acceptance evidence and measured limits](implementation-status.md#m42-final-independent-acceptance)
+
 ## Deferred scope
 
 OpenAPI import, external application-under-test mode, generic proxying, new template operators, random generation, parallel or conditional scenarios, continue-on-failure scheduling, JUnit and HTML exports, snapshot archives, additional dependencies and M6.1 packaging remain deferred. The Node.js 22.21.0 and npm 10.9.4 pins, runtime range `>=22.21.0 <23.0.0`, accepted risk scope, and pre-M6.1 security and dependency review gate carry forward. [Decisions][decisions] · [Security acceptance][security-spec]
