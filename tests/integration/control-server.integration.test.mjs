@@ -368,12 +368,17 @@ test('Control API returns safe diagnostics for an invalid workspace and a valid 
   assert.equal(overview.fixtureCount, 0);
 });
 
+const quarantinedFixtures = [];
+test.after(async () => {
+  for (const directory of quarantinedFixtures) await rm(directory, { force: true, recursive: true });
+});
+
 async function editableCheckout(t, keepIdentity = false) {
   const directory = await mkdtemp(join(tmpdir(), 'studio-edit-'));
   const cleanup = () => rm(directory, { force: true, recursive: true });
   // A quarantined physical root keeps its registry entry for the process lifetime.
   // Keep the directory allocated so another fixture cannot inherit its inode.
-  if (keepIdentity) test.after(cleanup);
+  if (keepIdentity) quarantinedFixtures.push(directory);
   else t.after(cleanup);
   await cp(checkout, directory, { recursive: true });
   return directory;
@@ -692,7 +697,9 @@ for (const retainMarker of [false, true]) {
     assert.equal(admission.status, 202);
     const freshRun = await settled(send, (await admission.json()).id);
     assert.equal(freshRun.outcome.status, 'passed');
-    assert.equal((await replay(freshRun.id)).status, 202);
+    const repeated = await replay(freshRun.id);
+    assert.equal(repeated.status, 202);
+    assert.equal((await settled(send, (await repeated.json()).id)).outcome.status, 'passed');
   });
 }
 
