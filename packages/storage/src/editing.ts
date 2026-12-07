@@ -1,8 +1,10 @@
-import type { StorageSource } from './diagnostics.js';
+import type { StorageDiagnostic, StorageSource } from './diagnostics.js';
 import type { AuthorizedWorkspaceRoot, WorkspaceLoadOptions } from './fs/root.js';
 import type { DefinitionTarget } from './persistence/authorization.js';
-import { workspaceEditors } from './persistence/editor.js';
+import { createWorkspaceEditors, workspaceEditors as defaultEditors } from './persistence/editor.js';
 import type { Receipt } from './persistence/editor.js';
+import { canonicalEditLimit } from './persistence/plan.js';
+import type { WorkspaceSnapshot } from './snapshot.js';
 
 export type WorkspaceDefinitionTarget = DefinitionTarget;
 
@@ -26,10 +28,34 @@ export type WorkspaceSaveResult =
       readonly truncated?: boolean;
     };
 
+export type WorkspaceVerifiedSaveOptions = WorkspaceLoadOptions & {
+  readonly includeVerifiedSnapshot: true;
+  readonly maxCanonicalBytes: number;
+};
+type SaveFailure = Extract<WorkspaceSaveResult, { reason: string }>;
+export type WorkspaceVerifiedSaveResult =
+  | (Extract<WorkspaceSaveResult, { revision: string }> & { readonly snapshot: WorkspaceSnapshot })
+  | SaveFailure;
+
+export type EditorDraftValidation =
+  | { readonly status: 'valid' }
+  | {
+      readonly status: 'invalid';
+      readonly reason: 'INVALID_DRAFT' | 'UNSUPPORTED_VERSION' | 'IDENTITY_CHANGED' | 'TOPOLOGY_CHANGED'
+        | 'PROPOSED_WORKSPACE_INVALID' | 'CANONICAL_LIMIT';
+      readonly diagnostics: readonly StorageDiagnostic[];
+      readonly truncated: boolean;
+    }
+  | SaveFailure;
+
 export interface WorkspaceDefinitionEditor {
   readonly revision: string;
   setDraft(text: string): boolean;
   getDraft(): Readonly<{ text: string; dirty: boolean }> | undefined;
+  validateDraft(text: string, options: WorkspaceLoadOptions & { readonly maxCanonicalBytes: number }): Promise<EditorDraftValidation>;
+  save(
+    approve: (selection: WorkspaceSaveApproval) => boolean | Promise<boolean>, options: WorkspaceVerifiedSaveOptions,
+  ): Promise<WorkspaceVerifiedSaveResult>;
   save(
     approve: (selection: WorkspaceSaveApproval) => boolean | Promise<boolean>, options?: WorkspaceLoadOptions,
   ): Promise<WorkspaceSaveResult>;
@@ -81,7 +107,7 @@ function failure(reason: string): Extract<WorkspaceSaveResult, { reason: string 
   }
 }
 
-function failedReceipt(receipt: Receipt): WorkspaceSaveResult {
+function failedReceipt(receipt: Receipt): SaveFailure {
   if (receipt.status === 'replaced-unverified') return failure('RECONCILIATION_REQUIRED');
   if (receipt.ownership === 'retained' || receipt.ownership === 'uncertain') return failure('OWNERSHIP_UNCERTAIN');
   return {
@@ -91,15 +117,18 @@ function failedReceipt(receipt: Receipt): WorkspaceSaveResult {
   };
 }
 
-/** Open one editing workspace in this process. Opening and reading never authorize a save. */
-export function openWorkspaceEditing(root: AuthorizedWorkspaceRoot) {
+/** Bind one authorized root. Launcher sessions own separate editors under the shared writer registry. */
+export function openWorkspaceEditing(root: AuthorizedWorkspaceRoot, options?: { readonly launcherSession: true }) {
+  const workspaceEditors = options?.launcherSession === true ? createWorkspaceEditors() : defaultEditors;
   if (!workspaceEditors.bind(root)) return { status: 'unavailable' as const };
   const editors = new Set<WorkspaceDefinitionEditor>();
   let observeClose: ReturnType<typeof workspaceEditors.beginClose> | undefined;
 
   return {
     status: 'opened' as const,
-    async openDefinition(target: WorkspaceDefinitionTarget, options?: WorkspaceLoadOptions) {
+    async openDefinition(target: WorkspaceDefinitionTarget, options?: WorkspaceLoadOptions & {
+      expectedRevision?: string; maxCanonicalBytes?: number;
+    }) {
       if (observeClose !== undefined) return { status: 'closed' as const };
       const opened = await workspaceEditors.open(target, options);
       if (opened.status !== 'opened') return opened;
@@ -108,6 +137,51 @@ export function openWorkspaceEditing(root: AuthorizedWorkspaceRoot) {
       let closed = false;
       let saving = false;
 
+      type Approve = (selection: WorkspaceSaveApproval) => boolean | Promise<boolean>;
+      function save(approve: Approve, options: WorkspaceVerifiedSaveOptions): Promise<WorkspaceVerifiedSaveResult>;
+      function save(approve: Approve, options?: WorkspaceLoadOptions): Promise<WorkspaceSaveResult>;
+      async function save(approve: Approve, options?: WorkspaceLoadOptions & {
+        includeVerifiedSnapshot?: true; maxCanonicalBytes?: number;
+      }): Promise<WorkspaceSaveResult | WorkspaceVerifiedSaveResult> {
+        canonicalEditLimit(options?.maxCanonicalBytes);
+        if (closed) return failure('EDITOR_CLOSED');
+        if (saving) return failure('SAVE_IN_PROGRESS');
+        const draft = workspaceEditors.draft(session);
+        if (draft === undefined) return failure('NO_DRAFT');
+        if (draft.reviewRequired && !workspaceEditors.reviewDraft(session, draft.generation)) {
+          return failure('RECONCILIATION_REQUIRED');
+        }
+        saving = true;
+        try {
+          const consent = await workspaceEditors.authorizeSave(session, draft.generation, (selection, captured) =>
+            approve({ canonicalRoot: selection.canonicalRoot, target: selection.target, text: captured.text }), options);
+          if (consent.status !== 'authorized') {
+            if (consent.status === 'busy') return failure('SAVE_IN_PROGRESS');
+            if (consent.status === 'root-changed') return failure('ROOT_CHANGED');
+            return failure(('code' in consent && consent.code) || (consent.status === 'aborted' ? 'ABORTED' : 'WRITE_NOT_AUTHORIZED'));
+          }
+          const saved = await workspaceEditors.save(session, consent.consent, {
+            generation: draft.generation, expectedRevision: revision, editBase,
+          }, options);
+          if (saved.status !== 'settled') return failure(saved.code);
+          const { receipt } = saved;
+          if (receipt.status !== 'unchanged' && receipt.status !== 'replacement-confirmed'
+            && receipt.status !== 'replaced-with-warning') return failedReceipt(receipt);
+          if (receipt.ownership !== 'released') return failure('OWNERSHIP_UNCERTAIN');
+          const accepted = await workspaceEditors.acknowledge(session, receipt.operation);
+          if (accepted.status !== 'acknowledged') return failure('RECONCILIATION_REQUIRED');
+          ({ editBase, revision } = accepted);
+          return {
+            status: receipt.status === 'unchanged' ? 'unchanged' : 'saved', revision,
+            ...(options?.includeVerifiedSnapshot === true && { snapshot: accepted.snapshot }),
+            ...(receipt.directorySync !== undefined && { directorySync: receipt.directorySync }),
+            ...(receipt.warnings?.length && { warnings: receipt.warnings }),
+          };
+        } finally {
+          saving = false;
+        }
+      }
+
       const editor: WorkspaceDefinitionEditor = {
         get revision() { return revision; },
         setDraft(draft) { return !closed && workspaceEditors.edit(session, draft) !== undefined; },
@@ -115,43 +189,24 @@ export function openWorkspaceEditing(root: AuthorizedWorkspaceRoot) {
           const draft = workspaceEditors.draft(session);
           return draft === undefined ? undefined : { text: draft.text, dirty: draft.dirty };
         },
-        async save(approve, options) {
-          if (closed) return failure('EDITOR_CLOSED');
-          if (saving) return failure('SAVE_IN_PROGRESS');
-          const draft = workspaceEditors.draft(session);
-          if (draft === undefined) return failure('NO_DRAFT');
-          if (draft.reviewRequired && !workspaceEditors.reviewDraft(session, draft.generation)) {
-            return failure('RECONCILIATION_REQUIRED');
+        async validateDraft(text, options) {
+          const result = await workspaceEditors.validate(session, text, options);
+          if (result.status === 'valid') return result;
+          switch (result.code) {
+            case 'INVALID_DRAFT':
+            case 'UNSUPPORTED_VERSION':
+            case 'IDENTITY_CHANGED':
+            case 'TOPOLOGY_CHANGED':
+            case 'PROPOSED_WORKSPACE_INVALID':
+            case 'CANONICAL_LIMIT':
+              if ('diagnostics' in result) return {
+                status: 'invalid', reason: result.code, diagnostics: result.diagnostics, truncated: result.truncated,
+              };
+              break;
           }
-          saving = true;
-          try {
-            const consent = await workspaceEditors.authorizeSave(session, draft.generation, (selection, captured) =>
-              approve({ canonicalRoot: selection.canonicalRoot, target: selection.target, text: captured.text }), options);
-            if (consent.status !== 'authorized') {
-              if (consent.status === 'busy') return failure('SAVE_IN_PROGRESS');
-              if (consent.status === 'root-changed') return failure('ROOT_CHANGED');
-              return failure(('code' in consent && consent.code) || (consent.status === 'aborted' ? 'ABORTED' : 'WRITE_NOT_AUTHORIZED'));
-            }
-            const saved = await workspaceEditors.save(session, consent.consent, {
-              generation: draft.generation, expectedRevision: revision, editBase,
-            }, options);
-            if (saved.status !== 'settled') return failure(saved.code);
-            const { receipt } = saved;
-            if (receipt.status !== 'unchanged' && receipt.status !== 'replacement-confirmed'
-              && receipt.status !== 'replaced-with-warning') return failedReceipt(receipt);
-            if (receipt.ownership !== 'released') return failure('OWNERSHIP_UNCERTAIN');
-            const accepted = await workspaceEditors.acknowledge(session, receipt.operation);
-            if (accepted.status !== 'acknowledged') return failure('RECONCILIATION_REQUIRED');
-            ({ editBase, revision } = accepted);
-            return {
-              status: receipt.status === 'unchanged' ? 'unchanged' : 'saved', revision,
-              ...(receipt.directorySync !== undefined && { directorySync: receipt.directorySync }),
-              ...(receipt.warnings?.length && { warnings: receipt.warnings }),
-            };
-          } finally {
-            saving = false;
-          }
+          return failure(result.code);
         },
+        save,
         close() {
           if (closed) return;
           closed = true;

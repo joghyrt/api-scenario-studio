@@ -15,7 +15,7 @@ import type { WriterLease } from '../fs/writer-marker.js';
 import { MAX_SOURCE_BYTES } from '../json/limits.js';
 import { inspectJsonText } from '../json/parser.js';
 import { checkManifestPlan, continueAuthorizedLoad, recordValidation } from '../load.js';
-import type { IndexedDocument, IndexedWorkspaceDocuments } from '../load.js';
+import type { IndexedDocument, IndexedWorkspaceDocuments, LoadContinuationInput } from '../load.js';
 import { hashAcceptedWorkspace, WORKSPACE_MANIFEST_PATH } from '../revision.js';
 import { admitsTarget, targetPath, writeAuthorization, WriteNotAuthorized } from './authorization.js';
 import type {
@@ -39,6 +39,7 @@ export interface WorkspaceSaveDraft {
 export interface EditorPlanning {
   readonly target: DefinitionTarget;
   readonly text: string;
+  readonly maxCanonicalBytes?: number;
   check(): void;
   readonly lease: WriterLease;
   opening(): ByteEvidence & { readonly revision: string };
@@ -181,12 +182,12 @@ function propose(
 
 class CanonicalLimit extends Error {}
 
-function encodeCanonical(value: JsonValue, signal: AbortSignal | undefined, source: DocumentSource): Buffer {
+function encodeCanonical(value: JsonValue, signal: AbortSignal | undefined, source: DocumentSource, limit: number): Buffer {
   let length = 0;
   emitCanonicalJson(value, (chunk) => {
     checkAbort(signal, source);
     length += Buffer.byteLength(chunk, 'utf8');
-    if (length > MAX_SOURCE_BYTES) throw new CanonicalLimit();
+    if (length > limit) throw new CanonicalLimit();
   });
   const bytes = Buffer.alloc(length);
   let offset = 0;
@@ -196,6 +197,75 @@ function encodeCanonical(value: JsonValue, signal: AbortSignal | undefined, sour
   });
   if (offset !== length) throw new Error('Canonical output length diverged.');
   return bytes;
+}
+
+export function canonicalEditLimit(limit: number | undefined): number {
+  if (limit === undefined) return MAX_SOURCE_BYTES;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SOURCE_BYTES) throw new RangeError('Invalid canonical edit limit.');
+  return limit;
+}
+
+function prepareDraft(
+  current: LoadContinuationInput, target: DefinitionTarget, text: unknown, selected: PersistenceSource,
+  sources: readonly PersistenceSource[], signal: AbortSignal | undefined, limit: number,
+) {
+  if (!withinDraftLimits(text) || /[\uD800-\uDFFF]/u.test(text) || text.charCodeAt(0) === 0xfeff) {
+    return rejected('INVALID_DRAFT');
+  }
+  const source = selected.observed.source;
+  const parsed = inspectJsonText(text);
+  const diagnostics = new Diagnostics();
+  if (!parsed.ok) {
+    diagnostics.add({ source, stage: 'parser', diagnostic: parsed.diagnostic });
+    return rejected('INVALID_DRAFT', diagnostics);
+  }
+  const proposal = propose(current.documents, target, parsed.value, source);
+  if ('status' in proposal) return proposal;
+  const proposed = new LoadBudget();
+  try {
+    for (const original of sources) {
+      if (original === selected) proposed.admitJson(parsed.value, parsed.values, source);
+      else proposed.admitMeasuredJson(original.compact, original.values, original.observed.source);
+    }
+    checkWorkspaceLinks(proposal.documents, false, proposed, diagnostics, signal);
+    if (diagnostics.items.length !== 0) return rejected('PROPOSED_WORKSPACE_INVALID', diagnostics);
+    const output = encodeCanonical(parsed.value, signal, source, limit);
+    proposed.readBytes(current.rawBytes - selected.length + output.byteLength, manifestSource);
+    return { proposal, output };
+  } catch (error) {
+    if (error instanceof CanonicalLimit) return rejected('CANONICAL_LIMIT');
+    if (error instanceof StorageFailure && error.status === 'invalid') {
+      diagnostics.add(error.diagnostic);
+      return rejected('PROPOSED_WORKSPACE_INVALID', diagnostics);
+    }
+    throw error;
+  }
+}
+
+export async function inspectEditorDraft(
+  root: AuthorizedWorkspaceRoot, target: DefinitionTarget, text: string, base: ByteEvidence & { readonly revision: string },
+  options: WorkspaceLoadOptions, limit: number,
+) {
+  const path = targetPath(target);
+  const sources: PersistenceSource[] = [];
+  let selected: PersistenceSource | undefined;
+  const loaded = await continueAuthorizedLoad(root, options, {
+    observe({ bytes, evidence }, compact, values) {
+      const observed = { ...byteEvidence(bytes), observed: evidence, compact, values };
+      sources.push(observed);
+      if (evidence.source.kind === target.kind && evidence.path === path) selected = observed;
+    },
+    prepare(current) {
+      if (selected === undefined || !admitsTarget(current.documents, target)) return rejected('TARGET_CHANGED');
+      if (base.revision !== current.revision) return rejected('STALE_REVISION');
+      if (!sameBytes(base, selected)) return rejected('SELECTED_BYTES_CHANGED');
+      const prepared = prepareDraft(current, target, text, selected, sources, options.signal, limit);
+      return 'status' in prepared ? prepared : { status: 'valid' as const };
+    },
+  });
+  if (loaded.status === 'continued') return loaded.value;
+  return rejected(loaded.status === 'aborted' ? 'ABORTED'
+    : loaded.diagnostics.some(isRootChange) ? 'ROOT_CHANGED' : 'CURRENT_WORKSPACE_INVALID');
 }
 
 const plans = new WeakMap<SavePlan, PlanEvidence>();
@@ -248,7 +318,8 @@ export function createPlanner(authority: WriteAuthorization) {
             selectedBytes = bytes;
           }
         },
-        prepare({ documents, revision, fixtureSources, rawBytes }): PlanEvidence | PlanFailure | NoChange {
+        prepare(current): PlanEvidence | PlanFailure | NoChange {
+          const { documents, revision, fixtureSources } = current;
           const original = selectedBytes;
           selectedBytes = undefined;
           if (selected === undefined || original === undefined || !admitsTarget(documents, claim.target)) {
@@ -259,35 +330,9 @@ export function createPlanner(authority: WriteAuthorization) {
           }
           if (opening !== undefined && opening.revision !== revision) return rejected('STALE_REVISION');
           if (opening !== undefined && !sameBytes(opening, selected)) return rejected('SELECTED_BYTES_CHANGED');
-          if (!usableText) return rejected('INVALID_DRAFT');
-          const source = selected.observed.source;
-          const parsed = inspectJsonText(jsonText);
-          const diagnostics = new Diagnostics();
-          if (!parsed.ok) {
-            diagnostics.add({ source, stage: 'parser', diagnostic: parsed.diagnostic });
-            return rejected('INVALID_DRAFT', diagnostics);
-          }
-          const proposal = propose(documents, claim.target, parsed.value, source);
-          if ('status' in proposal) return proposal;
-          const proposed = new LoadBudget();
-          let output: Buffer;
-          try {
-            for (const original of sources) {
-              if (original === selected) proposed.admitJson(parsed.value, parsed.values, source);
-              else proposed.admitMeasuredJson(original.compact, original.values, original.observed.source);
-            }
-            checkWorkspaceLinks(proposal.documents, false, proposed, diagnostics, signal);
-            if (diagnostics.items.length !== 0) return rejected('PROPOSED_WORKSPACE_INVALID', diagnostics);
-            output = encodeCanonical(parsed.value, signal, source);
-            proposed.readBytes(rawBytes - selected.length + output.byteLength, manifestSource);
-          } catch (error) {
-            if (error instanceof CanonicalLimit) return rejected('CANONICAL_LIMIT');
-            if (error instanceof StorageFailure && error.status === 'invalid') {
-              diagnostics.add(error.diagnostic);
-              return rejected('PROPOSED_WORKSPACE_INVALID', diagnostics);
-            }
-            throw error;
-          }
+          const prepared = prepareDraft(current, claim.target, jsonText, selected, sources, signal, canonicalEditLimit(editor?.maxCanonicalBytes));
+          if ('status' in prepared) return prepared;
+          const { proposal, output } = prepared;
           if (output.equals(original)) return { status: 'unchanged', revision };
           const proposedRevision = hashAcceptedWorkspace(proposal.documents, fixtureSources, signal);
           const byPath = new Map(sources.map((source) => [source.observed.path, source]));

@@ -76,14 +76,16 @@ interface CompleteLoadState {
   readonly observe?: PersistenceContinuation<unknown>['observe'];
 }
 
-interface PersistenceContinuation<T> {
-  observe(this: void, read: ReadDocument, compact: number, values: number, text: string): void;
-  prepare(input: {
+export interface LoadContinuationInput {
     readonly documents: IndexedWorkspaceDocuments;
     readonly revision: string;
     readonly fixtureSources: ReadonlyMap<string, Uint8Array>;
     readonly rawBytes: number;
-  }): T;
+}
+
+interface PersistenceContinuation<T> {
+  observe(this: void, read: ReadDocument, compact: number, values: number, text: string): void;
+  prepare(input: LoadContinuationInput): T;
   afterVerification?(value: T, publish: () => WorkspaceSnapshot): T;
 }
 

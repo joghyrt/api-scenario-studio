@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { validateJsonValue } from '@api-scenario-studio/validation';
 import type { ValidationDiagnostic } from '@api-scenario-studio/validation';
+import { MAX_AGGREGATE_BYTES } from '../budget.js';
 import { MAX_SOURCE_BYTES } from '../json/limits.js';
 import { emitCanonicalJson } from './emitter.js';
 
@@ -29,7 +30,8 @@ export type CanonicalSerializationResult =
 const outputLimit = new Error('Canonical output limit exceeded.');
 
 /** Admits a JSON value and serializes it as bounded, canonical UTF-8 file content. */
-export function serializeCanonicalJson(input: unknown): CanonicalSerializationResult {
+export function serializeCanonicalJson(input: unknown, options?: { readonly compact: true }): CanonicalSerializationResult {
+  const limitBytes = options?.compact === true ? MAX_AGGREGATE_BYTES : MAX_SOURCE_BYTES;
   try {
     const admitted = validateJsonValue(input);
     if (!admitted.ok) {
@@ -46,15 +48,15 @@ export function serializeCanonicalJson(input: unknown): CanonicalSerializationRe
     let byteLength = 0;
     emitCanonicalJson(admitted.value, (chunk) => {
       byteLength += Buffer.byteLength(chunk, 'utf8');
-      if (byteLength > MAX_SOURCE_BYTES) throw outputLimit;
-      chunks.push(chunk);
-    });
+      if (byteLength > limitBytes) throw outputLimit;
+      if (chunk !== '') chunks.push(chunk);
+    }, options?.compact === true);
     return { ok: true, text: chunks.join(''), byteLength };
   } catch (error) {
     const code = error === outputLimit ? 'CANONICAL_OUTPUT_LIMIT_EXCEEDED' : 'CANONICAL_SERIALIZATION_INTERNAL_ERROR';
     const detail = { severity: 'error', message: messages[code] } as const;
     const diagnostic: CanonicalSerializationDiagnostic = code === 'CANONICAL_OUTPUT_LIMIT_EXCEEDED'
-      ? { code, ...detail, limitBytes: MAX_SOURCE_BYTES } : { code, ...detail };
+      ? { code, ...detail, limitBytes } : { code, ...detail };
     return { ok: false, diagnostics: [diagnostic], truncated: false };
   }
 }

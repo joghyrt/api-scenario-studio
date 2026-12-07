@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startControlServer } from '@api-scenario-studio/control-server';
+import { serializeCanonicalJson } from '@api-scenario-studio/storage';
 import { makeProbeWorkspace, previewSecrets } from '../fixtures/studio-probe.mjs';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
@@ -359,4 +362,230 @@ test('Control API returns safe diagnostics for an invalid workspace and a valid 
   assert.deepEqual(overview.services, []);
   assert.deepEqual(overview.scenarios, []);
   assert.equal(overview.fixtureCount, 0);
+});
+
+async function editableCheckout(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-edit-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  await cp(checkout, directory, { recursive: true });
+  return directory;
+}
+
+async function editingClient(t, directory) {
+  const server = await startControlServer(directory);
+  t.after(() => server.close());
+  const session = await exchange(server);
+  const authorization = `Bearer ${session.sessionToken}`;
+  const mutationHeaders = { origin: server.origin, 'x-studio-csrf': session.csrfToken };
+  return {
+    server,
+    mutationHeaders: { authorization, ...mutationHeaders },
+    send(path, method = 'GET', headers = {}, body) {
+      return fetch(server.origin + api + path, {
+        method,
+        body,
+        signal: AbortSignal.timeout(8_000),
+        headers: {
+          authorization,
+          ...(method === 'GET' ? {} : mutationHeaders),
+          ...headers,
+        },
+      });
+    },
+  };
+}
+
+const catalog = '/services/catalog';
+const draftType = 'text/plain; charset=utf-8';
+const attempt = () => randomBytes(16).toString('hex');
+
+test('Control publishes an acknowledged exact edit and keeps the listener and probes on their pinned revision', { timeout: 25_000 }, async (t) => {
+  const directory = await editableCheckout(t);
+  const file = join(directory, 'services/catalog.json');
+  const initial = (await readFile(file, 'utf8')).replace('"priceMinor": 1299', '"priceMinor": 1299, "extras": [-0, null, "\\ud800"]');
+  await writeFile(file, initial);
+  const { send } = await editingClient(t, directory);
+  const definition = await send(catalog + '/definition');
+  const tag = definition.headers.get('etag');
+  assert.match(tag, /^"[0-9a-f]{64}"$/u);
+  assert.ok(Object.is((await definition.json()).definition.rules[0].response.body.extras[0], -0));
+  await expectError(await send(catalog + '/editors', 'POST', { 'if-match': tag }), 503, 'WRITE_UNAVAILABLE');
+  const initialListener = await send(catalog + '/start', 'POST');
+  assert.equal(initialListener.status, 200);
+  const { url } = await initialListener.json();
+  const opened = await send(catalog + '/editors', 'POST', { 'if-match': tag, 'x-studio-editing': 'activate' });
+  assert.equal(opened.status, 201);
+  const editor = await opened.json();
+  assert.equal(editor.text, initial);
+  assert.equal(opened.headers.get('etag'), null);
+  const duplicate = initial.replace('"name": "Catalog"', '"name": "Catalog", "name": "Duplicate"');
+  const validation = await send(`/editors/${editor.editorId}/validate`, 'POST', {
+    'if-match': tag,
+    'content-type': 'TEXT/PLAIN ; charset="UTF-8"',
+  }, duplicate);
+  assert.equal(validation.status, 200);
+  const check = await validation.json();
+  assert.equal(check.status, 'invalid');
+  assert.equal(check.diagnostics[0].code, 'DUPLICATE_JSON_KEY');
+  assert.equal(check.diagnostics[0].location.kind, 'text');
+  assert.equal(await readFile(file, 'utf8'), initial);
+
+  const updated = initial.replace('"name": "Catalog"', '"name": "Catalog edited"').replace('1299', '1399');
+  const attemptId = attempt();
+  const put = (text, id = attempt()) => send(catalog + '/definition', 'PUT', {
+    'if-match': tag,
+    'content-type': draftType,
+    'x-studio-editor': editor.editorId,
+    'x-studio-attempt': id,
+  }, text);
+  const saved = await put(updated, attemptId);
+  assert.equal(saved.status, 200);
+  const receipt = await saved.json();
+  assert.equal(receipt.status, 'saved');
+  assert.notEqual(receipt.revision, editor.revision);
+  assert.deepEqual(await (await send(`/editors/${editor.editorId}/attempts/${attemptId}`)).json(), receipt);
+  await expectError(await put(updated, attemptId), 409, 'ATTEMPT_ALREADY_USED');
+  const savedBytes = await readFile(file, 'utf8');
+  const value = JSON.parse(savedBytes);
+  assert.equal(value.name, 'Catalog edited');
+  assert.ok(Object.is(value.rules[0].response.body.extras[0], -0));
+  assert.deepEqual(value.rules[0].response.body.extras.slice(1), [null, '\ud800']);
+  const overview = await (await send('/workspace')).json();
+  assert.equal(overview.revision, receipt.revision);
+  const [owned] = overview.ownedListeners;
+  assert.equal(owned.revision, editor.revision);
+  assert.equal((await (await get(url + '/products/1')).json()).priceMinor, 1299);
+  assert.equal(JSON.parse((await (await send(catalog + '/requests/product-found', 'POST')).json()).body).priceMinor, 1299);
+
+  const currentTag = `"${receipt.revision}"`;
+  const next = await (await send(catalog + '/editors', 'POST', { 'if-match': currentTag })).json();
+  const before = (await readdir(join(directory, 'services'))).sort();
+  const nextAttempt = () => send(catalog + '/definition', 'PUT', {
+    'if-match': currentTag,
+    'content-type': draftType,
+    'x-studio-editor': next.editorId,
+    'x-studio-attempt': attempt(),
+  }, next.text);
+  await expectError(await nextAttempt(), 409, 'SNAPSHOT_BUSY');
+  await expectError(await send('/workspace/refresh', 'POST'), 409, 'SNAPSHOT_BUSY');
+  assert.deepEqual((await readdir(join(directory, 'services'))).sort(), before);
+  assert.equal(await readFile(file, 'utf8'), savedBytes);
+  assert.equal((await send(`/listeners/${owned.id}/stop`, 'POST')).status, 200);
+  const unchanged = await nextAttempt();
+  assert.equal(unchanged.status, 200);
+  assert.equal((await unchanged.json()).status, 'unchanged');
+});
+
+test('Control detects byte-only and logical drift, serves stable strong definitions and stops a removed listener', { timeout: 25_000 }, async (t) => {
+  const directory = await editableCheckout(t);
+  const file = join(directory, 'services/catalog.json');
+  const original = JSON.parse(await readFile(file, 'utf8'));
+  const { send } = await editingClient(t, directory);
+  const definition = await send(catalog + '/definition');
+  const tag = definition.headers.get('etag');
+  const body = await definition.text();
+  const open = async (revision = tag) => {
+    const response = await send(catalog + '/editors', 'POST', { 'if-match': revision, 'x-studio-editing': 'activate' });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  const editor = await open();
+  const reordered = Object.fromEntries(Object.entries(original).reverse());
+  const reformatted = JSON.stringify(reordered);
+  await writeFile(file, reformatted);
+  const put = (opening, text) => send(catalog + '/definition', 'PUT', {
+    'if-match': `"${opening.revision}"`,
+    'content-type': draftType,
+    'x-studio-editor': opening.editorId,
+    'x-studio-attempt': attempt(),
+  }, text);
+  await expectError(await put(editor, editor.text), 409, 'SELECTED_BYTES_CHANGED');
+  assert.equal(await readFile(file, 'utf8'), reformatted);
+  assert.equal((await send('/workspace/refresh', 'POST')).status, 200);
+  const same = await send(catalog + '/definition');
+  assert.equal(same.headers.get('etag'), tag);
+  assert.equal(await same.text(), body);
+  const next = await open();
+  const formatted = await put(next, next.text);
+  assert.equal(formatted.status, 200);
+  assert.deepEqual((await formatted.json()).revision, next.revision);
+  assert.equal(await readFile(file, 'utf8'), serializeCanonicalJson(original).text);
+
+  const stale = await open();
+  const external = JSON.stringify({ ...original, name: 'External edit' });
+  await writeFile(file, external);
+  await expectError(await put(stale, stale.text), 412, 'STALE_REVISION');
+  assert.equal((await (await send('/workspace')).json()).freshness, 'stale');
+  assert.equal(await readFile(file, 'utf8'), external);
+  assert.equal((await send('/workspace/refresh', 'POST')).status, 200);
+  assert.equal((await send(catalog + '/start', 'POST')).status, 200);
+  const [owned] = (await (await send('/workspace')).json()).ownedListeners;
+  const manifestPath = join(directory, 'studio.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  await writeFile(manifestPath, JSON.stringify({
+    ...manifest,
+    services: manifest.services.filter((entry) => entry !== 'services/catalog.json'),
+    scenarios: [],
+  }));
+  assert.equal((await send('/workspace/refresh', 'POST')).status, 200);
+  assert.equal((await send(catalog + '/definition')).status, 404);
+  assert.equal((await send(`/listeners/${owned.id}/stop`, 'POST')).status, 200);
+});
+
+test('Control meters exact edit bytes and releases an interrupted or timed-out upload', { timeout: 18_000 }, async (t) => {
+  const directory = await editableCheckout(t);
+  const { send, server, mutationHeaders } = await editingClient(t, directory);
+  const tag = (await send(catalog + '/definition')).headers.get('etag');
+  const opening = await send(catalog + '/editors', 'POST', { 'if-match': tag, 'x-studio-editing': 'activate' });
+  assert.equal(opening.status, 201);
+  const editor = await opening.json();
+  const path = `/editors/${editor.editorId}/validate`;
+  const headers = { 'if-match': tag, 'content-type': draftType };
+  const exact = editor.text.padEnd(1024 * 1024);
+  assert.equal((await send(path, 'POST', headers, exact)).status, 200);
+  await expectError(await send(path, 'POST', headers, exact + ' '), 413, 'CONTROL_BODY_LIMIT');
+  await expectError(await send(path, 'POST', { ...headers, 'content-encoding': 'identity' }, editor.text), 415, 'UNSUPPORTED_MEDIA_TYPE');
+  await expectError(await send(path, 'POST', headers, Uint8Array.of(0xff)), 400, 'INVALID_REQUEST');
+  assert.equal((await (await send(path, 'POST', headers, '')).json()).status, 'invalid');
+
+  const compact = JSON.parse(editor.text);
+  compact.rules[0].response.body.padding = '';
+  const base = serializeCanonicalJson(compact).text.length;
+  compact.rules[0].response.body.padding = 'x'.repeat(1024 * 1024 - base);
+  assert.equal((await (await send(path, 'POST', headers, JSON.stringify(compact))).json()).status, 'valid');
+  compact.rules[0].response.body.padding += 'x';
+  const limited = await (await send(path, 'POST', headers, JSON.stringify(compact))).json();
+  assert.equal(limited.status, 'invalid');
+  assert.equal(limited.diagnostics[0].code, 'CANONICAL_LIMIT');
+
+  const endpoint = new URL(server.origin);
+  for (const withDeadline of [false, true]) {
+    const socket = createConnection({ host: endpoint.hostname, port: Number(endpoint.port) });
+    t.after(() => socket.destroy());
+    const started = performance.now();
+    const received = [];
+    socket.setEncoding('utf8').on('data', (data) => received.push(data));
+    const closed = once(socket, 'close');
+    await once(socket, 'connect');
+    socket.write([
+      `POST ${api + path} HTTP/1.1`,
+      `Host: ${endpoint.host}`,
+      `Origin: ${server.origin}`,
+      `Authorization: ${mutationHeaders.authorization}`,
+      `X-Studio-CSRF: ${mutationHeaders['x-studio-csrf']}`,
+      `If-Match: ${headers['if-match']}`,
+      `Content-Type: ${draftType}`,
+      'Content-Length: 100',
+      '',
+      '{',
+    ].join('\r\n'));
+    if (!withDeadline) socket.end();
+    await closed;
+    if (withDeadline) {
+      const duration = performance.now() - started;
+      assert.match(received.join(''), /^HTTP\/1\.1 408 /u);
+      assert.ok(duration >= 4_800 && duration <= 6_400, `ingress closed after ${duration} ms`);
+    }
+    assert.equal((await (await send(path, 'POST', headers, editor.text)).json()).status, 'valid');
+  }
 });

@@ -1,5 +1,12 @@
 import { startControlServer } from '@api-scenario-studio/control-server';
-import type { ControlSession, ListenerStatus, ServiceDetails, StudioAssets } from '@api-scenario-studio/control-server';
+import type {
+  ControlSession,
+  EditorOpening,
+  ListenerStatus,
+  SaveReceipt,
+  ServiceDetails,
+  StudioAssets,
+} from '@api-scenario-studio/control-server';
 
 const assets: StudioAssets = { html: '', javascript: '', stylesheet: '', licenses: '' };
 const server = await startControlServer('synthetic-checkout', assets);
@@ -23,3 +30,12 @@ const staleAddress: ListenerStatus = { state: 'stopped', url: 'http://127.0.0.1:
 const missingCsrf: ControlSession = { sessionToken: 'synthetic' };
 // @ts-expect-error The control listener accepts a selected workspace path and owns its port.
 await startControlServer({ workspace: 'synthetic-checkout', port: 0 });
+
+function savedRevision(receipt: SaveReceipt): string | undefined {
+  return receipt.status === 'saved' || receipt.status === 'unchanged' ? receipt.revision : undefined;
+}
+
+// @ts-expect-error Opening text is required even when a verified definition is available independently.
+const opening: EditorOpening = { editorId: 'opaque', revision: 'revision' };
+// @ts-expect-error A pending receipt does not acknowledge a revision.
+const pending: SaveReceipt = { attemptId: 'opaque', status: 'pending', revision: 'revision' };
