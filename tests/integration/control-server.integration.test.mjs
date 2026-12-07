@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -627,9 +627,15 @@ for (const retainMarker of [false, true]) {
     const file = join(directory, 'services/catalog.json');
     const fixture = join(directory, 'fixtures/products.json');
     const paymentsPath = join(directory, 'services/payments.json');
+    const scenarioPath = join(directory, 'scenarios/checkout-recovery.json');
+    const paymentDelay = 137;
     const payments = JSON.parse(await readFile(paymentsPath, 'utf8'));
-    payments.rules[0].response.delayMs = 1_500;
+    payments.rules[0].response.delayMs = paymentDelay;
     await writeFile(paymentsPath, JSON.stringify(payments));
+    const scenario = JSON.parse(await readFile(scenarioPath, 'utf8'));
+    const payment = scenario.steps.find(({ id }) => id === 'first-payment');
+    payment.request.timeoutMs = 30_000;
+    await writeFile(scenarioPath, JSON.stringify(scenario));
     const { send } = await editingClient(t, directory, retainMarker);
     const { revision } = await (await send('/workspace')).json();
     const tag = `"${revision}"`;
@@ -642,8 +648,24 @@ for (const retainMarker of [false, true]) {
     const editor = await (await open()).json();
     const attemptId = attempt();
     const changed = editor.text.replace('1299', '1399');
-    const continuance = await (await runAdmission(send, input)).json();
-    const cancelled = await (await runAdmission(send, input)).json();
+    const deliveries = new EventEmitter();
+    const schedule = globalThis.setTimeout;
+    const timers = t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+      if (ms !== paymentDelay) return schedule(callback, ms, ...args);
+      // Hold the real response at delivery. The listener still owns a timer it can clear on close.
+      const timer = schedule(() => {}, payment.request.timeoutMs).unref();
+      deliveries.emit('waiting', () => callback(...args));
+      return timer;
+    });
+    const admitAtPayment = async () => {
+      const delivery = once(deliveries, 'waiting', { signal: AbortSignal.timeout(5_000) });
+      const [admission, [release]] = await Promise.all([runAdmission(send, input), delivery]);
+      assert.equal(admission.status, 202);
+      const { id } = await admission.json();
+      return { id, release };
+    };
+    const continuance = await admitAtPayment();
+    const cancelled = await admitAtPayment();
     const replace = replacementPrimitives.replacePreparedWorkspaceFile;
     t.mock.method(replacementPrimitives, 'replacePreparedWorkspaceFile', async (prepared) => {
       const result = await replace(prepared);
@@ -679,9 +701,31 @@ for (const retainMarker of [false, true]) {
     await expectError(await runAdmission(send, input), 503, 'WORKSPACE_UNAVAILABLE');
     await expectError(await replay(baseline.id), 503, 'WORKSPACE_UNAVAILABLE');
     assert.equal((await (await get(url + '/products/1')).json()).priceMinor, 1299);
-    assert.equal((await send(`/runs/${cancelled.id}/cancel`, 'POST')).status, 202);
-    assert.equal((await settled(send, cancelled.id)).outcome.status, 'cancelled');
-    assert.equal((await settled(send, continuance.id)).outcome.status, 'passed');
+    for (const { id } of [continuance, cancelled]) {
+      const active = await send(`/runs/${id}`);
+      assert.equal(active.status, 200);
+      assert.equal((await active.json()).phase, 'running');
+    }
+    const cancelPath = `/runs/${cancelled.id}/cancel`;
+    const cancel = await send(cancelPath, 'POST');
+    assert.equal(cancel.status, 202);
+    assert.equal((await cancel.json()).phase, 'cancelling');
+    const cancelledRun = await settled(send, cancelled.id);
+    assert.deepEqual(cancelledRun.outcome, { status: 'cancelled', code: 'CANCELLED' });
+    assert.equal(cancelledRun.steps[1].decision.matchedRuleId, 'temporary-failure');
+    const repeatedCancel = await send(cancelPath, 'POST');
+    assert.equal(repeatedCancel.status, 200);
+    const summary = await repeatedCancel.json();
+    assert.equal(summary.id, cancelled.id);
+    assert.equal(summary.phase, 'settled');
+    assert.deepEqual(summary.outcome, cancelledRun.outcome);
+    continuance.release();
+    const continuedRun = await settled(send, continuance.id);
+    assert.equal(continuedRun.revision, revision);
+    assert.equal(continuedRun.outcome.status, 'passed');
+    assert.deepEqual(continuedRun.steps.map(({ observedStatus }) => observedStatus), [200, 503, 200]);
+    assert.equal(continuedRun.steps.reduce((count, item) => count + item.assertions.passed, 0), 4);
+    timers.mock.restore();
 
     const refreshed = await (await send('/workspace/refresh', 'POST')).json();
     assert.equal(refreshed.freshness, 'verified');
