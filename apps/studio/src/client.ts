@@ -16,12 +16,11 @@ import type {
   ServiceDetails,
   ServiceRequests,
 } from '@api-scenario-studio/control-server';
-import { member, raw, scanDraft } from './draft-source.js';
 import { editText } from './edit-text.js';
 import { text } from './text.js';
 
 export class StudioError extends Error {
-  constructor(message: string, readonly diagnostics: readonly ControlDiagnostic[] = [], readonly code?: string) {
+  constructor(message: string, readonly diagnostics: readonly ControlDiagnostic[] = [], readonly code?: string, readonly truncated = false) {
     super(message);
   }
 }
@@ -66,7 +65,7 @@ async function request(path: string, headers: HeadersInit, method: Method, signa
   const details: unknown = data.error.details;
   const diagnostics = Array.isArray(details) ? details.filter((item: unknown): item is ControlDiagnostic =>
     isRecord(item) && typeof item.source === 'string' && typeof item.code === 'string' && typeof item.message === 'string') : [];
-  throw new StudioError(data.error.message, diagnostics, typeof data.error.code === 'string' ? data.error.code : undefined);
+  throw new StudioError(data.error.message, diagnostics, typeof data.error.code === 'string' ? data.error.code : undefined, data.error.truncated === true);
 }
 
 export function launchToken(): string | null {
@@ -107,8 +106,10 @@ export class StudioClient {
   stopOwned(id: string) { return this.send<OwnedListener>(`/listeners/${id}/stop`, 'POST'); }
   async definitionSource(target: DefinitionTarget) {
     const text = await this.send<string>(definitionPath(target) + '/definition', 'GET', undefined, { asText: true });
-    const definition = member(scanDraft(text), 'definition');
-    return definition === undefined ? text : raw(text, definition);
+    const opening = /^\{"revision":"([0-9a-f]{64})","definition":/u.exec(text);
+    const revision = opening?.[1];
+    if (opening === null || revision === undefined || !text.endsWith('}')) throw new StudioError(editText.reviewUnavailable);
+    return { revision, text: text.slice(opening[0].length, -1) };
   }
   openEditor(target: DefinitionTarget, revision: string, activate: boolean) {
     return this.send<EditorOpening>(definitionPath(target) + '/editors', 'POST', undefined, {

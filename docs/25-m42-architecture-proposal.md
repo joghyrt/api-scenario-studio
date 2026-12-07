@@ -323,6 +323,14 @@ Retain the existing client request identifier as `requestId` in active and settl
 
 Keep the approved limits. Measure peak RSS with a large current snapshot, a leased retiring snapshot, one transient acquisition and four active runs. Measure maximum mandatory and retained result sizes separately. Qualify the 200-step projection, exact-length and five-second ingress enforcement, native editor control usability, and browser behavior at 200% zoom. Return for architecture review before increasing any cap that fails qualification.
 
+## Independent functional review corrections
+
+- **M42-R01** Uncertain save settlement marks the last publication stale while write eligibility follows Storage recovery. Keep the snapshot and receipt available for reads and preserve leases, Stop and Cancel. New listeners, runs and exact repeat require verified freshness. Root changes require trusted launcher reauthorization.
+- **M42-R02** Track ranges for unfinished numeric and JSON field values so Studio can display the form while preserving the exact submitted text. Native confirmation precedes destructive mode and discard actions.
+- **M42-R03** A canonical read can preview the verified logical revision. Acquire the next editor against that revision, and display its exact returned text before the user chooses to retain the full draft or reapply changes to Current. Preserve the draft when the revision changes again or reopening fails.
+- **M42-R04** Use confirmed mutation summaries and supersede earlier list reads. Drain the previous request before issuing a new one. Use the existing 500 ms interval and bound retries at five seconds. Server ownership outlives browser reads.
+- **M42-R05** Map projected structural locations to form controls and safe containing sections. Select an affected rule or step before focusing its field. Keep parser positions, truncation and the raw source available. Combined admission can identify a participating field.
+
 ## Deferred scope
 
 OpenAPI import, external application-under-test mode, generic proxying, new template operators, random generation, parallel or conditional scenarios, continue-on-failure scheduling, JUnit and HTML exports, snapshot archives, additional dependencies and M6.1 packaging remain deferred. The Node.js 22.21.0 and npm 10.9.4 pins, runtime range `>=22.21.0 <23.0.0`, accepted risk scope, and pre-M6.1 security and dependency review gate carry forward. [Decisions][decisions] · [Security acceptance][security-spec]

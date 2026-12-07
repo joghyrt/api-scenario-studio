@@ -527,7 +527,7 @@ export function createEditorManager(
                 if (binding === writer) {
                   if (receipt.code === 'ROOT_CHANGED' || receipt.rootChanged) invalidateWorkspace('root-changed');
                   else if (receipt.status === 'replaced-unverified' || receipt.status === 'indeterminate'
-                    || receipt.code === 'STALE_REVISION' || receipt.code === 'TARGET_CHANGED' || receipt.code === 'UNSUPPORTED_VERSION'
+                    || receipt.code === 'STALE_REVISION' || receipt.code === 'TARGET_CHANGED' || receipt.loadStatus === 'compatibility'
                     || receipt.code === 'CURRENT_WORKSPACE_INVALID' || receipt.code === 'SOURCE_CHANGED'
                     || receipt.code === 'STAGE_IDENTITY_UNCERTAIN') invalidateWorkspace('needs-refresh');
                   else if (receipt.code === 'SELECTED_BYTES_CHANGED') invalidate(editor);

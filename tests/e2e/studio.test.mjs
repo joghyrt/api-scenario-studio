@@ -117,6 +117,11 @@ async function captureM42(page, frame) {
   await page.locator('html').evaluate((element) => { element.style.zoom = ''; });
 }
 
+async function confirmDiscard(page) {
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard draft' }).click();
+}
+
 test('local headless launch rejects Selenium configuration before opening a socket', { timeout: 20_000 }, async (t) => {
   let connections = 0;
   const sentinel = createServer((socket) => {
@@ -569,11 +574,19 @@ test('Studio activates editing, keeps exact admitted values and reconciles a los
   await page.getByRole('button', { name: 'Refresh and review' }).click();
   await page.getByRole('heading', { name: 'Current', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Draft', exact: true }).waitFor();
+  const reformatted = '\n\n' + external;
+  await writeFile(catalog, reformatted);
   await page.getByRole('button', { name: 'Reopen with draft' }).click();
+  await page.getByText(/Exact opening revision/u).waitFor();
+  assert.equal(await page.locator('.review-grid section').first().locator('pre').textContent(), reformatted);
+  assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
+  await captureM42(page, 'editor-conflict');
+  await page.getByRole('button', { name: 'Keep full draft' }).click();
   await page.getByText(/Draft retained against/u).waitFor();
   assert.equal(await name.inputValue(), 'Stale local edit');
-  await page.getByRole('button', { name: 'Discard draft' }).click();
-  assert.equal(await readFile(catalog, 'utf8'), external);
+  await confirmDiscard(page);
+  assert.equal(await readFile(catalog, 'utf8'), reformatted);
+  assert.equal(await page.getByRole('button', { name: 'Refresh workspace' }).isEnabled(), true);
 
   await page.getByRole('navigation').getByRole('button', { name: 'Scenarios' }).click();
   await page.getByRole('button', { name: /Checkout recovery/u }).click();
@@ -591,8 +604,235 @@ test('Studio activates editing, keeps exact admitted values and reconciles a los
   await page.getByText('Moved to position 2.').waitFor();
   assert.equal(await steps.inputValue(), originalStep);
   assert.equal(await steps.evaluate((element) => element === document.activeElement), true);
-  await page.getByRole('button', { name: 'Discard draft' }).click();
+  await confirmDiscard(page);
   assert.deepEqual(await readFile(scenario), scenarioBefore);
+  assert.deepEqual(unexpected, []);
+});
+
+test('Studio keeps incomplete form input, confirms data loss, and links diagnostics to fields or exact JSON', { timeout: 55_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-editor-input-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(checkout, directory, { recursive: true });
+  const catalog = join(directory, 'services/catalog.json');
+  const initial = JSON.parse(await readFile(catalog, 'utf8'));
+  initial.rules.push({
+    id: 'template-example',
+    priority: 1,
+    match: { method: 'GET', path: '/template' },
+    response: { status: 201, bodyTemplate: { kind: 'object', fields: { value: { kind: 'literal', value: '🧪' } } } },
+  });
+  await writeFile(catalog, JSON.stringify(initial, null, 2).replaceAll('\n', '\r\n') + '\r\n');
+  const { page, server, seen, unexpected } = await openFixture(t, directory);
+  await page.goto(server.launchUrl);
+  const nav = page.getByRole('navigation');
+  const edit = page.getByRole('button', { name: 'Edit definition' });
+  const dialog = page.getByRole('dialog');
+  const validate = page.getByRole('button', { name: 'Validate draft' });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await nav.getByRole('button', { name: 'Catalog' }).click();
+  await edit.click();
+  await page.getByRole('button', { name: 'Activate editing' }).click();
+  await dialog.getByRole('button', { name: 'Activate editing' }).click();
+  const status = page.getByLabel('HTTP status', { exact: true });
+  const body = page.getByRole('textbox', { name: 'Body JSON', exact: true });
+  const rule = page.getByLabel('Rule', { exact: true });
+  const bodyMode = page.getByLabel('Body mode', { exact: true });
+  const responseMode = page.getByLabel('Response mode', { exact: true });
+  const summary = page.getByLabel('Draft diagnostics', { exact: true });
+  await status.fill('');
+  assert.equal(await status.inputValue(), '');
+  assert.equal(await status.evaluate((field) => document.activeElement === field), true);
+  await page.keyboard.type('204');
+  assert.deepEqual(await status.evaluate((field) => [field.value, field.selectionStart]), ['204', 3]);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.getByLabel('Delay in milliseconds').evaluate((field) => document.activeElement === field), true);
+  await status.fill('200');
+  await body.fill('{"sample":"🧪","broken":');
+  assert.equal(await body.evaluate((field) => document.activeElement === field), true);
+  await rule.selectOption('template-example');
+  await rule.selectOption('product-found');
+  assert.equal(await body.inputValue(), '{"sample":"🧪","broken":');
+  await nav.getByRole('button', { name: 'Overview' }).click();
+  await dialog.getByRole('button', { name: 'Keep draft' }).click();
+  await nav.getByRole('button', { name: 'Return to draft' }).click();
+  assert.equal(await body.inputValue(), '{"sample":"🧪","broken":');
+  await validate.click();
+  await summary.getByText('Expected one complete JSON value.').waitFor();
+  const validation = seen.findLast((request) => request.url().endsWith('/validate'));
+  assert.match(validation.postData(), /"broken":\r\n/u);
+  const { diagnostics } = await (await validation.response()).json();
+  await tabTo(page, summary.getByRole('button').first());
+  await page.keyboard.press('Enter');
+  const exact = page.getByRole('textbox', { name: 'Exact draft JSON' });
+  const cursor = await exact.evaluate((field) => {
+    const before = field.value.slice(0, field.selectionStart).split('\n');
+    return { line: before.length, column: before.at(-1).length + 1 };
+  });
+  const { kind, ...position } = diagnostics[0].location;
+  assert.equal(kind, 'text');
+  assert.deepEqual(cursor, position);
+  await page.getByText('Exact draft JSON', { exact: true }).click();
+
+  await bodyMode.focus();
+  await bodyMode.selectOption('');
+  await dialog.getByText(/Remove the body and its contents/u).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await bodyMode.evaluate((field) => document.activeElement === field), true);
+  assert.equal(await body.inputValue(), '{"sample":"🧪","broken":');
+  await body.fill('{"priceMinor":1399,"exact":[-0,null,"🧪"]}');
+  await responseMode.selectOption('sequence');
+  await responseMode.selectOption('response');
+  await dialog.getByText(/only the first response/u).waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await responseMode.inputValue(), 'sequence');
+  assert.match(await page.getByLabel('Response sequence JSON').inputValue(), /\[-0,null,"🧪"\]/u);
+  await responseMode.selectOption('response');
+  await dialog.getByRole('button', { name: 'Confirm change' }).click();
+  await rule.selectOption('template-example');
+  await bodyMode.selectOption('body');
+  await dialog.getByText(/remove the body template/iu).waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.match(await page.getByLabel('Body template JSON').inputValue(), /🧪/u);
+  await rule.selectOption('product-found');
+
+  await status.fill('999');
+  await rule.selectOption('template-example');
+  await validate.click();
+  const statusIssue = summary.getByRole('button', { name: '/rules/0/response/status', exact: true });
+  await tabTo(page, statusIssue);
+  await page.keyboard.press('Enter');
+  assert.equal(await rule.inputValue(), 'product-found');
+  assert.equal(await status.evaluate((field) => document.activeElement === field), true);
+  const statusDescription = await status.getAttribute('aria-describedby');
+  assert.ok(statusDescription);
+  assert.match(await page.evaluate((id) => document.getElementById(id).textContent, statusDescription), /schema requirements/u);
+  await captureM42(page, 'editor-validation');
+  await status.fill('200');
+  await body.fill('{"priceMinor":1499,"exact":[-0,null,"🧪"]}');
+  // Dispatch the same action without blurring the textarea.
+  await save.evaluate((button) => button.click());
+  await page.getByText('Save verified.', { exact: true }).waitFor();
+  const persisted = JSON.parse(await readFile(catalog, 'utf8'));
+  assert.ok(Object.is(persisted.rules[0].response.body.exact[0], -0));
+  assert.deepEqual(persisted.rules[0].response.body.exact.slice(1), [null, '🧪']);
+  assert.equal(persisted.rules[0].response.body.priceMinor, 1499);
+  assert.equal(Object.hasOwn(persisted.rules[0].response, 'delayMs'), false);
+
+  await page.getByLabel('Display name').fill('Dirty name');
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByLabel('Display name').inputValue(), 'Dirty name');
+  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await confirmDiscard(page);
+  await nav.getByRole('button', { name: 'Scenarios' }).click();
+  await page.getByRole('button', { name: /Checkout recovery/u }).click();
+  await edit.click();
+  await page.getByRole('button', { name: 'Open editor' }).click();
+  const step = page.getByLabel('Step', { exact: true });
+  await step.selectOption('first-payment');
+  const target = page.getByLabel('Target mode', { exact: true });
+  await target.selectOption('targetTemplate');
+  await dialog.getByText(/Remove the literal path and query/u).waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.getByLabel('Path', { exact: true }).inputValue(), '/payments');
+  await target.selectOption('targetTemplate');
+  await dialog.getByRole('button', { name: 'Confirm change' }).click();
+  await target.selectOption('path');
+  await dialog.getByText(/Remove the target template/u).waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.getByLabel('Target template JSON').inputValue(), '{"segments":[]}');
+  const timeout = page.getByLabel('Timeout in milliseconds');
+  await timeout.fill('0');
+  await step.selectOption('load-product');
+  await validate.click();
+  await tabTo(page, summary.getByRole('button', { name: '/steps/1/request/timeoutMs', exact: true }));
+  await page.keyboard.press('Enter');
+  assert.equal(await step.inputValue(), 'first-payment');
+  assert.equal(await timeout.evaluate((field) => document.activeElement === field), true);
+  assert.equal(await timeout.getAttribute('aria-invalid'), 'true');
+
+  await page.getByText('Exact draft JSON', { exact: true }).click();
+  const oversizedDiagnostics = JSON.parse(await exact.inputValue());
+  oversizedDiagnostics.steps = Array.from({ length: 40 }, (_, index) => ({
+    id: 'step-' + index,
+    request: { serviceId: 'catalog', method: 'invalid method', path: '/', timeoutMs: 1_000 },
+    assertions: [],
+  }));
+  await exact.fill(JSON.stringify(oversizedDiagnostics));
+  await validate.click();
+  await summary.getByText('Additional diagnostics were omitted.', { exact: true }).waitFor();
+  await tabTo(page, summary.getByRole('button').first());
+  await page.keyboard.press('Enter');
+  assert.equal(await summary.getByText('Additional diagnostics were omitted.', { exact: true }).isVisible(), true);
+  assert.deepEqual(unexpected, []);
+  assert.ok(seen.some((request) => request.url() === server.origin + '/api/v1/services/catalog/definition'
+      && request.method() === 'PUT' && request.postData().includes('"priceMinor":1499')));
+});
+
+test('Studio preserves a draft after a lost receipt and requires review of newly opened logical changes', { timeout: 35_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-editor-conflict-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(checkout, directory, { recursive: true });
+  const catalog = join(directory, 'services/catalog.json');
+  const { page, server, unexpected } = await openFixture(t, directory);
+  await page.goto(server.launchUrl);
+  await page.getByRole('navigation').getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('button', { name: 'Edit definition' }).click();
+  await page.getByRole('button', { name: 'Activate editing' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Activate editing' }).click();
+  const display = page.getByLabel('Display name');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const review = page.getByRole('button', { name: 'Refresh and review' });
+  const reopen = page.getByRole('button', { name: 'Reopen with draft' });
+  const currentText = page.locator('.review-grid').locator('section').first().locator('pre');
+  const original = await readFile(catalog, 'utf8');
+  await display.fill('Local display name');
+  const api = server.origin + '/api/v1';
+  await page.route(api + '/services/catalog/definition', async (route) => {
+    const request = route.request();
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    const headers = await request.allHeaders();
+    const closed = await fetch(api + '/editors/' + headers['x-studio-editor'], {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(3_000),
+      headers: { authorization: headers.authorization, origin: server.origin, 'x-studio-csrf': headers['x-studio-csrf'] },
+    });
+    assert.equal(closed.status, 204);
+    await route.abort();
+  }, { times: 1 });
+  await save.click();
+  await page.getByText(/Save outcome unknown/u).waitFor();
+  await page.getByRole('button', { name: 'Check save receipt' }).click();
+  await page.getByText(/receipt is unavailable/u).waitFor();
+  const firstExternal = original.replace('1299', '1399');
+  await writeFile(catalog, firstExternal);
+  await review.click();
+  await currentText.getByText(/1399/u).waitFor();
+
+  // Interrupt one real reopen request before it reaches Control.
+  await page.route(api + '/services/catalog/editors', (route) => route.abort(), { times: 1 });
+  await reopen.click();
+  await page.getByText('Disconnected from the local Control Server.', { exact: true }).waitFor();
+  assert.equal(await display.inputValue(), 'Local display name');
+  assert.equal(await save.isDisabled(), true);
+  await review.click();
+  await currentText.getByText(/1399/u).waitFor();
+  const actualExternal = firstExternal.replace('1399', '1599').replace('"Catalog"', '"External name"');
+  await writeFile(catalog, actualExternal);
+  await reopen.click();
+  await page.getByText(/Exact opening revision/u).waitFor();
+  assert.equal(await currentText.textContent(), actualExternal);
+  assert.equal(await display.inputValue(), 'Local display name');
+  assert.equal(await save.isDisabled(), true);
+  await page.getByRole('button', { name: 'Edit from Current' }).click();
+  assert.equal(await display.inputValue(), 'External name');
+  await page.getByText('Previous draft', { exact: true }).click();
+  assert.match(await page.locator('details[open] pre').textContent(), /Local display name/u);
+  await display.fill('Local display name');
+  await save.click();
+  await page.getByText('Save verified.', { exact: true }).waitFor();
+  assert.deepEqual(JSON.parse(await readFile(catalog, 'utf8')), { ...JSON.parse(actualExternal), name: 'Local display name' });
   assert.deepEqual(unexpected, []);
 });
 
@@ -678,7 +918,9 @@ test('Studio saves checkout, reconciles one Start, compares CLI parity and cance
   const cliRun = await executeScenario(directory, ['--scenario', 'checkout-recovery', '--seed', '13', '--expected-revision', revision]);
   assert.equal(cliRun.status, 'passed');
   assert.deepEqual(cliRun.steps.map(({ observedStatus }) => observedStatus), [200, 503, 200]);
+  assert.equal(cliRun.steps.reduce((total, { assertions }) => total + assertions.filter(({ status }) => status === 'passed').length, 0), 4);
   await page.getByText(cliRun.replay.fingerprint, { exact: true }).waitFor();
+  t.diagnostic(`Saved checkout revision ${revision}. Studio and CLI fingerprint ${cliRun.replay.fingerprint}.`);
   await captureM42(page, 'runs');
   await page.getByRole('button', { name: 'Repeat exact run' }).click();
   const choices = page.getByRole('combobox', { name: 'Compare with' });
@@ -698,6 +940,146 @@ test('Studio saves checkout, reconciles one Start, compares CLI parity and cance
   await assert.rejects(() => fetchProduct(paymentUrl));
 });
 
+test('Studio supersedes delayed run lists across Start and Cancel and reconciles an already settled admission', { timeout: 45_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-run-poll-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(checkout, directory, { recursive: true });
+  const paymentsPath = join(directory, 'services/payments.json');
+  const payments = JSON.parse(await readFile(paymentsPath, 'utf8'));
+  payments.rules[0].response.delayMs = 2_500;
+  await writeFile(paymentsPath, JSON.stringify(payments));
+  const scenarioPath = join(directory, 'scenarios/checkout-recovery.json');
+  const scenario = JSON.parse(await readFile(scenarioPath, 'utf8'));
+  scenario.steps.forEach(({ request }) => { request.timeoutMs = 5_000; });
+  await writeFile(scenarioPath, JSON.stringify(scenario));
+  const { page, server, seen, unexpected } = await openFixture(t, directory);
+  const url = server.origin + '/api/v1/runs';
+  const empty = Promise.withResolvers();
+  const releaseEmpty = Promise.withResolvers();
+  const admission = Promise.withResolvers();
+  const releaseAdmission = Promise.withResolvers();
+  const preCancel = Promise.withResolvers();
+  const releasePreCancel = Promise.withResolvers();
+  const postCancel = Promise.withResolvers();
+  const releasePostCancel = Promise.withResolvers();
+  t.after(() => [releaseEmpty, releaseAdmission, releasePreCancel, releasePostCancel].forEach(({ resolve }) => resolve()));
+  let reads = 0;
+  let starts = 0;
+  await page.route(url, async (route) => {
+    if (route.request().method() === 'GET') {
+      const index = ++reads;
+      if (index === 2) { await route.abort(); return; }
+      const response = await route.fetch();
+      const { runs } = await response.json();
+      if (index === 1) {
+        assert.deepEqual(runs, []);
+        empty.resolve();
+        await releaseEmpty.promise;
+      }
+      if (index === 3) {
+        assert.equal(runs[0].phase, 'running');
+        preCancel.resolve(runs[0].id);
+        await releasePreCancel.promise;
+      }
+      if (index === 4) {
+        postCancel.resolve();
+        await releasePostCancel.promise;
+      }
+      await route.fulfill({ response });
+      return;
+    }
+    const response = await route.fetch();
+    assert.equal(response.status(), 202);
+    const record = await response.json();
+    if (++starts === 1) {
+      admission.resolve(record.id);
+      await releaseAdmission.promise;
+    }
+    else {
+      const { authorization } = await route.request().allHeaders();
+      const limit = performance.now() + 5_000;
+      for (;;) {
+        const current = await fetch(`${url}/${record.id}`, { headers: { authorization }, signal: AbortSignal.timeout(3_000) });
+        if ((await current.json()).phase === 'settled') break;
+        assert.ok(performance.now() < limit, 'The second admission must settle before its receipt is delivered.');
+        await delay(25);
+      }
+    }
+    await route.fulfill({ response });
+  });
+  await page.goto(server.launchUrl);
+  await empty.promise;
+  const nav = page.getByRole('navigation');
+  async function selectScenario() {
+    await nav.getByRole('button', { name: 'Scenarios' }).click();
+    await page.getByRole('button', { name: /Checkout recovery/u }).click();
+  }
+  await selectScenario();
+  await page.getByRole('button', { name: 'Run scenario' }).click();
+  const id = await admission.promise;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  assert.equal(reads, 1, 'Focus must share the outstanding pre-Start list read.');
+  releaseAdmission.resolve();
+  const cancel = page.getByRole('button', { name: 'Cancel run' });
+  await cancel.waitFor();
+  await page.getByText(/last received run data/u).waitFor();
+  assert.equal(await preCancel.promise, id);
+  releaseEmpty.resolve();
+  await nav.getByRole('button', { name: 'Services', exact: true }).click();
+  await nav.getByRole('button', { name: 'Runs' }).click();
+  await cancel.click();
+  await postCancel.promise;
+  await page.getByRole('heading', { name: 'Run result · Cancelling' }).waitFor();
+  releasePreCancel.resolve();
+  releasePostCancel.resolve();
+  await page.getByRole('heading', { name: 'Run result · Cancelled' }).waitFor();
+  await page.getByRole('group', { name: 'Step results' }).waitFor();
+  await selectScenario();
+  await page.getByRole('button', { name: 'Run scenario' }).click();
+  await page.getByRole('heading', { name: 'Run result · Passed' }).waitFor();
+  assert.deepEqual(await page.getByRole('group', { name: 'Step results' }).getByRole('button')
+    .locator('span:nth-child(2)').allTextContents(), ['200', '503', '200']);
+  assert.equal(seen.filter((item) => item.url() === url && item.method() === 'POST').length, 2);
+  assert.equal(seen.filter((item) => item.url() === `${url}/${id}/cancel` && item.method() === 'POST').length, 1);
+  assert.deepEqual(unexpected, []);
+});
+
+test('Studio describes combined HTTP admission with a participating field and redacts its declarations', { timeout: 25_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-admission-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(checkout, directory, { recursive: true });
+  const catalog = join(directory, 'services/catalog.json');
+  const service = JSON.parse(await readFile(catalog, 'utf8'));
+  const fill = 16_384 - Buffer.byteLength(
+    'connection: keep-alive\r\nkeep-alive: timeout=5\r\nx-correlation-id: ' + '0'.repeat(36) +
+      '\r\ndate: Thu, 01 Jan 1970 00:00:00 GMT\r\ncontent-type: text/plain\r\ncontent-length: 10\r\nx-fill: \r\n\r\n',
+  );
+  service.rules[0].response = {
+    status: 200,
+    headers: { 'content-type': 'text/plain' },
+    bodyTemplate: { kind: 'literal', value: 'samplebody' },
+    headerTemplates: { 'x-fill': { kind: 'single', parts: [
+      'x'.repeat(fill),
+      { kind: 'lookup', source: 'request.query', pointer: '/syntheticPrivateKey/0' },
+    ] } },
+  };
+  await writeFile(catalog, JSON.stringify(service));
+  const scenarioPath = join(directory, 'scenarios/checkout-recovery.json');
+  const scenario = JSON.parse(await readFile(scenarioPath, 'utf8'));
+  scenario.steps[0].request.path += '?syntheticPrivateKey=secret';
+  await writeFile(scenarioPath, JSON.stringify(scenario));
+  const { page, server, unexpected } = await openFixture(t, directory);
+  await page.goto(server.launchUrl);
+  await page.getByRole('navigation').getByRole('button', { name: 'Scenarios' }).click();
+  await page.getByRole('button', { name: /Checkout recovery/u }).click();
+  await page.getByRole('button', { name: 'Run scenario' }).click();
+  const decision = page.getByRole('region', { name: 'Decision' });
+  await decision.getByText('Participating field in combined HTTP admission', { exact: true }).waitFor();
+  assert.match(await decision.innerText(), /HTTP_ADMISSION · headerTemplates/u);
+  assert.doesNotMatch(await decision.innerText(), /syntheticPrivateKey|samplebody|secret|x-fill|occurrence/u);
+  assert.deepEqual(unexpected, []);
+});
+
 test('Studio shows the typed replay reference and handles revision mismatch and actual history eviction', { timeout: 45_000 }, async (t) => {
   const typed = await mkdtemp(join(tmpdir(), 'studio-replay-'));
   t.after(() => rm(typed, { recursive: true, force: true }));
@@ -715,6 +1097,7 @@ test('Studio shows the typed replay reference and handles revision mismatch and 
   await page.getByRole('combobox', { name: 'Compare with' }).getByRole('option', { name: /typed-replay/u }).waitFor({ state: 'attached' });
   await page.getByText(reference, { exact: true }).waitFor();
   assert.equal((await executeScenario(typed, ['--scenario', 'typed-replay'])).replay.fingerprint, reference);
+  t.diagnostic(`Typed replay fingerprint ${reference} matched Studio Start, exact repeat and compiled CLI.`);
   const manifestFile = join(typed, 'studio.json');
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
   await writeFile(manifestFile, JSON.stringify({ ...manifest, name: 'Alternate typed revision' }));

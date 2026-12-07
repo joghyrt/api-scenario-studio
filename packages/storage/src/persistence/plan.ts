@@ -62,7 +62,7 @@ export interface PlanEvidence {
 type PlanIssue = EditorPreconditionCode | 'STALE_REVISION' | 'SELECTED_BYTES_CHANGED' | 'OWNERSHIP_LOST'
   | 'WRITE_NOT_AUTHORIZED' | 'UNSUPPORTED_VERSION' | 'TARGET_CHANGED' | 'EDIT_BASE_CONFLICT'
   | 'INVALID_DRAFT' | 'IDENTITY_CHANGED' | 'TOPOLOGY_CHANGED' | 'CANONICAL_LIMIT'
-  | 'CURRENT_WORKSPACE_INVALID' | 'PROPOSED_WORKSPACE_INVALID' | 'INTERNAL_ERROR';
+  | 'CURRENT_WORKSPACE_INVALID' | 'CURRENT_WORKSPACE_UNSUPPORTED_VERSION' | 'PROPOSED_WORKSPACE_INVALID' | 'INTERNAL_ERROR';
 
 type PlanFailure = {
   readonly status: 'rejected' | 'aborted';
@@ -265,7 +265,8 @@ export async function inspectEditorDraft(
   });
   if (loaded.status === 'continued') return loaded.value;
   return rejected(loaded.status === 'aborted' ? 'ABORTED'
-    : loaded.diagnostics.some(isRootChange) ? 'ROOT_CHANGED' : 'CURRENT_WORKSPACE_INVALID');
+    : loaded.diagnostics.some(isRootChange) ? 'ROOT_CHANGED'
+    : loaded.status === 'compatibility' ? 'CURRENT_WORKSPACE_UNSUPPORTED_VERSION' : 'CURRENT_WORKSPACE_INVALID');
 }
 
 const plans = new WeakMap<SavePlan, PlanEvidence>();

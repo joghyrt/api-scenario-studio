@@ -107,6 +107,7 @@ main:focus { outline-offset: -3px; }
   color: var(--text); background: var(--surface-2); border: 1px solid var(--control-border); border-radius: var(--radius-control);
 }
 .edit-field textarea { display: block; resize: vertical; font: 12px/1.5 var(--font-code); }
+.edit-field-error { color: var(--danger); }
 .edit-field :is(input, select, textarea):focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .edit-check { display: flex; gap: 7px; align-items: center; }
 .edit-revision, .listener-revision { color: var(--muted); font-size: 12px; margin-bottom: 5px; }

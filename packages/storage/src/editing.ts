@@ -26,6 +26,7 @@ export type WorkspaceSaveResult =
       readonly reason: string;
       readonly diagnostics?: readonly { readonly source: StorageSource; readonly code: string }[];
       readonly truncated?: boolean;
+      readonly rootChanged?: true;
     };
 
 export type WorkspaceVerifiedSaveOptions = WorkspaceLoadOptions & {
@@ -65,6 +66,7 @@ export interface WorkspaceDefinitionEditor {
 function failure(reason: string): Extract<WorkspaceSaveResult, { reason: string }> {
   switch (reason) {
     case 'INVALID_DRAFT':
+    case 'UNSUPPORTED_VERSION':
     case 'IDENTITY_CHANGED':
     case 'TOPOLOGY_CHANGED':
     case 'CANONICAL_LIMIT':
@@ -80,6 +82,7 @@ function failure(reason: string): Extract<WorkspaceSaveResult, { reason: string 
     case 'UNRELATED_EDIT_BASE':
     case 'EDIT_BASE_EXPIRED':
     case 'CURRENT_WORKSPACE_INVALID':
+    case 'CURRENT_WORKSPACE_UNSUPPORTED_VERSION':
       return { status: 'conflict', reason };
     case 'OWNER_BUSY':
     case 'QUEUE_FULL':
@@ -94,7 +97,6 @@ function failure(reason: string): Extract<WorkspaceSaveResult, { reason: string 
     case 'REPLACEMENT_UNCERTAIN':
       return { status: 'uncertain', reason };
     case 'UNSUPPORTED_METADATA':
-    case 'UNSUPPORTED_VERSION':
     case 'WRITE_NOT_AUTHORIZED':
     case 'EDITOR_CLOSED':
     case 'INVALID_SUBMISSION':
@@ -108,10 +110,17 @@ function failure(reason: string): Extract<WorkspaceSaveResult, { reason: string 
 }
 
 function failedReceipt(receipt: Receipt): SaveFailure {
-  if (receipt.status === 'replaced-unverified') return failure('RECONCILIATION_REQUIRED');
-  if (receipt.ownership === 'retained' || receipt.ownership === 'uncertain') return failure('OWNERSHIP_UNCERTAIN');
+  const rootChanged = receipt.rootChanged || receipt.code === 'ROOT_CHANGED';
+  if (receipt.status === 'replaced-unverified') {
+    return { ...failure('RECONCILIATION_REQUIRED'), ...(rootChanged && { rootChanged: true }) };
+  }
+  if (receipt.ownership === 'retained' || receipt.ownership === 'uncertain') {
+    return { ...failure('OWNERSHIP_UNCERTAIN'), ...(rootChanged && { rootChanged: true }) };
+  }
+  const reason = receipt.code === 'UNSUPPORTED_VERSION' && receipt.loadStatus === 'compatibility'
+    ? 'CURRENT_WORKSPACE_UNSUPPORTED_VERSION' : receipt.code ?? 'INTERNAL_ERROR';
   return {
-    ...failure(receipt.code ?? 'INTERNAL_ERROR'),
+    ...failure(reason),
     ...(receipt.diagnostics !== undefined && { diagnostics: receipt.diagnostics }),
     ...(receipt.truncated !== undefined && { truncated: receipt.truncated }),
   };

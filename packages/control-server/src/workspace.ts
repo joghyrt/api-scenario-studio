@@ -62,6 +62,8 @@ export function projectDiagnostics(entries: readonly (StorageDiagnostic | SafeSt
   let bytes = 2;
   for (const entry of entries) {
     const diagnostic = projectDiagnostic(entry);
+    if (diagnostic.code === 'DIAGNOSTICS_TRUNCATED'
+      || ('stage' in entry && entry.stage === 'validation' && entry.documentTruncated)) truncated = true;
     bytes += Buffer.byteLength(JSON.stringify(diagnostic)) + Number(diagnostics.length > 0);
     if (diagnostics.length >= maxDiagnosticRows || bytes > maxDiagnosticBytes) return { diagnostics, truncated: true };
     diagnostics.push(diagnostic);
@@ -109,7 +111,7 @@ export async function createWorkspace(path: string): Promise<ControlWorkspace> {
       editing = result.recoveryRequired ? 'reconciliation-required' : 'available';
       return publish(result.snapshot);
     }
-    freshness = result.status === 'root-changed' ? 'root-changed' : 'stale';
+    markFreshnessFailure(result.status === 'root-changed' ? 'ROOT_CHANGED' : 'WORKSPACE_CHANGED');
     if (editing !== 'reconciliation-required') editing = 'refresh-required';
     if ('diagnostics' in result) diagnostics = projectDiagnostics(result.diagnostics, result.truncated);
     if (current === undefined) {
@@ -124,7 +126,13 @@ export async function createWorkspace(path: string): Promise<ControlWorkspace> {
   function blocked(reply: FastifyReply): FastifyReply {
     if (closing) return fail(reply, 503, 'CONTROL_CLOSING', 'Studio is shutting down.');
     if (publishing) return fail(reply, 409, 'SNAPSHOT_BUSY', 'Wait for workspace publication to finish.');
+    if (freshness === 'root-changed') return fail(reply, 409, 'ROOT_CHANGED', 'Reopen the workspace from the trusted launcher.');
     return fail(reply, 503, 'WORKSPACE_UNAVAILABLE', 'Refresh the workspace before starting new work.');
+  }
+
+  function markFreshnessFailure(code: string): void {
+    if (code === 'ROOT_CHANGED') freshness = 'root-changed';
+    else if (freshness !== 'root-changed' && ['STALE_REVISION', 'WORKSPACE_CHANGED', 'WORKSPACE_VERSION', 'TARGET_CHANGED', 'SAVE_OUTCOME_UNCERTAIN'].includes(code)) freshness = 'stale';
   }
 
   return {
@@ -140,7 +148,7 @@ export async function createWorkspace(path: string): Promise<ControlWorkspace> {
       return {
         freshness,
         editing,
-        ...(diagnostics.diagnostics.length > 0 && diagnostics),
+        ...((diagnostics.diagnostics.length > 0 || diagnostics.truncated) && diagnostics),
       };
     },
     failure(reply: FastifyReply) {
@@ -152,8 +160,13 @@ export async function createWorkspace(path: string): Promise<ControlWorkspace> {
       });
     },
     refreshFailure(reply: FastifyReply) {
+      const code = freshness === 'root-changed' ? 'ROOT_CHANGED'
+        : loadStatus === 'compatibility' ? 'WORKSPACE_VERSION' : 'WORKSPACE_CHANGED';
+      const message = code === 'ROOT_CHANGED' ? 'Reopen the workspace from the trusted launcher.'
+        : code === 'WORKSPACE_VERSION' ? 'The current workspace uses an unsupported format.'
+          : 'Studio could not verify the workspace. Review its diagnostics and refresh.';
       return reply.code(409).send({
-        error: controlError(freshness === 'root-changed' ? 'ROOT_CHANGED' : 'WORKSPACE_CHANGED', 'Studio could not verify the workspace. Review its diagnostics and refresh.', {
+        error: controlError(code, message, {
           details: diagnostics.diagnostics,
           truncated: diagnostics.truncated,
         }),
@@ -161,8 +174,7 @@ export async function createWorkspace(path: string): Promise<ControlWorkspace> {
     },
     markEditingFailure(code: string): void {
       if (closing) return;
-      if (code === 'ROOT_CHANGED') freshness = 'root-changed';
-      else if (['STALE_REVISION', 'WORKSPACE_CHANGED', 'TARGET_CHANGED'].includes(code)) freshness = 'stale';
+      markFreshnessFailure(code);
       if (code === 'SAVE_OUTCOME_UNCERTAIN' || code === 'RECONCILIATION_REQUIRED') editing = 'reconciliation-required';
       else if (editing !== 'reconciliation-required' && (freshness !== 'verified' || code === 'SELECTED_BYTES_CHANGED')) {
         editing = 'refresh-required';
@@ -171,6 +183,7 @@ export async function createWorkspace(path: string): Promise<ControlWorkspace> {
     canEdit(reply: FastifyReply): boolean {
       if (editing === 'available' && !closing) return true;
       if (closing) blocked(reply);
+      else if (freshness === 'root-changed') blocked(reply);
       else if (editing === 'reconciliation-required') {
         fail(reply, 503, 'RECONCILIATION_REQUIRED', 'Review the workspace and follow the Storage recovery instructions.');
       }

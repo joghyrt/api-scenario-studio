@@ -75,11 +75,15 @@ function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
   const [leaveFor, setLeaveFor] = useState<View>();
+  const leaveDialog = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const editor = useEditor(client, setWorkspace);
   const runs = useRuns(client);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => {
+    if (leaveFor !== undefined && leaveDialog.current?.open === false) leaveDialog.current.showModal();
+  }, [leaveFor]);
   function load(active: StudioClient) {
     setProblem(undefined);
     setWorkspace(undefined);
@@ -183,16 +187,19 @@ function App() {
           <button type="button" className="button" onClick={runs.check}>{runText.check}</button>
         </div>}
         {refreshProblem !== undefined && <p className="state-card" role="alert">{refreshProblem}</p>}
-        {workspace !== undefined && workspace.freshness !== 'verified' && <p className="state-card" role="status">{editText.stale}</p>}
-        {leaveFor !== undefined && <div className="state-card edit-stack" role="alert">
-          <h2>{editText.leave}</h2>
+        {workspace !== undefined && workspace.freshness !== 'verified' && <p className="state-card" role="status">
+          {workspace.freshness === 'root-changed' ? editText.rootChanged : editText.stale}
+        </p>}
+        {leaveFor !== undefined && <dialog ref={leaveDialog} className="edit-dialog" aria-label={editText.leave}
+          onClose={() => setLeaveFor(undefined)}>
+          <h2>{editText.leave}</h2><p>{editText.discardDetail}</p>
           <div className="edit-actions">
-            <button type="button" className="button" onClick={() => show(leaveFor)}>{editText.keep}</button>
+            <button type="button" className="button" onClick={() => { leaveDialog.current?.close(); show(leaveFor); }}>{editText.keep}</button>
             <button type="button" className="button" disabled={editor.draft?.operation !== undefined}
-              onClick={() => { if (editor.discard()) show(leaveFor); }}>{editText.discard}</button>
-            <button type="button" className="button" onClick={() => { setLeaveFor(undefined); main.current?.focus(); }}>{editText.stay}</button>
+              onClick={() => { if (editor.discard()) { leaveDialog.current?.close(); show(leaveFor); } }}>{editText.discard}</button>
+            <button type="button" className="button" onClick={() => leaveDialog.current?.close()}>{editText.stay}</button>
           </div>
-        </div>}
+        </dialog>}
         {token === null ? <div className="state-card"><h1>{text.disconnected}</h1><p>{text.launch}</p></div>
           : problem !== undefined ? <div className="state-card" role="alert">
             <h1>{problem.message === text.disconnected ? text.disconnected : text.unavailable}</h1>

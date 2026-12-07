@@ -50,9 +50,11 @@ const errors: Readonly<Record<string, readonly [number, string, string]>> = {
   CANONICAL_LIMIT: [422, 'EDIT_SIZE_LIMIT', 'The canonical definition exceeds the editing limit.'],
   PROPOSED_WORKSPACE_INVALID: [422, 'PROPOSED_WORKSPACE_INVALID', 'The draft would make the workspace invalid.'],
   STALE_REVISION: [412, 'STALE_REVISION', 'Refresh the workspace and review your draft against the current definition.'],
+  OPENING_REVISION_MISMATCH: [412, 'EDIT_BASE_EXPIRED', 'Reopen the editor and review your draft.'],
   SELECTED_BYTES_CHANGED: [409, 'SELECTED_BYTES_CHANGED', 'The selected file bytes changed. Refresh and reopen the editor.'],
   SOURCE_CHANGED: [409, 'WORKSPACE_CHANGED', 'The workspace changed during verification. Refresh before editing.'],
   CURRENT_WORKSPACE_INVALID: [409, 'WORKSPACE_CHANGED', 'The current workspace could not be verified.'],
+  CURRENT_WORKSPACE_UNSUPPORTED_VERSION: [409, 'WORKSPACE_VERSION', 'The current workspace uses an unsupported format.'],
   EDIT_BASE_CONFLICT: [409, 'EDIT_BASE_EXPIRED', 'Reopen the editor and review your draft.'],
   EDIT_BASE_EXPIRED: [409, 'EDIT_BASE_EXPIRED', 'Reopen the editor and review your draft.'],
   UNRELATED_EDIT_BASE: [409, 'EDIT_BASE_EXPIRED', 'Reopen the editor and review your draft.'],
@@ -169,7 +171,7 @@ export function registerEditors(app: FastifyInstance, workspace: ControlWorkspac
           activated = true;
           const editorId = newHandle();
           editors.set(editorId, { storage: opening.editor, target, attempts: new Map(), touched: performance.now(), busy: false });
-          const result: EditorOpening = { editorId, revision, text: opening.text };
+          const result: EditorOpening = { editorId, revision: opening.editor.revision, text: opening.text };
           return reply.code(201).send(result);
         }
         return sendOpeningError(reply, workspace, opening?.status);
@@ -292,6 +294,7 @@ export function registerEditors(app: FastifyInstance, workspace: ControlWorkspac
             return true;
           }, { includeVerifiedSnapshot: true, maxCanonicalBytes: editLimit, signal: workspace.signal });
           if ('reason' in result) {
+            if (result.rootChanged) workspace.markEditingFailure('ROOT_CHANGED');
             const uncertain = result.status === 'uncertain';
             const [status, code, message] = storageError(result.reason, uncertain, workspace.closing);
             const { diagnostics, truncated } = projectDiagnostics(result.diagnostics ?? [], result.truncated);
@@ -349,10 +352,13 @@ function sendOpeningError(reply: FastifyReply, workspace: ControlWorkspace, stat
     case 'busy':
       return fail(reply, 409, 'SNAPSHOT_BUSY', 'Wait for the current workspace operation to finish.');
     case 'invalid':
-    case 'compatibility':
     case 'filesystem-error':
+    case 'internal-error':
       workspace.markEditingFailure('WORKSPACE_CHANGED');
       return fail(reply, 409, 'WORKSPACE_CHANGED', 'Refresh before reopening the editor.');
+    case 'compatibility':
+      workspace.markEditingFailure('WORKSPACE_VERSION');
+      return fail(reply, 409, 'WORKSPACE_VERSION', 'The current workspace uses an unsupported format.');
     case 'target-changed':
       workspace.markEditingFailure('TARGET_CHANGED');
       return fail(reply, 409, 'TARGET_CHANGED', 'Refresh before reopening the editor.');

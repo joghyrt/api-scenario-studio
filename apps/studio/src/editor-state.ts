@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { DraftCheck, EditingOverview, EditorOpening, SaveReceipt } from '@api-scenario-studio/control-server';
 import { describe, opaqueId } from './client.js';
 import type { DefinitionTarget, StudioClient } from './client.js';
+import type { DraftSource } from './draft-source.js';
 import { editText } from './edit-text.js';
 
 type Submission = { readonly attempt: string; readonly text: string; readonly generation: number };
-type EditorState = EditorOpening & {
+type EditorState = EditorOpening & DraftSource & {
   readonly target: DefinitionTarget;
   readonly saved: string;
   readonly generation: number;
@@ -14,7 +15,9 @@ type EditorState = EditorOpening & {
   readonly operation?: 'validating' | 'saving' | 'reviewing' | undefined;
   readonly submission?: Submission | undefined;
   readonly conflict?: boolean | undefined;
-  readonly current?: string | undefined;
+  readonly current?: { readonly revision: string; readonly text: string; readonly opened: boolean } | undefined;
+  readonly previous?: DraftSource | undefined;
+  readonly selectedChild?: string | undefined;
 };
 
 const reviewCodes = new Set([
@@ -23,6 +26,7 @@ const reviewCodes = new Set([
   'EDIT_BASE_EXPIRED',
   'TARGET_CHANGED',
   'WORKSPACE_CHANGED',
+  'WORKSPACE_VERSION',
   'ROOT_CHANGED',
   'RECONCILIATION_REQUIRED',
   'ATTEMPT_CAPACITY',
@@ -34,7 +38,7 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
   const [kernel, setKernel] = useState<{ busy: boolean; issue?: string; readOnly?: boolean }>({ busy: false });
   const opening = useRef(false);
   const [activated, setActivated] = useState(false);
-  const dirty = draft !== undefined && (draft.text !== draft.saved || draft.submission !== undefined);
+  const dirty = draft !== undefined && (draft.text !== draft.saved || draft.previous !== undefined || draft.submission !== undefined);
   useEffect(() => {
     if (!dirty) return;
     function beforeUnload(event: BeforeUnloadEvent) {
@@ -52,10 +56,17 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
   function revise(id: string, changes: Partial<EditorState>) {
     if (latest.current?.editorId === id) apply({ ...latest.current, ...changes });
   }
-  function change(text: string) {
+  function change(source: DraftSource) {
     const active = latest.current;
-    if (active === undefined || active.text === text) return;
-    apply({ ...active, text, generation: active.generation + 1, check: undefined });
+    if (active === undefined || active.text === source.text) return;
+    apply({ ...active, text: source.text, fieldRanges: source.fieldRanges, generation: active.generation + 1, check: undefined });
+  }
+  function updateOverview() {
+    if (client !== undefined) void client.workspace().then(updateWorkspace).catch(() => undefined);
+  }
+  function selectChild(selectedChild: string) {
+    const active = latest.current;
+    if (active !== undefined) revise(active.editorId, { selectedChild });
   }
 
   async function begin(target: DefinitionTarget, revision: string, activate: boolean) {
@@ -71,6 +82,7 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
     catch (error) {
       const failure = describe(error);
       setKernel({ busy: false, issue: failure.message, readOnly: failure.code === 'EDIT_SIZE_LIMIT' });
+      if (reviewCodes.has(failure.code ?? '')) updateOverview();
     }
     finally { opening.current = false; }
   }
@@ -94,30 +106,35 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
       const failure = describe(error);
       if (latest.current?.generation === active.generation) revise(active.editorId, {
         notice: failure.message,
-        ...(reviewCodes.has(failure.code ?? '') && { conflict: true }),
+        ...(reviewCodes.has(failure.code ?? '') && { conflict: true, current: undefined }),
       });
+      if (reviewCodes.has(failure.code ?? '')) updateOverview();
     }
     finally { revise(active.editorId, { operation: undefined }); }
   }
   function acknowledge(active: EditorState, result: SaveReceipt, sent: Submission) {
     if (result.status === 'saved' || result.status === 'unchanged') {
       revise(active.editorId, {
-        saved: sent.text,
-        revision: result.revision,
         submission: undefined,
-        conflict: false,
-        current: undefined,
+        ...(!active.conflict && {
+          saved: sent.text,
+          revision: result.revision,
+          current: undefined,
+          previous: undefined,
+        }),
         notice: result.warnings.length > 0 ? editText.savedWarning
           : result.status === 'saved' ? editText.saved : editText.unchanged,
       });
-      if (client !== undefined) void client.workspace().then(updateWorkspace).catch(() => undefined);
+      updateOverview();
     }
     else if (result.status === 'rejected' || result.status === 'uncertain') {
       revise(active.editorId, {
         submission: undefined,
         conflict: result.status === 'uncertain' || reviewCodes.has(result.error.code),
+        current: undefined,
         notice: result.error.message,
       });
+      updateOverview();
     }
     else revise(active.editorId, { notice: editText.pending });
   }
@@ -133,18 +150,21 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
       const failure = describe(error);
       if (failure.code === undefined || failure.code === 'SAVE_OUTCOME_UNCERTAIN') {
         revise(active.editorId, { notice: editText.unknown });
+        updateOverview();
       }
       else {
         revise(active.editorId, {
           notice: failure.message,
           submission: undefined,
           conflict: reviewCodes.has(failure.code),
-          check: failure.diagnostics.length === 0 ? undefined : {
+          current: undefined,
+          check: latest.current?.generation !== sent.generation || (failure.diagnostics.length === 0 && !failure.truncated) ? undefined : {
             status: 'invalid',
             diagnostics: failure.diagnostics,
-            truncated: false,
+            truncated: failure.truncated,
           },
         });
+        if (reviewCodes.has(failure.code)) updateOverview();
       }
     }
     finally { revise(active.editorId, { operation: undefined }); }
@@ -158,9 +178,10 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
     }
     catch (error) {
       const failure = describe(error);
+      const missing = failure.code === 'ATTEMPT_NOT_FOUND' || failure.code === 'EDITOR_NOT_FOUND';
       revise(active.editorId, {
-        notice: failure.code === 'ATTEMPT_NOT_FOUND' ? editText.unknownReview : editText.unknown,
-        ...(failure.code === 'ATTEMPT_NOT_FOUND' && { conflict: true }),
+        notice: missing ? editText.unknownReview : editText.unknown,
+        ...(missing && { conflict: true }),
       });
     }
     finally { revise(active.editorId, { operation: undefined }); }
@@ -168,30 +189,74 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
   async function review() {
     const active = latest.current;
     if (client === undefined || active === undefined || active.operation !== undefined) return;
-    revise(active.editorId, { operation: 'reviewing', conflict: true });
+    revise(active.editorId, { operation: 'reviewing', conflict: true, current: undefined });
     try {
       const refreshed = await client.refresh();
       updateWorkspace(refreshed);
-      revise(active.editorId, { current: await client.definitionSource(active.target), notice: editText.reviewed });
+      const current = await client.definitionSource(active.target);
+      if (refreshed.freshness !== 'verified' || current.revision !== refreshed.revision) {
+        revise(active.editorId, { notice: editText.reviewUnavailable });
+      }
+      else revise(active.editorId, { current: { ...current, opened: false }, notice: editText.reviewed });
     }
-    catch (error) { revise(active.editorId, { notice: describe(error).message }); }
+    catch (error) { revise(active.editorId, { notice: describe(error).message }); updateOverview(); }
     finally { revise(active.editorId, { operation: undefined }); }
   }
-  async function reopen(revision: string) {
+  async function reopen() {
     const active = latest.current;
-    if (client === undefined || active?.current === undefined || active.operation !== undefined) return;
-    revise(active.editorId, { operation: 'reviewing' });
+    if (client === undefined || active?.current === undefined || active.current.opened || active.operation !== undefined) return;
+    const connected = client;
+    revise(active.editorId, { operation: 'reviewing', current: undefined });
     try {
-      await client.closeEditor(active.editorId);
-      const base = await client.openEditor(active.target, revision, false);
-      const text = latest.current?.text ?? active.text;
-      apply({ ...base, target: active.target, saved: base.text, text, generation: active.generation + 1, notice: editText.reopened });
+      let base: EditorOpening;
+      try { base = await connected.openEditor(active.target, active.current.revision, false); }
+      catch (error) {
+        if (describe(error).code !== 'STALE_REVISION') throw error;
+        const refreshed = await connected.refresh();
+        updateWorkspace(refreshed);
+        base = await connected.openEditor(active.target, refreshed.revision, false);
+      }
+      const local = latest.current ?? active;
+      apply({
+        ...base,
+        target: active.target,
+        saved: base.text,
+        text: local.text,
+        fieldRanges: local.fieldRanges,
+        selectedChild: local.selectedChild,
+        generation: local.generation + 1,
+        conflict: true,
+        current: { text: base.text, revision: base.revision, opened: true },
+        notice: editText.reopened,
+      });
+      void connected.closeEditor(active.editorId).catch(() => undefined);
     }
-    catch (error) { revise(active.editorId, { notice: describe(error).message }); }
+    catch (error) {
+      revise(active.editorId, { notice: describe(error).message });
+      updateOverview();
+    }
     finally { revise(active.editorId, { operation: undefined }); }
   }
 
-  return { draft, dirty, kernel, activated, begin, change, discard, validate, save, receipt, review, reopen };
+  function acceptBase(retainDraft: boolean) {
+    const active = latest.current;
+    if (active?.current?.opened !== true || active.operation !== undefined) return;
+    apply({
+      ...active,
+      conflict: false,
+      check: undefined,
+      generation: active.generation + 1,
+      ...(retainDraft ? { current: undefined, notice: editText.retained } : {
+        current: undefined,
+        text: active.current.text,
+        fieldRanges: undefined,
+        previous: { text: active.text, fieldRanges: active.fieldRanges },
+        notice: editText.reapplyReady,
+      }),
+    });
+  }
+
+  return { draft, dirty, kernel, activated, begin, change, selectChild, discard, validate, save, receipt, review, reopen, acceptBase };
 }
 
 export type StudioEditor = ReturnType<typeof useEditor>;

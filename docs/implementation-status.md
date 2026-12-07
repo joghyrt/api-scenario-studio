@@ -826,6 +826,16 @@ The disposable checkout browser journey starts Catalog and Payments, verifies re
 
 The Windows full and runtime npm audits reported zero findings. Verification of the installed development SBOM counted 174 components and 289 edges. The lockfile and dependency declarations match the PR #18 baseline, including Fastify 5.12.8 and the fast-json-stringify 7.3.11 override.
 
+## M4.2 independent review corrections
+
+The independent review of `cdf36bf04e5f935768c6169ce83742c79c515d67` requested five functional corrections and accepted the ADR-026 architecture, Storage integration, resource limits and visual direction. The reviewed implementation passed all five hosted jobs. The reviewer independently checked the screenshot archive digest and its 18 image dimensions. [Reviewed hosted run](https://github.com/joghyrt/api-scenario-studio/actions/runs/47837787282)
+
+M42-R01 through M42-R05 are addressed in the correction set. The Control suite exercises uncertain replacement, sticky root reauthorization, stale admission and verified refresh with an active writer restriction. Browser regressions exercise unfinished input, destructive and dirty-draft confirmations, exact reopening after external edits, read supersession across Start and Cancel, and keyboard navigation from safe diagnostics. The saved checkout and typed replay journeys continue to use disposable workspaces. [Review dispositions](25-m42-architecture-proposal.md#independent-functional-review-corrections) · [Regression matrix](15-quality-matrix.md#m42-editing-and-execution-evidence)
+
+The Windows x64 200-step qualification measured 144,992 bytes of mandatory output and 177,742 bytes with indexed outcomes. The dedicated overlap run peaked at 149,560 KiB RSS with 8,388,636 fixture bytes per snapshot, one retiring lease, a transient acquisition and four active runs. The disposable checkout test matched Studio and compiled CLI on revision `8e565ff855243aaccd806972664dfd9f6ad52c599de6aeb661fc3d649d75c228`, HTTP 200, 503 and 200, four passing assertions and Profile 1 fingerprint `298d7599ecf295e18ae62ca0882809aa6d72965acbd3105b29d7fa18357ca5c6`. The maintained typed replay reference is unchanged.
+
+The correction set preserves the lockfile, manifests, schema files, reference workspaces and five hosted jobs. The verified development SBOM contains 174 distinct components and 289 edges. Full and runtime audits reported zero findings, and the isolated production-only install passed the guarded Studio launcher, compiled CLI and local HTTP smoke checks. Browser evidence includes editor validation and conflict review in both themes and all three existing viewports. [Draft PR hosted checks](https://github.com/joghyrt/api-scenario-studio/pull/19/checks)
+
 ## M4.1 local checkpoint
 
 The local changes are on `feat/m4-01-studio-shell` for independent review. The verified source increment covers the formatter and the protected Control API. The Vite/Lightning CSS gate blocks the React shell and associated browser acceptance. [Dependency review and advisory disposition](24-m41-dependency-review.md) · [ADR-023](16-decisions.md#adr-023--studio-control-boundary)

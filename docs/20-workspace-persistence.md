@@ -13,6 +13,8 @@ The approved [portable contract](23-product-first-mvp.md#proposed-portable-save-
 | `unavailable` / `io-failure` | Show the reason, preserve the draft and keep supported reads available. |
 | `uncertain` | Keep the draft and reconcile using the current workspace and any retained artifacts. A replacement may already have occurred. |
 
+`CURRENT_WORKSPACE_INVALID` and `CURRENT_WORKSPACE_UNSUPPORTED_VERSION` describe failed verification of current files. `UNSUPPORTED_VERSION` describes the submitted draft. An uncertain result can carry `rootChanged: true`, which requires a new trusted selection in addition to save reconciliation.
+
 Use `getDraft` to preserve text before deliberately closing an editor or editing workspace. Drafts are in memory. Open, load and rejected consent do not create `.studio-local`. Storage may initialize this fixed runtime directory during the first authorized save. It rechecks any existing or newly created directory before acquiring the exclusive marker. A non-directory or unsafe parent is refused. [Manual recovery](21-revision-coordination.md#manual-recovery-for-v01)
 
 On POSIX, the target and workspace directories must be owned by the effective user. The target must have ordinary owner read/write permission. Shared write bits, executable targets and special bits are refused. Stages and markers are exclusively created with mode `0600`. The stage's UID/GID must match the target, and the admitted target's ordinary access bits are applied to the completed stage before sync and replacement.

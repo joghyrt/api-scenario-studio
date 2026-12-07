@@ -290,7 +290,7 @@ export function RunsView({ runs, client, workspace }: { runs: RunControls; clien
     });
     return () => read.abort();
   }, [client, compare, allowed, runs.selected]);
-  const selected = runs.selectedSummary ?? runs.detail;
+  const selected = runs.selectedSummary;
   return <div className="workspace-view runs-view">
     <header className="page-heading"><h1>{runText.runs}</h1></header>
     <div className="runs-layout">

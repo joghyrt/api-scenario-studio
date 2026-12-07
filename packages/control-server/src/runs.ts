@@ -92,10 +92,15 @@ export function registerRuns(app: FastifyInstance, workspace: ControlWorkspace) 
 
   function admit(id: string, operation: string, input: RunRequest, reply: FastifyReply) {
     if (closing) return workspace.blocked(reply);
-    if (activeCount >= maxActive) return fail(reply, 429, 'RUN_CAPACITY', 'Wait for an active run to finish.');
-    const snapshot = workspace.current;
-    if (snapshot === undefined) return workspace.blocked(reply);
+    const lease = workspace.pin(reply);
+    if (lease === undefined) return reply;
+    const { snapshot } = lease;
+    if (activeCount >= maxActive) {
+      lease.release();
+      return fail(reply, 429, 'RUN_CAPACITY', 'Wait for an active run to finish.');
+    }
     if (input.revision !== snapshot.revision) {
+      lease.release();
       const replay = operation.startsWith('replay:');
       return reply.code(409).send({
         error: controlError(replay ? 'REPLAY_REVISION_MISMATCH' : 'RUN_REVISION_MISMATCH', 'The requested revision differs from the current verified revision.', {
@@ -104,10 +109,9 @@ export function registerRuns(app: FastifyInstance, workspace: ControlWorkspace) 
       });
     }
     if (snapshot.getScenario(input.scenarioId) === undefined) {
+      lease.release();
       return fail(reply, 404, 'DEFINITION_NOT_FOUND', 'This scenario is absent from the opened workspace.');
     }
-    const lease = workspace.pin(reply);
-    if (lease === undefined) return reply;
     const runId = newHandle();
     const abort = new AbortController();
     const record: Active = {

@@ -73,6 +73,8 @@ The routes below use `/api/v1` and the existing authenticated loopback session. 
 
 Draft bodies require `text/plain; charset=utf-8` and a decimal content length of at most 1 MiB. Run creation accepts at most 1 KiB of `application/json` or `application/json; charset=utf-8`. Other routes accept empty bodies. A Start response may be lost after admission. Locate the associated `requestId` in `GET /runs`. An absent record leaves the outcome unknown. A duplicate key with conflicting input returns 409 `RUN_REQUEST_CONFLICT`. A Save response may also be lost after authorization. Check its attempt receipt or refresh and review before a fresh action. Only deterministic definition responses use strong ETags. [Bounds and HTTP codes](25-m42-architecture-proposal.md#e-proposed-control-api-contracts)
 
+A 500 `SAVE_OUTCOME_UNCERTAIN` marks the published snapshot stale and records a historical receipt when the attempt was admitted. The last verified definitions and ETags remain readable. Fresh listener, Start and exact Replay admissions return 503 `WORKSPACE_UNAVAILABLE` until a verified refresh. Owned listeners and runs continue to support Stop and Cancel, and retained request IDs still reconcile. A successful refresh reports verified freshness and may still report `reconciliation-required` for editing. A changed root returns 409 `ROOT_CHANGED` and requires the trusted launcher. Current files that fail verification return 409 `WORKSPACE_CHANGED`, or 409 `WORKSPACE_VERSION` when their version is unsupported. An opening revision that changed on disk returns 412 `STALE_REVISION`. Unsupported draft versions remain draft validation failures. The response shapes and paths are unchanged.
+
 ## Error contract
 
 ```json

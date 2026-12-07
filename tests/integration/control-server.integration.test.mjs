@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createConnection } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { startControlServer } from '@api-scenario-studio/control-server';
 import { serializeCanonicalJson } from '@api-scenario-studio/storage';
 import { projectRun } from '../../packages/control-server/dist/run-projection.js';
+import { replacementPrimitives } from '../../packages/storage/dist/fs/replacement.js';
 import { makeProbeWorkspace, previewSecrets } from '../fixtures/studio-probe.mjs';
 
 const checkout = fileURLToPath(new URL('../../examples/checkout/', import.meta.url));
@@ -374,9 +375,11 @@ async function editableCheckout(t) {
   return directory;
 }
 
-async function editingClient(t, directory) {
+async function editingClient(t, directory, recoveryRequired = false) {
   const server = await startControlServer(directory);
-  t.after(() => server.close());
+  t.after(() => recoveryRequired ? assert.rejects(server.close(), (error) =>
+    error instanceof AggregateError && error.errors.some(({ message }) => message === 'Storage requires writer recovery.'))
+    : server.close());
   const session = await exchange(server);
   const authorization = `Bearer ${session.sessionToken}`;
   const mutationHeaders = { origin: server.origin, 'x-studio-csrf': session.csrfToken };
@@ -608,6 +611,142 @@ async function settled(send, runId) {
 function runAdmission(send, input, requestId = attempt()) {
   return send('/runs', 'POST', { 'content-type': 'application/json', 'x-studio-run-request': requestId }, JSON.stringify(input));
 }
+
+for (const retainMarker of [false, true]) {
+  test(`Control marks an uncertain save stale and refreshes independently of writer recovery (retained marker: ${retainMarker})`, { timeout: 25_000 }, async (t) => {
+    const directory = await editableCheckout(t);
+    const file = join(directory, 'services/catalog.json');
+    const fixture = join(directory, 'fixtures/products.json');
+    const paymentsPath = join(directory, 'services/payments.json');
+    const payments = JSON.parse(await readFile(paymentsPath, 'utf8'));
+    payments.rules[0].response.delayMs = 1_500;
+    await writeFile(paymentsPath, JSON.stringify(payments));
+    const { send } = await editingClient(t, directory, retainMarker);
+    const { revision } = await (await send('/workspace')).json();
+    const tag = `"${revision}"`;
+    const input = { scenarioId: 'checkout-recovery', revision };
+    const replay = async (id) => send(`/runs/${id}/replay`, 'POST', { 'x-studio-run-request': attempt() });
+    const baseline = await (await runAdmission(send, input)).json();
+    assert.equal((await settled(send, baseline.id)).outcome.status, 'passed');
+    const { url } = await (await send(catalog + '/start', 'POST')).json();
+    const open = (current = tag) => send(catalog + '/editors', 'POST', { 'if-match': current, 'x-studio-editing': 'activate' });
+    const editor = await (await open()).json();
+    const attemptId = attempt();
+    const changed = editor.text.replace('1299', '1399');
+    const continuance = await (await runAdmission(send, input)).json();
+    const cancelled = await (await runAdmission(send, input)).json();
+    const replace = replacementPrimitives.replacePreparedWorkspaceFile;
+    t.mock.method(replacementPrimitives, 'replacePreparedWorkspaceFile', async (prepared) => {
+      const result = await replace(prepared);
+      assert.ok('verification' in result, 'The fixture save must dispatch and rename on the ordinary-file policy.');
+      if (retainMarker) {
+        return {
+          status: 'indeterminate',
+          code: 'REPLACEMENT_UNCERTAIN',
+          ioCode: undefined,
+          cleanup: 'ownership-uncertain',
+          cancellationRequestedAfterDispatch: false,
+        };
+      }
+      await writeFile(fixture, (await readFile(fixture, 'utf8')) + '\n');
+      return result;
+    });
+    const receiptPath = `/editors/${editor.editorId}/attempts/${attemptId}`;
+    await expectError(await send(catalog + '/definition', 'PUT', {
+      'if-match': tag,
+      'content-type': draftType,
+      'x-studio-editor': editor.editorId,
+      'x-studio-attempt': attemptId,
+    }, changed), 500, 'SAVE_OUTCOME_UNCERTAIN');
+    assert.equal(replacementPrimitives.replacePreparedWorkspaceFile.mock.callCount(), 1);
+    const receipt = await (await send(receiptPath)).json();
+    assert.equal(receipt.status, 'uncertain');
+    const stale = await (await send('/workspace')).json();
+    assert.equal(stale.revision, revision);
+    assert.equal(stale.freshness, 'stale');
+    assert.equal(stale.editing, 'reconciliation-required');
+    assert.equal((await send(catalog + '/definition')).headers.get('etag'), tag);
+    await expectError(await send('/services/payments/start', 'POST'), 503, 'WORKSPACE_UNAVAILABLE');
+    await expectError(await runAdmission(send, input), 503, 'WORKSPACE_UNAVAILABLE');
+    await expectError(await replay(baseline.id), 503, 'WORKSPACE_UNAVAILABLE');
+    assert.equal((await (await get(url + '/products/1')).json()).priceMinor, 1299);
+    assert.equal((await send(`/runs/${cancelled.id}/cancel`, 'POST')).status, 202);
+    assert.equal((await settled(send, cancelled.id)).outcome.status, 'cancelled');
+    assert.equal((await settled(send, continuance.id)).outcome.status, 'passed');
+
+    const refreshed = await (await send('/workspace/refresh', 'POST')).json();
+    assert.equal(refreshed.freshness, 'verified');
+    assert.notEqual(refreshed.revision, revision);
+    assert.equal(refreshed.editing, retainMarker ? 'reconciliation-required' : 'available');
+    assert.deepEqual(await (await send(receiptPath)).json(), receipt);
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).rules[0].response.body.priceMinor, 1399);
+    if (retainMarker) await expectError(await open(`"${refreshed.revision}"`), 503, 'RECONCILIATION_REQUIRED');
+    else assert.equal((await open(`"${refreshed.revision}"`)).status, 201);
+    assert.equal((await send(catalog + '/stop', 'POST')).status, 200);
+    assert.equal((await send(catalog + '/start', 'POST')).status, 200);
+    const admission = await runAdmission(send, { ...input, revision: refreshed.revision });
+    assert.equal(admission.status, 202);
+    const freshRun = await settled(send, (await admission.json()).id);
+    assert.equal(freshRun.outcome.status, 'passed');
+    assert.equal((await replay(freshRun.id)).status, 202);
+  });
+}
+
+test('Control distinguishes a draft version error from current disk invalidity, version drift and opening revision mismatch', { timeout: 15_000 }, async (t) => {
+  const directory = await editableCheckout(t);
+  const file = join(directory, 'services/catalog.json');
+  const original = await readFile(file, 'utf8');
+  const versioned = original.replace('"schemaVersion": 1', '"schemaVersion": 42');
+  const { send } = await editingClient(t, directory);
+  const fresh = async () => (await (await send('/workspace')).json()).freshness;
+  const tag = (await send(catalog + '/definition')).headers.get('etag');
+  const headers = { 'if-match': tag, 'x-studio-editing': 'activate' };
+  const editor = await (await send(catalog + '/editors', 'POST', headers)).json();
+  const validate = (draft) => send(`/editors/${editor.editorId}/validate`, 'POST', { ...headers, 'content-type': draftType }, draft);
+  const save = (draft) => send(catalog + '/definition', 'PUT', {
+    ...headers,
+    'content-type': draftType,
+    'x-studio-editor': editor.editorId,
+    'x-studio-attempt': attempt(),
+  }, draft);
+  assert.equal((await (await validate(versioned)).json()).status, 'invalid');
+  await expectError(await save(versioned), 422, 'INVALID_DRAFT');
+  assert.equal(await fresh(), 'verified');
+  assert.equal((await (await validate(original)).json()).status, 'valid');
+  await writeFile(file, versioned);
+  await expectError(await save(original), 409, 'WORKSPACE_VERSION');
+  assert.equal(await fresh(), 'stale');
+  await writeFile(file, original);
+  assert.equal((await send('/workspace/refresh', 'POST')).status, 200);
+  await writeFile(file, '{');
+  await expectError(await send(catalog + '/editors', 'POST', headers), 409, 'WORKSPACE_CHANGED');
+  assert.equal(await fresh(), 'stale');
+  await writeFile(file, original);
+  assert.equal((await send('/workspace/refresh', 'POST')).status, 200);
+  await writeFile(file, original.replace('1299', '1499'));
+  await expectError(await send(catalog + '/editors', 'POST', headers), 412, 'STALE_REVISION');
+  assert.equal(await fresh(), 'stale');
+});
+
+test('Control requires launcher reauthorization after the workspace root changes', { timeout: 15_000 }, async (t) => {
+  const parent = await mkdtemp(join(tmpdir(), 'studio-root-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const directory = join(parent, 'selected');
+  const previous = join(parent, 'previous');
+  await cp(checkout, directory, { recursive: true });
+  const { send } = await editingClient(t, directory);
+  const { revision } = await (await send('/workspace')).json();
+  await rename(directory, previous);
+  await cp(checkout, directory, { recursive: true });
+  await expectError(await send('/workspace/refresh', 'POST'), 409, 'ROOT_CHANGED');
+  assert.equal((await (await send('/workspace')).json()).freshness, 'root-changed');
+  assert.equal((await send(catalog + '/definition')).headers.get('etag'), `"${revision}"`);
+  await expectError(await send(catalog + '/start', 'POST'), 409, 'ROOT_CHANGED');
+  await expectError(await runAdmission(send, { scenarioId: 'checkout-recovery', revision }), 409, 'ROOT_CHANGED');
+  await rename(directory, join(parent, 'replacement'));
+  await rename(previous, directory);
+  await expectError(await send('/workspace/refresh', 'POST'), 409, 'ROOT_CHANGED');
+});
 
 test('Control reconciles distinct request IDs, preserves real checkout outcomes and retains slots through cancellation', { timeout: 25_000 }, async (t) => {
   const directory = await editableCheckout(t);
