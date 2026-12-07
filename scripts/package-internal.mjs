@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { writeEvidence } from './release/evidence.mjs';
-import { collectFiles, verifyPackList } from './release/files.mjs';
+import { collectFiles, readJson, verifyPackArtifact, verifyPackList } from './release/files.mjs';
 import { verifyNpmArchive } from './release/npm-archive.mjs';
 import { isolatedEnvironment, processLimits, run, runNpm } from './release/process.mjs';
 import { plannedMode, productionPlan, stageProduction } from './release/production.mjs';
+import { verifyCycloneDx15 } from './verify-runtime-sbom.mjs';
 
 const root = realpathSync(join(import.meta.dirname, '..'));
 const registry = 'https://registry.npmjs.org';
@@ -79,9 +80,9 @@ export function createInternalPackage() {
     assert.equal(packed.filename, file);
     const packedPath = join(pending, file);
     const artifact = { file, ...verifyNpmArchive(packedPath, files) };
-    assert.equal(packed.size, statSync(packedPath).size);
-    assert.equal(artifact.bytes, packed.size);
+    verifyPackArtifact(packedPath, packed);
     const manifest = writeEvidence({ output: pending, build, stage, plan, graph, files, artifact, source: { commit, tree }, toolchain });
+    verifyCycloneDx15(readJson(join(pending, manifest.runtimeSbom.file)), join(build, 'scripts/release/schemas/cyclonedx-1.5'));
 
     rmSync(work, { recursive: true, maxRetries: 5 });
     work = undefined;

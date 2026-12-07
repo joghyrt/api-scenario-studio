@@ -48,6 +48,26 @@ jobs:
           npm ci --ignore-scripts --no-audit
       - name: Run project verification
         run: npm run verify
+      - name: Prepare the approved Ubuntu installer containment tool
+        if: runner.os == 'Linux'
+        run: |
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            setup="$(mktemp -d "${RUNNER_TEMP}/studio-bwrap-XXXXXX")"
+            package="$setup/bubblewrap.deb"
+            binary="$setup/bwrap"
+            trap 'rm -f -- "$binary" "$package"; rmdir -- "$setup"' EXIT
+            curl --fail --silent --show-error --proto '=https' --max-time 60 \
+              --output "$package" https://security.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb
+            printf '%s  %s\n' 2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094 "$package" | sha256sum --check
+            test "$(dpkg-deb --field "$package" Package)" = bubblewrap
+            test "$(dpkg-deb --field "$package" Architecture)" = amd64
+            test "$(dpkg-deb --field "$package" Version)" = 0.9.0-1ubuntu0.3
+            dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/bin/bwrap > "$binary"
+            printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 "$binary" | sha256sum --check
+            sudo install --owner=root --group=root --mode=0755 "$binary" /usr/bin/bwrap
+          fi
+          printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 /usr/bin/bwrap | sha256sum --check
+          /usr/bin/bwrap --version
       - name: Qualify the locally generated internal package
         run: npm run test:packaging
       - name: Exercise the Control API under the native loader guard

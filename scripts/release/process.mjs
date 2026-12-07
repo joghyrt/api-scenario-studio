@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import process from 'node:process';
@@ -44,14 +44,10 @@ export function run(command, args, { cwd, env, timeout = processLimits.installMs
   }).trim();
 }
 
-function npmArgs(args, nodeOptions) {
+export function npmArgs(args, nodeOptions) {
   return ['--max-old-space-size=' + processLimits.nodeHeapMiB, ...nodeOptions, '--', npmCliPath(), ...args];
 }
 
 export function runNpm(args, { nodeOptions = [], ...options } = {}) {
   return run(process.execPath, npmArgs(args, nodeOptions), options);
-}
-
-export function spawnNpm(args, { nodeOptions = [], ...options }) {
-  return spawn(process.execPath, npmArgs(args, nodeOptions), { ...options, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 }

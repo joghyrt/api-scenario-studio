@@ -55,40 +55,72 @@ function metaSchemaAttribution(graph, files) {
   });
 }
 
-function makeSbom({ name, version }, graph, embedded, schemaFiles, metaSchemas) {
+export function makeRuntimeSbom({ package: { name, version }, installedDependencyPaths, embeddedBrowserComponents,
+  schemas: schemaFiles, schemaAttribution, artifact, fileInventory }, files) {
   const rootRef = 'application:' + name + '@' + version;
+  const property = (name, value) => ({ name: 'studio:distribution:' + name, value });
   const properties = (path, notices) => [
-    { name: 'studio:distribution:path', value: path },
-    ...[notices].flat().map((value) => ({ name: 'studio:distribution:notice', value })),
+    property('path', path),
+    ...[notices].flat().map((value) => property('notice', value)),
   ];
+  const sha256Of = (path) => {
+    const file = files.find((item) => item.path === path);
+    assert.ok(file, 'Expected a shipped file: ' + path);
+    return file.sha256;
+  };
+  const inventorySubset = (rows) => property('files:sha256', sha256(jsonBytes({ version: 1, files: rows })));
   const license = (id) => [{ license: { id } }];
-  const root = { type: 'application', name, version, 'bom-ref': rootRef, licenses: license('Apache-2.0') };
-  const installed = graph.map(({ path, name, version, license: spdx, integrity, notices }) => ({
-    type: 'library', 'bom-ref': ref(path), name, version, purl: npmPurl(name, version),
-    licenses: license(spdx), properties: properties(path, notices),
-    ...(integrity ? { hashes: [{ alg: 'SHA-512', content: Buffer.from(integrity.slice(7), 'base64').toString('hex') }] } : {}),
-  }));
-  const browser = embedded.map(({ path, name, version, license: spdx, notices }) => ({
+  const root = {
+    type: 'application', name, version, 'bom-ref': rootRef, licenses: license('Apache-2.0'),
+    hashes: [{ alg: 'SHA-256', content: artifact.sha256 }],
+    properties: [property('artifact', artifact.file), property('inventory:sha256', fileInventory.sha256)],
+  };
+  const installed = installedDependencyPaths.map(({ path, name, version, license: spdx, upstreamNpmArchive, notices }) => {
+    sha256Of(path + '/package.json');
+    notices.forEach(sha256Of);
+    const owned = files.filter(({ path: file }) => file.startsWith(path + '/') && !file.startsWith(path + '/node_modules/'));
+    return {
+      type: 'library', 'bom-ref': ref(path), name, version, purl: npmPurl(name, version),
+      licenses: license(spdx), properties: [...properties(path, notices), inventorySubset(owned)],
+      ...(upstreamNpmArchive ? {
+        externalReferences: [{
+          type: 'distribution', url: upstreamNpmArchive.url, comment: 'Upstream npm distribution archive',
+          hashes: [{ alg: 'SHA-512', content: Buffer.from(upstreamNpmArchive.integrity.slice(7), 'base64').toString('hex') }],
+        }],
+      } : {}),
+    };
+  });
+  const browser = embeddedBrowserComponents.map(({ path, name, version, license: spdx, notices }) => ({
     type: 'library', 'bom-ref': 'embedded:' + name, name, version, purl: npmPurl(name, version),
-    licenses: license(spdx), properties: properties(path, notices),
+    licenses: license(spdx), properties: [...properties(path, notices),
+      property('container:sha256', sha256Of(path)), property('notice:sha256', sha256Of(notices))],
   }));
-  const projectSchemas = schemaFiles.map(({ path, sha256, name, version, license: spdx, notices }) => ({
-    type: 'file', 'bom-ref': 'schema:' + path, name, version, licenses: license(spdx),
-    hashes: [{ alg: 'SHA-256', content: sha256 }], properties: properties(path, notices),
-  }));
-  const ajvSchemas = metaSchemas.map(({ path, files, license: spdx, notices }) => ({
-    type: 'file', 'bom-ref': 'meta-schemas:' + path, name: 'Bundled JSON Schema meta-schemas', licenses: license(spdx),
-    properties: properties(path, notices).concat(files.map((value) => ({ name: 'studio:distribution:schema', value }))),
-  }));
+  const projectSchemas = schemaFiles.map(({ path, sha256, name, version, license: spdx, notices }) => {
+    assert.equal(sha256, sha256Of(path), 'Schema digest differs from the shipped file: ' + path);
+    return {
+      type: 'file', 'bom-ref': 'schema:' + path, name, version, licenses: license(spdx),
+      hashes: [{ alg: 'SHA-256', content: sha256 }], properties: [...properties(path, notices),
+        property('notice:sha256', sha256Of(notices))],
+    };
+  });
+  const ajvSchemas = schemaAttribution.map(({ path, files: paths, license: spdx, notices }) => {
+    paths.forEach(sha256Of);
+    const dialectPaths = new Set(paths);
+    return {
+      type: 'data', 'bom-ref': 'meta-schemas:' + path, name: 'Bundled JSON Schema meta-schemas', licenses: license(spdx),
+      properties: [...properties(path, notices), ...paths.map((value) => property('schema', value)),
+        inventorySubset(files.filter(({ path }) => dialectPaths.has(path))), property('notice:sha256', sha256Of(notices))],
+    };
+  });
   const components = [...installed, ...browser, ...projectSchemas, ...ajvSchemas];
   const refs = (items) => items.map((item) => item['bom-ref']);
   const dependencies = [
     { ref: rootRef, dependsOn: refs(installed.filter((item) => item.name.startsWith('@api-scenario-studio/'))).concat(refs(browser)).sort() },
-    ...graph.map(({ path, dependencies }) => ({
+    ...installedDependencyPaths.map(({ path, dependencies }) => ({
       ref: ref(path),
       dependsOn: [...new Set(dependencies.map(({ path }) => ref(path)).concat(
         path === validation ? refs(projectSchemas) : [],
-        metaSchemas.some((item) => item.path === path) ? ['meta-schemas:' + path] : [],
+        schemaAttribution.some((item) => item.path === path) ? ['meta-schemas:' + path] : [],
       ))].sort(),
     })),
     { ref: 'embedded:react', dependsOn: [] },
@@ -102,7 +134,7 @@ function makeSbom({ name, version }, graph, embedded, schemaFiles, metaSchemas) 
   };
 }
 
-function checkSbom(sbom, graph) {
+export function verifyRuntimeSbom(sbom, manifest, files) {
   assert.equal(sbom.bomFormat, 'CycloneDX');
   assert.equal(sbom.specVersion, '1.5');
   const components = new Map([sbom.metadata.component, ...sbom.components].map((item) => [item['bom-ref'], item]));
@@ -113,12 +145,27 @@ function checkSbom(sbom, graph) {
   for (const dependency of edges.values()) {
     for (const path of dependency) assert.ok(components.has(path), 'Unresolved SBOM dependency: ' + path);
   }
-  for (const { path, name, version, dependencies } of graph) {
-    const item = components.get(ref(path));
-    assert.deepEqual([item?.name, item?.version], [name, version], path);
-    assert.deepEqual(edges.get(ref(path)).filter((id) => id.startsWith('install:')),
-      [...new Set(dependencies.map(({ path }) => ref(path)))].sort(), path);
-  }
+  const expected = makeRuntimeSbom(manifest, files);
+  assert.deepEqual(new Set(components.keys()), new Set([expected.metadata.component, ...expected.components]
+    .map((item) => item['bom-ref'])), 'SBOM component inventory differs from the shipped release');
+  assert.deepEqual(sbom, expected, 'SBOM component provenance, file bindings or dependency relationships differ');
+}
+
+function checksumText(entries) {
+  return entries.map(({ file, sha256 }) => sha256 + '  ' + file + '\n').join('');
+}
+
+export function verifyReleaseEvidence(output, expected, files) {
+  const manifestDigest = { file: manifestFile, sha256: sha256(jsonBytes(expected)) };
+  const entries = [expected.artifact, expected.fileInventory, expected.runtimeSbom, manifestDigest];
+  assert.equal(readFileSync(join(output, checksumFile), 'utf8'), checksumText(entries), 'Release checksum list mismatch');
+  for (const { file, sha256 } of entries) verifyDigest(join(output, file), sha256);
+
+  const manifest = readJson(join(output, manifestFile));
+  assert.deepEqual(manifest, JSON.parse(JSON.stringify(expected)), 'Release manifest mismatch');
+  const inventory = readJson(join(output, fileInventory));
+  assert.deepEqual(inventory, { version: 1, files }, 'Shipped file inventory differs from the verified archive');
+  verifyRuntimeSbom(readJson(join(output, sbomFile)), manifest, inventory.files);
 }
 
 export function writeEvidence({ output, build, stage, plan, graph, files, artifact, source, toolchain }) {
@@ -126,7 +173,6 @@ export function writeEvidence({ output, build, stage, plan, graph, files, artifa
   const embedded = browserComponents(build, stage);
   const schemaFiles = schemaComponents(files);
   const metaSchemas = metaSchemaAttribution(graph, files);
-  const sbom = makeSbom(identity, graph, embedded, schemaFiles, metaSchemas);
   const inventory = { version: 1, files };
   const writeJson = (file, value) => {
     const bytes = jsonBytes(value);
@@ -134,25 +180,18 @@ export function writeEvidence({ output, build, stage, plan, graph, files, artifa
     return { file, sha256: sha256(bytes) };
   };
   const inventoryDigest = writeJson(fileInventory, inventory);
-  const sbomDigest = writeJson(sbomFile, sbom);
-  const manifest = {
+  const bindings = {
     version: 1, scope: 'restricted-internal', package: identity, source, toolchain, lockfileSha256: plan.lockSha256,
-    artifact, fileInventory: inventoryDigest, runtimeSbom: sbomDigest, installedDependencyPaths: graph,
+    artifact, fileInventory: inventoryDigest,
+    installedDependencyPaths: graph.map(({ resolved, integrity, ...component }) => integrity
+      ? { ...component, upstreamNpmArchive: { url: resolved, integrity } } : component),
     embeddedBrowserComponents: embedded, schemas: schemaFiles, schemaAttribution: metaSchemas,
   };
+  const sbomDigest = writeJson(sbomFile, makeRuntimeSbom(bindings, files));
+  const manifest = { ...bindings, runtimeSbom: sbomDigest };
   const manifestDigest = writeJson(manifestFile, manifest);
   const entries = [artifact, inventoryDigest, sbomDigest, manifestDigest];
-  writeFileSync(join(output, checksumFile), entries.map(({ file, sha256 }) => sha256 + '  ' + file + '\n').join(''), { flag: 'wx' });
-  const sums = readFileSync(join(output, checksumFile), 'utf8').trimEnd().split('\n');
-  assert.equal(sums.length, entries.length);
-  for (const [index, { file, sha256 }] of entries.entries()) {
-    assert.equal(sums[index], sha256 + '  ' + file);
-    verifyDigest(join(output, file), sha256);
-  }
-  assert.deepEqual(readJson(join(output, manifestFile)), JSON.parse(JSON.stringify(manifest)));
-  assert.deepEqual(readJson(join(output, fileInventory)), inventory);
-  const actualSbom = readJson(join(output, sbomFile));
-  assert.deepEqual(actualSbom, sbom);
-  checkSbom(actualSbom, graph);
+  writeFileSync(join(output, checksumFile), checksumText(entries), { flag: 'wx' });
+  verifyReleaseEvidence(output, manifest, files);
   return manifest;
 }

@@ -42,6 +42,7 @@ export function verifyNpmArchive(path, expected) {
     const checksum = header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0);
     assert.equal(octal(header.subarray(148, 156)), checksum, 'Invalid tar header checksum');
     assert.equal(header.subarray(257, 265).toString('latin1'), 'ustar\x0000', 'Unsupported tar header');
+    assert.ok(header.subarray(500).equals(zeroBlock.subarray(500)), 'Unexpected reserved tar header bytes');
     assert.equal(header[156], 48, 'Only ordinary files are expected in npm pack output');
     assert.equal(field(header.subarray(157, 257)), '', 'Unexpected tar link target');
     assert.ok(header.subarray(265, 329).every((byte) => byte === 0), 'Unexpected tar owner names');

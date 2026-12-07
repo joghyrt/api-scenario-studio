@@ -169,7 +169,7 @@ test('npm test commands register every maintained runtime test in their scopes',
   for (const [command, patterns] of [
     ['test:foundation', ['scripts/**/check-runtime*.test.mjs', 'scripts/**/check-toolchain*.test.mjs']],
     ['test:quality', ['scripts/**/check-quality*.test.mjs', 'scripts/check-sbom.test.mjs', 'scripts/format.test.mjs',
-      'scripts/check-lightning-css.test.mjs']],
+      'scripts/check-lightning-css.test.mjs', 'scripts/release/*.test.mjs']],
     ['test:unit', [modelTests, validationTests, storageTests, mockTests, controlTests]],
     ['test:integration', ['tests/integration/**/*.test.mjs']],
     ['test:packaging', ['tests/integration/packaging/**/*.test.mjs']],

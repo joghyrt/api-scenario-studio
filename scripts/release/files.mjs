@@ -72,10 +72,19 @@ export function verifyPackList(report, expected, identity) {
   assert.equal(pack.entryCount, expected.length);
   assert.equal(pack.unpackedSize, expected.reduce((sum, file) => sum + file.size, 0));
   const rows = pack.files.map(({ path, size, mode }) => ({ path, size, mode })).sort(comparePath);
+  assert.equal(rows.length, expected.length, 'Unexpected npm packlist row count');
   for (const [index, { path, size, mode }] of expected.entries()) {
     assert.deepEqual(rows[index], { path, size, mode }, 'npm packlist differs at ' + path);
   }
   return pack;
+}
+
+export function verifyPackArtifact(path, report) {
+  const bytes = readBoundedFile(path, limits.archiveBytes);
+  assert.equal(report.size, bytes.length, 'npm pack report size differs from the archive');
+  assert.equal(report.shasum, createHash('sha1').update(bytes).digest('hex'), 'npm pack report SHA-1 differs from the archive');
+  assert.equal(report.integrity, 'sha512-' + createHash('sha512').update(bytes).digest('base64'),
+    'npm pack report integrity differs from the archive');
 }
 
 export function readBoundedFile(path, maxBytes) {
