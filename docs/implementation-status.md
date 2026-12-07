@@ -814,6 +814,10 @@ The Control registry admits the saved revision to the shared runner and retains 
 
 The synthetic 200-step projection with 64-character IDs, first failures and bounded template metadata measured 144,992 bytes of mandatory output and 177,742 bytes with indexed outcomes. A dedicated Windows x64 process reported peak RSS of 147,776 KiB with 8,388,636 fixture bytes per snapshot, a leased retiring snapshot, a transient confined acquisition and four active runs. The RSS includes the process, temporary acquisitions and the active runtime contexts. Exact retained bytes are accounted separately.
 
+## M4.2c local checkpoint
+
+Studio opens an existing definition after explicit local-folder activation. Native controls edit service names, rules, scenarios and steps. Range-based edits start from the exact Storage opening text and leave unrelated JSON values intact. The browser keeps one memory-only draft, names the verified workspace and listener revisions, and supports validation, conflict review, receipt reconciliation and explicit discard. The browser suite verifies signed zero, null, Unicode code units, repeated header and query order, untouched extensions and a template AST through a real save. It also exercises duplicate-key diagnostics, retained drafts, keyboard reorder, both themes, three viewport sizes and 200% zoom.
+
 ## M4.1 local checkpoint
 
 The local changes are on `feat/m4-01-studio-shell` for independent review. The verified source increment covers the formatter and the protected Control API. The Vite/Lightning CSS gate blocks the React shell and associated browser acceptance. [Dependency review and advisory disposition](24-m41-dependency-review.md) · [ADR-023](16-decisions.md#adr-023--studio-control-boundary)

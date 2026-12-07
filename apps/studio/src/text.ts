@@ -24,8 +24,6 @@ export const text = {
   disconnected: 'Disconnected from the local Control Server.',
   launch: 'Open the one-time launch link printed by the Studio CLI.',
   retry: 'Try again',
-  readOnly: 'Read-only workspace',
-  scope: 'Scenario execution, state transitions, editing and OpenAPI import are outside this release.',
   endpoints: 'Endpoints & rules',
   rules: 'Rules',
   endpoint: 'Endpoint',

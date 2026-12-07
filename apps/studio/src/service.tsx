@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ProbeResult, ServiceDetails, ServiceRequests } from '@api-scenario-studio/control-server';
 import { describe } from './client.js';
 import type { StudioClient, StudioError } from './client.js';
+import { editText } from './edit-text.js';
 import { text } from './text.js';
 
 type RequestRecord = ServiceRequests['requests'][number];
@@ -53,10 +54,13 @@ function Inspector({ requests, selected, response, refresh, refreshDisabled, sel
   </aside>;
 }
 
-export function ServiceView({ id, client, onDisconnected }: {
+export function ServiceView({ id, client, onDisconnected, onEdit, listenerRevision, onListenerChange }: {
   id: string;
   client: StudioClient;
   onDisconnected: (disconnected: boolean) => void;
+  onEdit: () => void;
+  listenerRevision: string | undefined;
+  onListenerChange: () => void;
 }) {
   const [detail, setDetail] = useState<ServiceDetails>();
   const [current, setCurrent] = useState<ServiceRequests>();
@@ -186,16 +190,22 @@ export function ServiceView({ id, client, onDisconnected }: {
     <div className="service-content">
       <div className="page-heading row">
         <div><p className="eyebrow">{text.service}</p><h1>{detail.name}</h1><code className="muted">{detail.id}</code></div>
-        <button className={`button ${isRunning ? '' : 'primary'}`} type="button" disabled={unavailable}
-          onClick={() => perform(async () => {
-            await client.lifecycle(id, isRunning ? 'stop' : 'start');
-            return undefined;
-          })}>{isRunning ? text.stop : text.start}</button>
+        <div className="edit-actions">
+          <button type="button" className="button" onClick={onEdit}>{editText.edit}</button>
+          <button className={`button ${isRunning ? '' : 'primary'}`} type="button" disabled={unavailable}
+            onClick={() => perform(async () => {
+              await client.lifecycle(id, isRunning ? 'stop' : 'start');
+              onListenerChange();
+              return undefined;
+            })}>{isRunning ? text.stop : text.start}</button>
+        </div>
       </div>
       <div className="listener panel" role="status">
         <span className={`pill ${isRunning ? 'success' : ''}`}><i aria-hidden="true" />
           {listener === undefined ? text.checkingListener : text[listener.state]}</span>
         <code>{isRunning ? listener.url : detail.definition.listen.port === 0 ? text.automaticPort : detail.definition.listen.port}</code>
+        {isRunning && listenerRevision !== undefined &&
+          <p className="listener-revision">{editText.listenerRevision} <span className="revision-value">{listenerRevision}</span></p>}
         {(busy || inheritedAction) && <span className="muted">{text.working}</span>}
       </div>
       {(pollProblem ?? problem) !== undefined && <div>

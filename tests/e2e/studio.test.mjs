@@ -90,6 +90,24 @@ async function noOverflow(page) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Content must remain inside the viewport.');
 }
 
+async function captureM42(page, frame) {
+  const directory = new URL('.cache/studio-screenshots/', root);
+  await mkdir(directory, { recursive: true });
+  for (const [label, width, height] of themeSizes) {
+    await page.setViewportSize({ width, height });
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await noOverflow(page);
+      await page.screenshot({ path: fileURLToPath(new URL(`${frame}-${label}-${theme}.png`, directory)) });
+      await page.getByRole('button', { name: theme === 'dark' ? 'Light theme' : 'Dark theme' }).click();
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('html').evaluate((element) => { element.style.zoom = '2'; });
+  await noOverflow(page);
+  await page.locator('html').evaluate((element) => { element.style.zoom = ''; });
+}
+
 test('local headless launch rejects Selenium configuration before opening a socket', { timeout: 20_000 }, async (t) => {
   let connections = 0;
   const sentinel = createServer((socket) => {
@@ -456,5 +474,114 @@ test('listener transitions, delayed responses and polling recovery stay consiste
   await navigateWhilePending('stop', 'Stop listener', 'Stopping', 'Stopped');
   assert.equal(await preview.count(), 0);
   await page.getByText('Completed requests appear here while the listener is running.').waitFor();
+  assert.deepEqual(unexpected, []);
+});
+test('Studio activates editing, keeps exact admitted values and reconciles a lost save response', { timeout: 50_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-editor-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(checkout, directory, { recursive: true });
+  const catalog = join(directory, 'services/catalog.json');
+  const scenario = join(directory, 'scenarios/checkout-recovery.json');
+  const fixture = join(directory, 'fixtures/products.json');
+  const [scenarioBefore, fixtureBefore] = await Promise.all([readFile(scenario), readFile(fixture)]);
+  const initial = JSON.parse(await readFile(catalog, 'utf8'));
+  initial.extensions = { exact: [0, null, '\ud800'], keep: { truth: true } };
+  initial.rules[0].match.query = [{ name: 'tag', op: 'exists' }, { name: 'tag', op: 'contains', value: 'o' }];
+  initial.rules[0].response.headers = { 'x-example': ['one', 'two'] };
+  initial.rules.push({
+    id: 'template-example',
+    priority: 1,
+    match: { method: 'GET', path: '/template' },
+    response: { status: 200, bodyTemplate: { kind: 'object', fields: { value: { kind: 'literal', value: null } } } },
+  });
+  const opening = JSON.stringify(initial, null, 2).replace('"exact": [\n      0', '"exact": [\n      -0') + '\n';
+  const expected = JSON.parse(opening);
+  assert.ok(Object.is(expected.extensions.exact[0], -0));
+  await writeFile(catalog, opening);
+  const { page, server, seen, unexpected } = await openFixture(t, directory);
+  await page.goto(server.launchUrl);
+  await page.getByRole('navigation').getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('button', { name: 'Start listener' }).click();
+  await page.getByText('Running', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Edit definition' }).click();
+  await page.getByRole('button', { name: 'Activate editing' }).click();
+  const activation = page.getByRole('dialog');
+  await activation.getByText(/exact selected file bytes/u).waitFor();
+  assert.ok(seen.every((request) => !request.url().endsWith('/editors')));
+  const confirm = activation.getByRole('button', { name: 'Activate editing' });
+  await tabTo(page, confirm);
+  await page.keyboard.press('Enter');
+  const name = page.getByLabel('Display name');
+  await name.fill('Reviewed Catalog');
+  await page.getByRole('navigation').getByRole('button', { name: 'Overview' }).click();
+  await page.getByRole('button', { name: 'Keep draft' }).click();
+  await page.getByRole('button', { name: 'Return to draft' }).click();
+  assert.equal(await name.inputValue(), 'Reviewed Catalog');
+  await page.getByText('Exact draft JSON', { exact: true }).click();
+  const raw = page.getByRole('textbox', { name: 'Exact draft JSON' });
+  const good = await raw.inputValue();
+  await raw.fill(good.replace('"name": "Reviewed Catalog"', '"name": "Reviewed Catalog", "name": "Duplicate"'));
+  await page.getByRole('button', { name: 'Validate draft' }).click();
+  await page.getByText('A property name occurs more than once in an object.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Draft diagnostics');
+  await raw.fill(good);
+  await page.getByText('Exact draft JSON', { exact: true }).click();
+  await page.getByRole('button', { name: 'Validate draft' }).click();
+  await page.getByText('Draft is valid.', { exact: true }).waitFor();
+  await captureM42(page, 'editor');
+
+  const savePath = server.origin + '/api/v1/services/catalog/definition';
+  await page.route(savePath, async (route) => {
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    await route.abort();
+  }, { times: 1 });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText(/Save outcome unknown/u).waitFor();
+  await page.getByRole('button', { name: 'Check save receipt' }).click();
+  await page.getByText('Save verified.', { exact: true }).waitFor();
+  expected.name = 'Reviewed Catalog';
+  assert.deepEqual(JSON.parse(await readFile(catalog, 'utf8')), expected);
+  assert.deepEqual(await readFile(scenario), scenarioBefore);
+  assert.deepEqual(await readFile(fixture), fixtureBefore);
+  await page.getByText(/Active listener revision/u).waitFor();
+
+  await page.getByRole('navigation').getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('button', { name: 'Stop listener' }).click();
+  await page.getByText('Stopped', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Edit definition' }).click();
+  await page.getByRole('button', { name: 'Open editor' }).click();
+  await name.waitFor();
+  const external = ' ' + await readFile(catalog, 'utf8');
+  await writeFile(catalog, external);
+  await name.fill('Stale local edit');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText(/selected file bytes changed/u).waitFor();
+  await page.getByRole('button', { name: 'Refresh and review' }).click();
+  await page.getByRole('heading', { name: 'Current', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Draft', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Reopen with draft' }).click();
+  await page.getByText(/Draft retained against/u).waitFor();
+  assert.equal(await name.inputValue(), 'Stale local edit');
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  assert.equal(await readFile(catalog, 'utf8'), external);
+
+  await page.getByRole('navigation').getByRole('button', { name: 'Scenarios' }).click();
+  await page.getByRole('button', { name: /Checkout recovery/u }).click();
+  const openedScenario = page.waitForResponse(`${server.origin}/api/v1/scenarios/checkout-recovery/editors`);
+  await page.getByRole('button', { name: 'Open editor' }).click();
+  const opened = await openedScenario;
+  assert.equal(opened.status(), 201, opened.status() === 201 ? undefined : await opened.text());
+  const steps = page.getByLabel('Step', { exact: true });
+  await steps.waitFor();
+  const originalStep = await steps.inputValue();
+  await steps.focus();
+  await tabTo(page, page.getByRole('button', { name: 'Move down' }));
+  await page.keyboard.press('Enter');
+  await page.getByText('Moved to position 2.').waitFor();
+  assert.equal(await steps.inputValue(), originalStep);
+  assert.equal(await steps.evaluate((element) => element === document.activeElement), true);
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  assert.deepEqual(await readFile(scenario), scenarioBefore);
   assert.deepEqual(unexpected, []);
 });
