@@ -368,9 +368,13 @@ test('Control API returns safe diagnostics for an invalid workspace and a valid 
   assert.equal(overview.fixtureCount, 0);
 });
 
-async function editableCheckout(t) {
+async function editableCheckout(t, keepIdentity = false) {
   const directory = await mkdtemp(join(tmpdir(), 'studio-edit-'));
-  t.after(() => rm(directory, { force: true, recursive: true }));
+  const cleanup = () => rm(directory, { force: true, recursive: true });
+  // A quarantined physical root keeps its registry entry for the process lifetime.
+  // Keep the directory allocated so another fixture cannot inherit its inode.
+  if (keepIdentity) test.after(cleanup);
+  else t.after(cleanup);
   await cp(checkout, directory, { recursive: true });
   return directory;
 }
@@ -614,7 +618,7 @@ function runAdmission(send, input, requestId = attempt()) {
 
 for (const retainMarker of [false, true]) {
   test(`Control marks an uncertain save stale and refreshes independently of writer recovery (retained marker: ${retainMarker})`, { timeout: 25_000 }, async (t) => {
-    const directory = await editableCheckout(t);
+    const directory = await editableCheckout(t, retainMarker);
     const file = join(directory, 'services/catalog.json');
     const fixture = join(directory, 'fixtures/products.json');
     const paymentsPath = join(directory, 'services/payments.json');
@@ -700,8 +704,10 @@ test('Control distinguishes a draft version error from current disk invalidity, 
   const { send } = await editingClient(t, directory);
   const fresh = async () => (await (await send('/workspace')).json()).freshness;
   const tag = (await send(catalog + '/definition')).headers.get('etag');
-  const headers = { 'if-match': tag, 'x-studio-editing': 'activate' };
-  const editor = await (await send(catalog + '/editors', 'POST', headers)).json();
+  const headers = { 'if-match': tag };
+  const opened = await send(catalog + '/editors', 'POST', { ...headers, 'x-studio-editing': 'activate' });
+  assert.equal(opened.status, 201, await opened.clone().text());
+  const editor = await opened.json();
   const validate = (draft) => send(`/editors/${editor.editorId}/validate`, 'POST', { ...headers, 'content-type': draftType }, draft);
   const save = (draft) => send(catalog + '/definition', 'PUT', {
     ...headers,
@@ -709,7 +715,9 @@ test('Control distinguishes a draft version error from current disk invalidity, 
     'x-studio-editor': editor.editorId,
     'x-studio-attempt': attempt(),
   }, draft);
-  assert.equal((await (await validate(versioned)).json()).status, 'invalid');
+  const invalid = await validate(versioned);
+  assert.equal(invalid.status, 200, await invalid.clone().text());
+  assert.equal((await invalid.json()).status, 'invalid');
   await expectError(await save(versioned), 422, 'INVALID_DRAFT');
   assert.equal(await fresh(), 'verified');
   assert.equal((await (await validate(original)).json()).status, 'valid');

@@ -836,6 +836,8 @@ The Windows x64 200-step qualification measured 144,992 bytes of mandatory outpu
 
 The correction set preserves the lockfile, manifests, schema files, reference workspaces and five hosted jobs. The verified development SBOM contains 174 distinct components and 289 edges. Full and runtime audits reported zero findings, and the isolated production-only install passed the guarded Studio launcher, compiled CLI and local HTTP smoke checks. Browser evidence includes editor validation and conflict review in both themes and all three existing viewports. [Draft PR hosted checks](https://github.com/joghyrt/api-scenario-studio/pull/19/checks)
 
+The first corrective head exposed a test-isolation problem on hosted Linux. The fault test released a physical directory while its recovery entry was still registered for the process. The regression keeps the quarantined directory allocated until suite teardown, so later disposable copies cannot acquire that identity. [First corrective workflow](https://github.com/joghyrt/api-scenario-studio/actions/runs/47847407887)
+
 ## M4.1 local checkpoint
 
 The local changes are on `feat/m4-01-studio-shell` for independent review. The verified source increment covers the formatter and the protected Control API. The Vite/Lightning CSS gate blocks the React shell and associated browser acceptance. [Dependency review and advisory disposition](24-m41-dependency-review.md) · [ADR-023](16-decisions.md#adr-023--studio-control-boundary)
