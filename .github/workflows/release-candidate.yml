@@ -1,0 +1,68 @@
+name: Restricted release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full protected main commit
+        required: true
+        type: string
+      tree:
+        description: Full Git tree of that commit
+        required: true
+        type: string
+      version:
+        description: Approved package version
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: restricted-release-candidate-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NPM_CONFIG_ENGINE_STRICT: 'true'
+  NPM_CONFIG_SAVE_EXACT: 'true'
+
+jobs:
+  canonical:
+    if: github.repository == 'joghyrt/api-scenario-studio' && github.ref == 'refs/heads/main' && github.ref_protected
+    name: Verify canonical Ubuntu builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Admit the exact source and verify the toolchain
+        env:
+          CANDIDATE_COMMIT: ${{ inputs.commit }}
+          CANDIDATE_TREE: ${{ inputs.tree }}
+          CANDIDATE_VERSION: ${{ inputs.version }}
+          CANDIDATE_READ_TOKEN: ${{ github.token }}
+        run: |
+          npm run check:runtime
+          npm run check:toolchain
+          node scripts/candidate.mjs admit
+      - name: Install and verify the locked project
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm run verify
+      - name: Build twice and emit restricted evidence
+        run: npm run candidate:build
+      - name: Verify tracked files
+        run: git diff --exit-code HEAD --

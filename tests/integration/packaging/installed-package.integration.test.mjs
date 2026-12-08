@@ -5,11 +5,12 @@ import { once } from 'node:events';
 import { appendFileSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { release, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { createInternalPackage } from '../../../scripts/package-internal.mjs';
+import { loadCandidateBundle } from '../../../scripts/release/candidate-bundle.mjs';
 import { collectFiles, limits, readBoundedFile, verifyDigest } from '../../../scripts/release/files.mjs';
 import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scripts/release/process.mjs';
 import { assets, schemas } from '../../../scripts/release/production.mjs';
@@ -462,7 +463,12 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
 const qualificationName = resourceQualification ? 'verified installed product resource workloads'
   : 'verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes';
 test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, async (t) => {
-    const input = createInternalPackage();
+    const root = resolve(import.meta.dirname, '../../..');
+    const bundle = process.env.STUDIO_QUALIFICATION_BUNDLE;
+    const input = bundle ? loadCandidateBundle(root, bundle, {
+      artifactSha256: process.env.STUDIO_QUALIFICATION_ARCHIVE_SHA256,
+      manifestSha256: process.env.STUDIO_QUALIFICATION_MANIFEST_SHA256,
+    }) : createInternalPackage();
     const cleanup = [];
     let outside;
     t.after(async () => {
@@ -480,7 +486,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     });
     const parent = realpathSync(process.env.STUDIO_PACKAGING_INSTALL_PARENT ?? tmpdir());
     outside = mkdtempSync(join(parent, 'studio-install-'));
-    const fromRepo = relative(dirname(dirname(input.output)), outside);
+    const fromRepo = relative(root, outside);
     assert.ok(isAbsolute(fromRepo) || fromRepo.split(sep)[0] === '..', 'Place the consumer outside the source checkout');
     const cwd = join(outside, 'cwd');
     mkdirSync(cwd);

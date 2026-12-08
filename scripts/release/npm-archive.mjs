@@ -23,7 +23,7 @@ function field(bytes) {
 
 // The reviewed npm pack output has a portable ustar header per file, followed
 // by two zero blocks. This verifier never extracts or follows archive entries.
-export function verifyNpmArchive(path, expected) {
+export function verifyNpmArchive(path, expected, observeHeaders) {
   const compressed = readBoundedFile(path, limits.archiveBytes);
   assert.ok(compressed.length > 18 && compressed[0] === 31 && compressed[1] === 139 && compressed[2] === 8 && compressed[3] === 0,
     'Expected a gzip-compressed npm tarball');
@@ -33,6 +33,7 @@ export function verifyNpmArchive(path, expected) {
   assert.equal(crc32(tar), compressed.readUInt32LE(compressed.length - 8), 'Gzip checksum mismatch');
   assert.equal(tar.length, compressed.readUInt32LE(compressed.length - 4), 'Gzip inflated size mismatch');
   const result = [];
+  const headers = [];
   const names = new Set();
   let offset = 0;
   while (offset + blockSize * 2 <= tar.length) {
@@ -70,6 +71,7 @@ export function verifyNpmArchive(path, expected) {
     assert.ok(offset <= tar.length - blockSize * 2, 'Truncated tar member');
     assert.ok(tar.subarray(end, offset).every((byte) => byte === 0), 'Nonzero tar member padding');
     result.push({ path: relative, mode, size, sha256: sha256(tar.subarray(start, end)) });
+    if (observeHeaders) headers.push({ path: relative, sha256: sha256(header) });
   }
   assert.equal(tar.length - offset, blockSize * 2, 'Unexpected tar ending or unsupported extension');
   assert.ok(tar.subarray(offset).every((byte) => byte === 0), 'Missing tar end markers');
@@ -78,5 +80,6 @@ export function verifyNpmArchive(path, expected) {
   for (const [index, file] of expected.entries()) {
     assert.deepEqual(result[index], file, 'Archive differs at ' + file.path);
   }
+  observeHeaders?.({ gzipHeader: compressed.subarray(0, 10).toString('hex'), tarSha256: sha256(tar), headers });
   return { bytes: compressed.length, inflatedBytes: tar.length, sha256: sha256(compressed) };
 }
