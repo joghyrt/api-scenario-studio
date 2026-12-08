@@ -5,6 +5,7 @@ import { lstatSync, mkdtempSync, realpathSync, rmdirSync, rmSync, writeFileSync 
 import { arch, platform, release, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import process from 'node:process';
+import { verifyActiveToolchain } from './check-toolchain.mjs';
 import { createInternalPackage } from './package-internal.mjs';
 import { admitCandidate, candidateReceiptBytes, candidateReceiptNotice, candidateWorkflow,
   checkoutIdentity, maintenanceApproval, packageIdentity, pinnedToolchain,
@@ -124,6 +125,8 @@ function observations(path) {
 }
 
 async function qualify(source, [receipt, transferFile, bundle, result, manifestFile, manifestDigest]) {
+  const qualificationToolchain = verifyActiveToolchain();
+  assert.deepEqual(qualificationToolchain, pinnedToolchain, 'Unexpected candidate qualification toolchain');
   const { candidate, observation } = await authenticatedBuild(receipt, source);
   assert.ok(isAbsolute(result) && !lstatSync(result, { throwIfNoEntry: false }), 'Choose a new absolute result file');
   const profile = platform() + '-' + arch();

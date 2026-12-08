@@ -44,8 +44,8 @@ export function run(command, args, { cwd, env, timeout = processLimits.installMs
   }).trim();
 }
 
-export function npmArgs(args, nodeOptions) {
-  return ['--max-old-space-size=' + processLimits.nodeHeapMiB, ...nodeOptions, '--', npmCliPath(), ...args];
+export function npmArgs(args, nodeOptions, npmCli = npmCliPath()) {
+  return ['--max-old-space-size=' + processLimits.nodeHeapMiB, ...nodeOptions, '--', npmCli, ...args];
 }
 
 export function runNpm(args, { nodeOptions = [], ...options } = {}) {

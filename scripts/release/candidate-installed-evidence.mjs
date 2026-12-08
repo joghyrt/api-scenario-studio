@@ -4,7 +4,7 @@ import { limits } from './files.mjs';
 import { processLimits } from './process.mjs';
 
 export const candidateProfiles = Object.freeze(['darwin-arm64', 'linux-x64', 'win32-x64']);
-export const installedEvidenceVersion = 2;
+export const installedEvidenceVersion = 3;
 const chromium = '159.0.8154.6';
 const checkoutReplay = '298d7599ecf295e18ae62ca0882809aa6d72965acbd3105b29d7fa18357ca5c6';
 const typedReplay = '486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3';
@@ -44,13 +44,23 @@ function memory(record, minimum = 1, span = 0) {
     return;
   }
   assert.equal(record.status, 'sampled', 'Expected sampled memory');
-  assert.ok(integer(record.samples, Math.max(minimum, 1)) && timing(record.sampleSpanMs, span));
+  assert.ok(integer(record.samples, Math.max(minimum, 1)), 'Invalid memory sample count');
+  assert.ok(timing(record.sampleSpanMs, span), 'Invalid memory sample span');
   assert.ok(integer(record.gapsOver750Ms, 0, record.samples - 1));
-  if (record.samples === 1) {
-    assert.deepEqual([record.sampleSpanMs, record.intervalsMs], [0, null]);
-    for (const { min, median, p95, max } of [record.rssBytes, record.heapUsedBytes]) {
+  for (const sample of [record.rssBytes, record.heapUsedBytes]) {
+    assert.ok(sample && typeof sample === 'object', 'Missing or malformed memory distribution');
+    const { min, median, p95, max } = sample;
+    distribution(sample);
+    const medianFraction = median % 1;
+    assert.ok([min, p95, max].every((value) => integer(value, 1))
+      && (medianFraction === 0 || (record.samples % 2 === 0 && medianFraction === 0.5)),
+    'Expected positive byte counts in sampled memory');
+    if (record.samples === 1) {
       assert.deepEqual([median, p95, max], [min, min, min], 'A single sample has one observed value');
     }
+  }
+  if (record.samples === 1) {
+    assert.deepEqual([record.sampleSpanMs, record.intervalsMs], [0, null]);
   } else {
     assert.ok(record.sampleSpanMs > 0);
     distribution(record.intervalsMs);
@@ -58,8 +68,6 @@ function memory(record, minimum = 1, span = 0) {
     assert.ok(record.sampleSpanMs + 1 >= record.intervalsMs.min * (record.samples - 1)
       && record.sampleSpanMs - 1 <= record.intervalsMs.max * (record.samples - 1), 'Memory span disagrees with sample intervals');
   }
-  distribution(record.rssBytes);
-  distribution(record.heapUsedBytes);
 }
 
 function browserMemory(record) {
@@ -110,9 +118,14 @@ function ownedRunListeners(record, expected) {
   sockets(record);
 }
 
+function verifyToolchainObservations(record) {
+  assert.deepEqual(record.buildToolchain, pinnedToolchain, 'Incorrect canonical build toolchain');
+  assert.deepEqual(record.qualificationToolchain, pinnedToolchain, 'Missing or incorrect observed qualification toolchain');
+}
+
 function verifyArchive(record, profile, identity, observation) {
   assert.deepEqual(record.source, identity.source, 'Installed archive source differs from the candidate');
-  assert.deepEqual(record.toolchain, pinnedToolchain);
+  verifyToolchainObservations(record);
   assert.deepEqual([record.compressedBytes, record.inflatedBytes, record.files, record.fileInventorySha256,
     record.runtimeSbomSha256, record.lockfileSha256, record.dependencyGraphSha256, record.checksumsSha256],
   [observation.tarball.bytes, observation.tarball.inflatedBytes, observation.files, observation.fileInventorySha256,
@@ -208,7 +221,7 @@ export function verifyResourceEvidence(records, profile, identity, observation) 
   const environment = get('resource profile');
   assert.equal(environment.os + '-' + environment.arch, profile);
   assert.deepEqual(environment.source, identity.source, 'Resource profile source differs from the candidate');
-  assert.deepEqual(environment.toolchain, pinnedToolchain);
+  verifyToolchainObservations(environment);
   assert.ok(integer(environment.logicalCpus, 1) && integer(environment.availableParallelism, 1)
     && integer(environment.totalMemory, 1) && isSha256(environment.listenerWorkload));
   assert.deepEqual([environment.senderMs, environment.fileCache], [3000, 'normal OS cache']);

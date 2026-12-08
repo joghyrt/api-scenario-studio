@@ -384,9 +384,9 @@ async function failedBrowserJourney(t, checkout, launch, report) {
   report('browser failure cleanup', { timedOut: true, ...browser, ...launcher });
 }
 
-export async function measureInstalledResources(t, checkout, cwd, manifest, launch, report) {
+export async function measureInstalledResources(t, checkout, cwd, manifest, qualificationToolchain, launch, report) {
   const filesystem = await statfs(checkout);
-  report('resource profile', { source: manifest.source, toolchain: manifest.toolchain, archiveSha256: manifest.artifact.sha256,
+  report('resource profile', { source: manifest.source, buildToolchain: manifest.toolchain, qualificationToolchain,
     os: process.platform, arch: process.arch, release: release(), cpu: cpus()[0]?.model, logicalCpus: cpus().length,
     availableParallelism: availableParallelism(), totalMemory: totalmem(), filesystemType: filesystem.type,
     fileCache: 'normal OS cache', browserMemory: 'sum of sampled CDP process working sets; shared pages may be counted multiple times',

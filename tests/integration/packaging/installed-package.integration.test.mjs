@@ -9,7 +9,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { verifyActiveToolchain } from '../../../scripts/check-toolchain.mjs';
 import { createInternalPackage } from '../../../scripts/package-internal.mjs';
+import { pinnedToolchain } from '../../../scripts/release/candidate-admission.mjs';
 import { loadCandidateBundle } from '../../../scripts/release/candidate-bundle.mjs';
 import { collectFiles, jsonBytes, limits, readBoundedFile, sha256, verifyDigest } from '../../../scripts/release/files.mjs';
 import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scripts/release/process.mjs';
@@ -147,7 +149,7 @@ function installerPreload(usage, networkEvent, milestone, marker) {
   return 'data:text/javascript,' + encodeURIComponent(source.join('\n'));
 }
 
-function installation(input, outside, registry, id, archive, cleanup, report) {
+function installation(input, outside, registry, id, archive, cleanup, report, npmCli) {
   const attempt = join(outside, id);
   mkdirSync(attempt);
   const prefix = join(attempt, 'install');
@@ -178,7 +180,7 @@ function installation(input, outside, registry, id, archive, cleanup, report) {
   const start = (args, phase, { milestone, marker } = {}) => {
     const usage = join(session, phase + '-usage.json');
     const preload = installerPreload(usage, networkEvent, milestone, marker);
-    return spawnContained(npmArgs(args, ['--import', preload]), phase, usage);
+    return spawnContained(npmArgs(args, ['--import', preload], npmCli), phase, usage);
   };
   const assertOffline = () => assert.ok(!existsSync(networkEvent), 'npm emitted a networking event');
   const execute = async (args, phase) => {
@@ -471,6 +473,9 @@ const qualificationName = resourceQualification ? 'verified installed product re
   : 'verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes';
 test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, async (t) => {
     const root = resolve(import.meta.dirname, '../../..');
+    const npmCli = process.env.npm_execpath;
+    const qualificationToolchain = verifyActiveToolchain(npmCli);
+    assert.deepEqual(qualificationToolchain, pinnedToolchain, 'Unexpected installed qualification toolchain');
     const bundle = process.env.STUDIO_QUALIFICATION_BUNDLE;
     const input = bundle ? loadCandidateBundle(root, bundle, {
       artifactSha256: process.env.STUDIO_QUALIFICATION_ARCHIVE_SHA256,
@@ -532,7 +537,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       if (dirname(ancestor) === ancestor) break;
     }
     const archive = input.artifact;
-    const setup = (id, file = archive) => installation(input, outside, registryUrl, id, file, cleanup, reportInstaller);
+    const setup = (id, file = archive) => installation(input, outside, registryUrl, id, file, cleanup, reportInstaller, npmCli);
     const previous = setup('previous-0.1.0');
     const containment = await previous.preflight();
     const initial = await previous.install('initial-install');
@@ -547,7 +552,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     const sbom = JSON.parse(readFileSync(join(input.verified, input.manifest.runtimeSbom.file), 'utf8'));
     const external = input.manifest.installedDependencyPaths.filter(({ kind }) => kind === 'external');
     report('installed archive verified', {
-      source: input.manifest.source, toolchain: input.manifest.toolchain,
+      source: input.manifest.source, buildToolchain: input.manifest.toolchain, qualificationToolchain,
       compressedBytes: input.manifest.artifact.bytes, inflatedBytes: input.manifest.artifact.inflatedBytes,
       files: input.files.length, externalPaths: external.length,
       externalDistributions: new Set(external.map(({ name, version }) => name + '@' + version)).size,
@@ -562,7 +567,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       verifiedSchemas: verifiedSchemas.length, installedExecutableInvoked: true,
     });
     if (resourceQualification) {
-      await measureInstalledResources(t, checkout, cwd, input.manifest,
+      await measureInstalledResources(t, checkout, cwd, input.manifest, qualificationToolchain,
         (workspace, label) => launchMeasuredStudio(cleanup, previous, cwd, workspace, label), report);
       assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
       await previous.remove('uninstall-previous');
@@ -641,7 +646,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       installerConnections, installerRequests, installerRemoved: true });
     t.diagnostic(JSON.stringify({
       platform: process.platform, release: release(), arch: process.arch, cwdOutsideCheckout: true,
-      source: input.manifest.source, toolchain: input.manifest.toolchain,
+      source: input.manifest.source, buildToolchain: input.manifest.toolchain, qualificationToolchain,
       runtimeSbom: input.manifest.runtimeSbom.sha256, fileInventory: input.manifest.fileInventory.sha256,
       artifact: input.manifest.artifact, fileCount: input.files.length, externalPaths: 57, externalDistributions: 48,
       runtimeMs, installerMs: processLimits.installMs, installerNodeHeapMiB: processLimits.nodeHeapMiB,

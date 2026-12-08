@@ -1,6 +1,11 @@
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { candidateReceiptNotice, candidateWorkflow, foundationCheckNames, maintenanceApproval, packageIdentity, pinnedToolchain,
   repository, sourceRef, validateDispatch, verifyFoundationJobs, verifyFoundationSelection, verifyHostedCandidateRun } from './candidate-admission.mjs';
 import { compareCandidateBuilds } from './candidate-bundle.mjs';
@@ -220,7 +225,7 @@ function installed(candidate, profile, build) {
   const browserMemory = { status: 'complete', expected: 4, matched: 4, departed: 0,
     missingStillReported: 0, newAfterQuery: 0, sampledSumBytes: 350_000_000 };
   const archive = {
-    stage: 'installed archive verified', source: candidate.source, toolchain: pinnedToolchain,
+    stage: 'installed archive verified', source: candidate.source, buildToolchain: pinnedToolchain, qualificationToolchain: { ...pinnedToolchain },
     verifiedArchiveSbomAndChecksums: true, installerDeadlineMs: 60_000, containment: {
       win32: 'node-permission-model', linux: 'bubblewrap', darwin: 'seatbelt',
     }[os],
@@ -252,7 +257,8 @@ function installed(candidate, profile, build) {
       materializedFile: { path: 'LICENSE', size: 11_357, sha256: recordSha256 }, initial: installed, sibling: installed, reinstall: installed },
   ];
   const resources = [
-    { stage: 'resource profile', os, arch, source: candidate.source, toolchain: pinnedToolchain, logicalCpus: 8,
+    { stage: 'resource profile', os, arch, source: candidate.source, buildToolchain: pinnedToolchain,
+      qualificationToolchain: { ...pinnedToolchain }, logicalCpus: 8,
       availableParallelism: 8, totalMemory: 17_179_869_184, listenerWorkload: recordSha256, senderMs: 3000, fileCache: 'normal OS cache' },
     ...Array.from({ length: 10 }, (_, index) => ({
       stage: 'idle pair', launch: index + 1, launchMs: 733 + index, readyMs: 1100 + index, navigationMs: 120 + index,
@@ -293,7 +299,7 @@ function installed(candidate, profile, build) {
     return entries;
   };
   return {
-    version: 2, kind: 'installed-qualification', candidate, profile,
+    version: 3, kind: 'installed-qualification', candidate, profile,
     transfer: { version: 1, kind: 'restricted-transfer', candidate, profile, approvalSha256: recordSha256, auditSha256: sha256(profile) },
     product: rows(product, false), resources: rows(resources, true),
   };
@@ -302,7 +308,7 @@ function installed(candidate, profile, build) {
 function maintainerManifest(candidate) {
   const dispositions = {
     transfer: 'approved', 'maintained-runtime': 'qualified', 'upstream-installer': 'qualified', 'native-build': 'risk-accepted',
-    browser: 'qualified', 'hosted-actions': 'risk-accepted', 'portable-fallback': 'declined', 'manual-accessibility': 'passed',
+    'cross-version-upgrade': 'qualified', browser: 'qualified', 'hosted-actions': 'risk-accepted', 'portable-fallback': 'declined', 'manual-accessibility': 'passed',
     'console-shutdown': 'passed', 'licensing-and-rights': 'approved', 'final-notices': 'approved',
     'product-and-package-names': 'approved', 'signing-and-provenance': 'declined', 'candidate-approval': 'approved',
   };
@@ -383,4 +389,129 @@ test('requires the authenticated maintainer manifest, common authorization and p
   manifest.transferAudits[second.profile].archiveSha256 = manifestSha256;
   const changed = jsonBytes(manifest);
   assert.throws(() => authenticateMaintainerManifest(changed, sha256(changed), identity), /transfer digests/u);
+});
+
+test('supplied-bundle entry rejects an unverified active Node.js or npm before reading the archive', (t) => {
+  const bundle = mkdtempSync(join(tmpdir(), 'studio-supplied-toolchain-'));
+  t.after(() => rmSync(bundle, { recursive: true }));
+  const build = canonicalReceipt();
+  const candidate = verifyCanonicalReceipt(build, source, maintenance);
+  const manifest = jsonBytes({ version: 1, scope: 'restricted-internal', package: packageIdentity,
+    source: candidate.source, toolchain: build.environment.toolchain, artifact: build.observations[0].output.tarball });
+  writeFileSync(join(bundle, 'release-manifest.json'), manifest);
+  const npmCli = join(bundle, 'npm-cli.mjs');
+  writeFileSync(npmCli, "if (process.argv[2] === '--version') console.log('10.9.4');\n");
+  const otherNpm = join(bundle, 'other-npm-cli.mjs');
+  writeFileSync(otherNpm, "if (process.argv[2] === '--version') console.log('10.9.9');\n");
+  const entry = fileURLToPath(new URL('../../tests/integration/packaging/installed-package.integration.test.mjs', import.meta.url));
+  const otherNode = 'data:text/javascript,' + encodeURIComponent("Object.defineProperty(process.versions, 'node', { value: '22.23.5' });");
+  for (const [cli, flags, expected] of [
+    [npmCli, ['--import', otherNode], /Active Node\.js is 22\.23\.5/u],
+    [otherNpm, [], /Active npm is 10\.9\.9/u],
+    ['', [], /npm CLI path is unavailable/u],
+  ]) {
+    const result = spawnSync(process.execPath, [...flags, entry], {
+      env: { ...process.env, npm_execpath: cli, npm_config_user_agent: 'npm/10.9.4', STUDIO_PACKAGING_RESOURCES: '0',
+        STUDIO_QUALIFICATION_BUNDLE: bundle, STUDIO_QUALIFICATION_ARCHIVE_SHA256: candidate.artifactSha256,
+        STUDIO_QUALIFICATION_MANIFEST_SHA256: sha256(manifest) },
+      encoding: 'utf8', timeout: 15_000, windowsHide: true,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout + result.stderr, expected);
+    assert.doesNotMatch(result.stdout + result.stderr, /Unexpected file set|installer diagnostic/u);
+  }
+});
+
+test('rejects obsolete receipts and requires each suite to report the approved observed qualification versions', () => {
+  const { identity, build, receipts, trusted } = readinessFixture();
+  const receipt = receipts[0];
+  const archive = (records) => records.find(({ stage }) => stage === 'installed archive verified');
+  const profile = (records) => records.find(({ stage }) => stage === 'resource profile');
+  for (const [alter, expected] of [
+    [(item) => { item.version = 2; }, /Unsupported installed qualification evidence version/u],
+    [(item) => { delete archive(item.product).qualificationToolchain; }, /observed qualification toolchain/u],
+    [(item) => { delete archive(item.resources).qualificationToolchain; }, /observed qualification toolchain/u],
+    [(item) => { archive(item.product).qualificationToolchain.node = '22.23.5'; }, /observed qualification toolchain/u],
+    [(item) => { archive(item.resources).qualificationToolchain.npm = '10.9.9'; }, /observed qualification toolchain/u],
+    [(item) => { profile(item.resources).qualificationToolchain = { node: pinnedToolchain.node }; }, /observed qualification toolchain/u],
+    [(item) => { archive(item.product).buildToolchain = { ...pinnedToolchain, npm: '10.9.9' }; }, /canonical build toolchain/u],
+  ]) {
+    const modified = structuredClone(receipt);
+    alter(modified);
+    assert.throws(() => candidateReadiness(identity, build, [modified], trusted), expected);
+  }
+});
+
+test('requires a separate authenticated cross-version decision even with complete same-version recovery', () => {
+  const { identity, build, receipts, manifest } = readinessFixture();
+  const gate = 'cross-version-upgrade';
+  const qualified = manifest.gates[gate];
+  const authenticate = () => {
+    const bytes = jsonBytes(manifest);
+    return authenticateMaintainerManifest(bytes, sha256(bytes), identity);
+  };
+  delete manifest.gates[gate];
+  assert.deepEqual(candidateReadiness(identity, build, receipts, authenticate()), { status: 'incomplete', pending: [gate] });
+  const firstRelease = { ...qualified, disposition: 'not-applicable', reason: 'no-previous-qualified-public-version' };
+  for (const decision of [
+    { ...qualified, disposition: 'passed' },
+    { ...qualified, recordSha256: '' },
+    { ...firstRelease, reason: undefined },
+    { ...firstRelease, reason: 'same-version-recovery' },
+    { ...qualified, reason: firstRelease.reason },
+  ]) {
+    manifest.gates[gate] = decision;
+    assert.throws(authenticate, /invalid maintainer decision|retained record digest|first-release justification/u);
+  }
+  delete manifest.gates['maintained-runtime'];
+  delete manifest.gates['upstream-installer'];
+  for (const decision of [qualified, firstRelease]) {
+    manifest.gates[gate] = decision;
+    assert.throws(() => candidateReadiness(identity, build, receipts, manifest), /authenticated maintainer evidence/u);
+    assert.throws(() => authenticateMaintainerManifest(jsonBytes(manifest), artifactSha256, identity), /authenticated digest/u);
+    assert.deepEqual(candidateReadiness(identity, build, receipts, authenticate()),
+      { status: 'incomplete', pending: ['maintained-runtime', 'upstream-installer'] });
+  }
+  const bytes = jsonBytes(manifest);
+  assert.throws(() => authenticateMaintainerManifest(bytes, sha256(bytes), { ...identity, workflowAttempt: 2 }), /another candidate/u);
+});
+
+test('requires positive sampled Node memory and preserves the exact optional unavailable state', () => {
+  const { identity, build, receipts, trusted } = readinessFixture();
+  const receipt = receipts[0];
+  const idle = (resources) => resources.find(({ stage }) => stage === 'idle pair');
+  const interactive = (resources) => resources.find(({ stage }) => stage === 'interactive listeners and HTTP');
+  const zero = { min: 0, median: 0, p95: 0, max: 0 };
+  for (const [label, alter, expected] of [
+    ['zero RSS', (rows) => { idle(rows).initial.rssBytes = zero; }, /positive byte counts/u],
+    ['zero heap', (rows) => { idle(rows).idle.heapUsedBytes.min = 0; }, /positive byte counts/u],
+    ['missing RSS', (rows) => { delete idle(rows).initial.rssBytes; }, /memory distribution/u],
+    ['malformed heap', (rows) => { idle(rows).idle.heapUsedBytes = {}; }, /measurement distribution/u],
+    ['unordered distribution', (rows) => { idle(rows).idle.heapUsedBytes.median = 1; }, /measurement distribution/u],
+    ['fractional byte measurement', (rows) => { idle(rows).idle.rssBytes.max += 0.5; }, /positive byte counts/u],
+    ['string byte measurement', (rows) => { idle(rows).initial.rssBytes.min = '60000000'; }, /measurement distribution/u],
+    ['non-finite byte measurement', (rows) => { idle(rows).idle.rssBytes.max = Infinity; }, /measurement distribution/u],
+    ['wrong sample count type', (rows) => { idle(rows).idle.samples = '61'; }, /Invalid memory sample count/u],
+    ['fractional sample count', (rows) => { idle(rows).idle.samples = 61.5; }, /Invalid memory sample count/u],
+    ['required samples unavailable', (rows) => { idle(rows).idle = { status: 'unavailable', samples: 0 }; }, /Expected sampled memory/u],
+    ['unavailable with nonzero samples', (rows) => {
+      interactive(rows).latency.nodeDuringLatencyBurst.samples = 1;
+    }, /Unavailable memory must have zero samples/u],
+    ['unavailable with measurements', (rows) => {
+      interactive(rows).latency.nodeDuringLatencyBurst.rssBytes = zero;
+    }, /Unavailable memory must have zero samples/u],
+    ['unavailable without a sample count', (rows) => {
+      delete interactive(rows).latency.nodeDuringLatencyBurst.samples;
+    }, /Unavailable memory must have zero samples/u],
+  ]) {
+    const modified = structuredClone(receipt);
+    alter(modified.resources);
+    assert.throws(() => candidateReadiness(identity, build, [modified], trusted), expected, label);
+  }
+
+  const allowed = structuredClone(receipts);
+  interactive(allowed[0].resources).memoryLoad.nodeDuringTrafficWindow.heapUsedBytes.median += 0.5;
+  interactive(allowed[0].resources).memoryLoad.nodeWhileBatchInFlight = { status: 'unavailable', samples: 0 };
+  assert.deepEqual(candidateReadiness(identity, build, allowed, trusted), { status: 'ready-for-release-authorization', pending: [] });
 });

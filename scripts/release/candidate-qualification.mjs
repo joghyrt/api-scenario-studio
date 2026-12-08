@@ -8,6 +8,7 @@ import { limits, sha256 } from './files.mjs';
 const approvals = new Map([
   ['transfer', ['approved']],
   ['maintained-runtime', ['qualified']], ['upstream-installer', ['qualified']],
+  ['cross-version-upgrade', ['qualified', 'not-applicable']],
   ['native-build', ['qualified', 'risk-accepted']], ['browser', ['qualified', 'risk-accepted']],
   ['hosted-actions', ['qualified', 'risk-accepted']], ['portable-fallback', ['approved', 'declined']],
   ['manual-accessibility', ['passed']], ['console-shutdown', ['passed']],
@@ -68,6 +69,11 @@ export function authenticateMaintainerManifest(bytes, trustedDigest, candidate) 
   for (const [gate, decision] of Object.entries(manifest.gates)) {
     assert.ok(approvals.get(gate)?.includes(decision.disposition), 'Unknown or invalid maintainer decision: ' + gate);
     assert.ok(isSha256(decision.recordSha256), 'Maintainer decision requires a retained record digest');
+    if (gate === 'cross-version-upgrade') {
+      assert.equal(decision.reason,
+        decision.disposition === 'not-applicable' ? 'no-previous-qualified-public-version' : undefined,
+        'Cross-version upgrade applicability requires a first-release justification');
+    }
   }
   for (const [profile, audit] of Object.entries(manifest.transferAudits)) {
     assert.ok(candidateProfiles.includes(profile), 'Unknown transfer audit profile');
@@ -113,7 +119,8 @@ export function candidateReadiness(identity, observation, installations, manifes
   const completed = new Set();
   const seen = new Set();
   for (const installation of installations) {
-    assert.ok(installation.version === installedEvidenceVersion && installation.kind === 'installed-qualification');
+    assert.equal(installation.kind, 'installed-qualification');
+    assert.equal(installation.version, installedEvidenceVersion, 'Unsupported installed qualification evidence version');
     assert.deepEqual(installation.candidate, identity, 'Installed qualification is for another candidate');
     const { profile } = installation;
     assert.ok(candidateProfiles.includes(profile) && !seen.has(profile),
