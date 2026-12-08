@@ -31,10 +31,19 @@ function hostProcesses(ids) {
 }
 
 export async function assertProcessesExited(ids) {
+  const windows = process.platform === 'win32';
   const end = performance.now() + 5_000;
   do {
-    const processes = hostProcesses(ids);
-    if ([...processes.values()].every(({ exited }) => exited)) return;
+    const exited = windows ? [...ids].every((id) => {
+      try {
+        process.kill(id, 0);
+        return false;
+      } catch (error) {
+        if (error.code === 'ESRCH') return true;
+        throw error;
+      }
+    }) : [...hostProcesses(ids).values()].every(({ exited }) => exited);
+    if (exited) return;
     await delay(50);
   } while (performance.now() < end);
   assert.fail('Expected every observed owned process to exit');
