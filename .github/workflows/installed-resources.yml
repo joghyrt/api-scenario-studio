@@ -2,7 +2,10 @@ name: Installed resource qualification
 
 on:
   push:
-    branches: [feat/m6-01c-release-docs-and-acceptance, fix/installer-qualification-diagnostics]
+    branches:
+      - feat/m6-01c-release-docs-and-acceptance
+      - fix/installer-qualification-diagnostics
+      - feat/m6-01d-release-candidate-pipeline
 
 permissions:
   contents: read

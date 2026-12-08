@@ -5,12 +5,15 @@ import { once } from 'node:events';
 import { appendFileSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { release, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { verifyActiveToolchain } from '../../../scripts/check-toolchain.mjs';
 import { createInternalPackage } from '../../../scripts/package-internal.mjs';
-import { collectFiles, limits, verifyDigest } from '../../../scripts/release/files.mjs';
+import { pinnedToolchain } from '../../../scripts/release/candidate-admission.mjs';
+import { loadCandidateBundle } from '../../../scripts/release/candidate-bundle.mjs';
+import { collectFiles, jsonBytes, limits, readBoundedFile, sha256, verifyDigest } from '../../../scripts/release/files.mjs';
 import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scripts/release/process.mjs';
 import { assets, schemas } from '../../../scripts/release/production.mjs';
 import { verifyInstalledFiles } from './installed-files.mjs';
@@ -146,7 +149,7 @@ function installerPreload(usage, networkEvent, milestone, marker) {
   return 'data:text/javascript,' + encodeURIComponent(source.join('\n'));
 }
 
-function installation(input, outside, registry, id, archive, cleanup, report) {
+function installation(input, outside, registry, id, archive, cleanup, report, npmCli) {
   const attempt = join(outside, id);
   mkdirSync(attempt);
   const prefix = join(attempt, 'install');
@@ -177,7 +180,7 @@ function installation(input, outside, registry, id, archive, cleanup, report) {
   const start = (args, phase, { milestone, marker } = {}) => {
     const usage = join(session, phase + '-usage.json');
     const preload = installerPreload(usage, networkEvent, milestone, marker);
-    return spawnContained(npmArgs(args, ['--import', preload]), phase, usage);
+    return spawnContained(npmArgs(args, ['--import', preload], npmCli), phase, usage);
   };
   const assertOffline = () => assert.ok(!existsSync(networkEvent), 'npm emitted a networking event');
   const execute = async (args, phase) => {
@@ -360,6 +363,7 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
       (error) => error.cause?.code === 'ECONNREFUSED');
   }
   assert.deepEqual(collectFiles(workspace), expectedFiles);
+  return { assetsVerified: types.length, authenticated: true, portsVerifiedClosed: endpoints.length + 1, checkoutUnchanged: true };
 }
 
 async function browserJourney(t, cleanup, install, cwd, workspace, label, exercise) {
@@ -367,11 +371,12 @@ async function browserJourney(t, cleanup, install, cwd, workspace, label, exerci
   const studio = await launchMeasuredStudio(cleanup, install, cwd, workspace, label, 65_000);
   const runScenario = (args) => JSON.parse(cliProcess(install, cwd, ['run', workspace, ...args]));
   // The registered teardown handles failures without replacing the journey's error.
-  const ports = await exercise(t, studio.launch, workspace, runScenario);
+  const { ports, observations } = await exercise(t, studio.launch, workspace, runScenario);
   const shutdown = await studio.close();
   for (const endpoint of ports) await verifyPortClosed(endpoint);
   t.diagnostic(JSON.stringify({ installedBrowserShutdown: shutdown,
     shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
+  return { ...observations, portsVerifiedClosed: ports.length, launcher: shutdown };
 }
 
 async function installedRecovery(t, url, workspace) {
@@ -384,9 +389,10 @@ async function installedRecovery(t, url, workspace) {
     await exerciseSaveRecovery(page, unexpected, url.origin, url.href, workspace);
     const files = collectFiles(workspace);
     assert.ok(files.every(({ path }) => path !== '.studio-local/writer-v1.lock' && !path.includes('.studio-save-')));
-    t.diagnostic(JSON.stringify({ conflictAndLostReceiptRecovered: true, writerMarkerAbsent: true, saveStagesAbsent: true,
-      ...await browserProcesses.close() }));
-    return [];
+    const observations = { conflictAndLostReceiptRecovered: true, writerMarkerAbsent: true, saveStagesAbsent: true,
+      ...await browserProcesses.close() };
+    t.diagnostic(JSON.stringify(observations));
+    return { ports: [], observations };
   } finally {
     await browserProcesses.close();
   }
@@ -466,13 +472,22 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
 const qualificationName = resourceQualification ? 'verified installed product resource workloads'
   : 'verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes';
 test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, async (t) => {
-    const input = createInternalPackage();
+    const root = resolve(import.meta.dirname, '../../..');
+    const npmCli = process.env.npm_execpath;
+    const qualificationToolchain = verifyActiveToolchain(npmCli);
+    assert.deepEqual(qualificationToolchain, pinnedToolchain, 'Unexpected installed qualification toolchain');
+    const bundle = process.env.STUDIO_QUALIFICATION_BUNDLE;
+    const input = bundle ? loadCandidateBundle(root, bundle, {
+      artifactSha256: process.env.STUDIO_QUALIFICATION_ARCHIVE_SHA256,
+      manifestSha256: process.env.STUDIO_QUALIFICATION_MANIFEST_SHA256,
+    }) : createInternalPackage();
     const cleanup = [];
     let outside;
     let closeRegistry;
     let appendEvidence;
     function report(stage, record) {
-      const line = JSON.stringify({ stage, archiveSha256: input.manifest.artifact.sha256, ...record });
+      const line = JSON.stringify({ stage, ...record, archiveSha256: input.manifest.artifact.sha256,
+        profile: process.platform + '-' + process.arch });
       t.diagnostic(line);
       appendEvidence?.(line);
     }
@@ -484,8 +499,9 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
         assert.ok(!existsSync(directory));
       },
     }));
-    const requestedEvidence = process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE;
-    if (resourceQualification && requestedEvidence) {
+    const requestedEvidence = resourceQualification ? process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE
+      : process.env.STUDIO_PACKAGING_PRODUCT_EVIDENCE;
+    if (requestedEvidence) {
       assert.deepEqual(input.manifest.source, {
         commit: process.env.STUDIO_PACKAGING_EXPECTED_COMMIT, tree: process.env.STUDIO_PACKAGING_EXPECTED_TREE,
       });
@@ -493,7 +509,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     }
     const parent = realpathSync(process.env.STUDIO_PACKAGING_INSTALL_PARENT ?? tmpdir());
     outside = mkdtempSync(join(parent, 'studio-install-'));
-    const fromRepo = relative(dirname(dirname(input.output)), outside);
+    const fromRepo = relative(root, outside);
     assert.ok(isAbsolute(fromRepo) || fromRepo.split(sep)[0] === '..', 'Place the consumer outside the source checkout');
     const cwd = join(outside, 'cwd');
     mkdirSync(cwd);
@@ -521,7 +537,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       if (dirname(ancestor) === ancestor) break;
     }
     const archive = input.artifact;
-    const setup = (id, file = archive) => installation(input, outside, registryUrl, id, file, cleanup, reportInstaller);
+    const setup = (id, file = archive) => installation(input, outside, registryUrl, id, file, cleanup, reportInstaller, npmCli);
     const previous = setup('previous-0.1.0');
     const containment = await previous.preflight();
     const initial = await previous.install('initial-install');
@@ -531,22 +547,27 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     cpSync(join(previous.pkg, 'examples'), user, { recursive: true, errorOnExist: true });
     const checkout = join(user, 'checkout');
     const typed = join(user, 'typed-replay');
-    assert.deepEqual(installedSchemas(previous, cwd), input.manifest.schemas.map(({ sha256 }) => sha256));
+    const verifiedSchemas = installedSchemas(previous, cwd);
+    assert.deepEqual(verifiedSchemas, input.manifest.schemas.map(({ sha256: digest }) => digest));
+    const sbom = JSON.parse(readFileSync(join(input.verified, input.manifest.runtimeSbom.file), 'utf8'));
+    const external = input.manifest.installedDependencyPaths.filter(({ kind }) => kind === 'external');
+    report('installed archive verified', {
+      source: input.manifest.source, buildToolchain: input.manifest.toolchain, qualificationToolchain,
+      compressedBytes: input.manifest.artifact.bytes, inflatedBytes: input.manifest.artifact.inflatedBytes,
+      files: input.files.length, externalPaths: external.length,
+      externalDistributions: new Set(external.map(({ name, version }) => name + '@' + version)).size,
+      shims: initialPermissions.shims.length, fileInventorySha256: input.manifest.fileInventory.sha256,
+      runtimeSbomSha256: input.manifest.runtimeSbom.sha256, lockfileSha256: input.manifest.lockfileSha256,
+      releaseManifestSha256: sha256(readBoundedFile(join(input.verified, 'release-manifest.json'), 256 * 1024)),
+      dependencyGraphSha256: sha256(jsonBytes(input.manifest.installedDependencyPaths)),
+      checksumsSha256: sha256(readBoundedFile(join(input.verified, 'SHA256SUMS'), 4096)),
+      sbomComponents: sbom.components.length,
+      sbomEdges: sbom.dependencies.reduce((sum, { dependsOn }) => sum + dependsOn.length, 0),
+      verifiedArchiveSbomAndChecksums: true, containment, installerDeadlineMs: processLimits.installMs,
+      verifiedSchemas: verifiedSchemas.length, installedExecutableInvoked: true,
+    });
     if (resourceQualification) {
-      const sbom = JSON.parse(readFileSync(join(input.verified, input.manifest.runtimeSbom.file), 'utf8'));
-      const external = input.manifest.installedDependencyPaths.filter(({ kind }) => kind === 'external');
-      report('installed archive verified', {
-        source: input.manifest.source, toolchain: input.manifest.toolchain,
-        compressedBytes: input.manifest.artifact.bytes, inflatedBytes: input.manifest.artifact.inflatedBytes,
-        files: input.files.length, externalPaths: external.length,
-        externalDistributions: new Set(external.map(({ name, version }) => name + '@' + version)).size,
-        shims: initialPermissions.shims.length, fileInventorySha256: input.manifest.fileInventory.sha256,
-        runtimeSbomSha256: input.manifest.runtimeSbom.sha256,
-        sbomComponents: sbom.components.length,
-        sbomEdges: sbom.dependencies.reduce((sum, { dependsOn }) => sum + dependsOn.length, 0),
-        verifiedArchiveSbomAndChecksums: true, containment, installerDeadlineMs: processLimits.installMs,
-      });
-      await measureInstalledResources(t, checkout, cwd, input.manifest,
+      await measureInstalledResources(t, checkout, cwd, input.manifest, qualificationToolchain,
         (workspace, label) => launchMeasuredStudio(cleanup, previous, cwd, workspace, label), report);
       assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
       await previous.remove('uninstall-previous');
@@ -563,6 +584,9 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     assert.deepEqual([result.formatVersion, result.executionVersion], [1, 1]);
     assert.deepEqual(result.steps.map(({ observedStatus }) => observedStatus), [200, 503, 200]);
     assert.deepEqual(result.steps.flatMap(({ assertions }) => assertions.map(({ status }) => status)), Array(4).fill('passed'));
+    report('installed checkout', { status: result.status, formatVersion: result.formatVersion,
+      executionVersion: result.executionVersion, steps: result.steps.map(({ observedStatus }) => observedStatus),
+      assertions: result.steps.flatMap(({ assertions }) => assertions.map(({ status }) => status)) });
     const replay = JSON.parse(cliProcess(previous, cwd, [
       'run', typed, '--scenario', 'typed-replay', '--seed', '31', '--logical-start', '2026-01-03T04:05:06.000Z',
       '--expected-revision', '34b8f6eaef68253b5ed86f302ac70c6b3f64fd45f22e9f6c718885f1365e0a3c', '--expected-execution-version', '1',
@@ -571,9 +595,11 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     assert.deepEqual([replay.formatVersion, replay.executionVersion], [1, 1]);
     assert.deepEqual(replay.steps.map(({ observedStatus }) => observedStatus), [200, 200, 202, 200]);
     assert.equal(replay.replay.fingerprint, replayFingerprint);
+    report('typed replay', { status: replay.status, formatVersion: replay.formatVersion, executionVersion: replay.executionVersion,
+      steps: replay.steps.map(({ observedStatus }) => observedStatus), fingerprint: replay.replay.fingerprint });
     const checkoutFiles = originalExamples.filter(({ path }) => path.startsWith('checkout/'))
       .map((file) => ({ ...file, path: file.path.slice('checkout/'.length) }));
-    await studioJourney(cleanup, previous, cwd, checkout, checkoutFiles);
+    report('installed control', await studioJourney(cleanup, previous, cwd, checkout, checkoutFiles));
     if (process.env.STUDIO_PACKAGING_BROWSER === '1') {
       const browserCheckout = join(cwd, 'browser checkout');
       cpSync(checkout, browserCheckout, { recursive: true, errorOnExist: true });
@@ -582,12 +608,12 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       const payments = JSON.parse(readFileSync(paymentsPath, 'utf8'));
       payments.rules[0].response.delayMs = 900;
       writeFileSync(paymentsPath, JSON.stringify(payments));
-      await browserJourney(t, cleanup, previous, cwd, browserCheckout, 'browser', exerciseInstalledBrowser);
+      report('installed editor', await browserJourney(t, cleanup, previous, cwd, browserCheckout, 'browser', exerciseInstalledBrowser));
       const recoveryCheckout = join(cwd, 'recovery checkout');
       cpSync(checkout, recoveryCheckout, { recursive: true, errorOnExist: true });
-      await browserJourney(t, cleanup, previous, cwd, recoveryCheckout, 'recovery', installedRecovery);
-      assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
+      report('save recovery', await browserJourney(t, cleanup, previous, cwd, recoveryCheckout, 'recovery', installedRecovery));
     }
+    assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
 
     const fail = setup('failed-sibling', join(cwd, 'missing.tgz'));
     await assert.rejects(() => fail.install('expected-failed-sibling'), { termination: 'missing-archive' });
@@ -613,9 +639,14 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     await closeRegistry();
     assert.equal(installerRequests, 0);
     assert.equal(installerConnections, 0);
+    report('installer recovery', { expectedMissingArchive: true, partialPrefixRemoved: true, previousShimWorked: true,
+      siblingVerified: true, reinstallVerified: true, uninstalledPrefixes: 3, materializedFile: partial.materializedFile,
+      initial, sibling, reinstall: recovered });
+    report('integrity and cleanup', { installedExamplesUnchanged: true, userExamplesUnchanged: true,
+      installerConnections, installerRequests, installerRemoved: true });
     t.diagnostic(JSON.stringify({
       platform: process.platform, release: release(), arch: process.arch, cwdOutsideCheckout: true,
-      source: input.manifest.source, toolchain: input.manifest.toolchain,
+      source: input.manifest.source, buildToolchain: input.manifest.toolchain, qualificationToolchain,
       runtimeSbom: input.manifest.runtimeSbom.sha256, fileInventory: input.manifest.fileInventory.sha256,
       artifact: input.manifest.artifact, fileCount: input.files.length, externalPaths: 57, externalDistributions: 48,
       runtimeMs, installerMs: processLimits.installMs, installerNodeHeapMiB: processLimits.nodeHeapMiB,

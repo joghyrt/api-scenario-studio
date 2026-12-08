@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isSupportedNodeVersion, requiredNodeRange } from './check-runtime.mjs';
 
@@ -30,9 +31,8 @@ export function getToolchainIssues({ nodePin, nvmPin, manifest, nodeVersion, npm
   return issues;
 }
 
-function getNpmVersion() {
-  const npmCli = process.env.npm_execpath;
-  if (!npmCli) {
+function getNpmVersion(npmCli) {
+  if (!npmCli || !isAbsolute(npmCli)) {
     throw new Error('npm CLI path is unavailable. Run npm run check:toolchain from the repository root.');
   }
 
@@ -43,22 +43,22 @@ function getNpmVersion() {
   return result.stdout.trim();
 }
 
-function checkToolchain() {
+export function verifyActiveToolchain(npmCli = process.env.npm_execpath) {
   const readConfig = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8').trim();
+  const nodePin = readConfig('.node-version');
+  const nvmPin = readConfig('.nvmrc');
+  const manifest = JSON.parse(readConfig('package.json'));
+  const node = process.versions.node;
+  const npm = getNpmVersion(npmCli);
+  const issues = getToolchainIssues({ nodePin, nvmPin, manifest, nodeVersion: node, npmVersion: npm });
+  if (issues.length > 0) throw new Error(issues.join('\n'));
+  return { node, npm };
+}
 
+function checkToolchain() {
   try {
-    const nodePin = readConfig('.node-version');
-    const nvmPin = readConfig('.nvmrc');
-    const manifest = JSON.parse(readConfig('package.json'));
-    const nodeVersion = process.versions.node;
-    const npmVersion = getNpmVersion();
-    const issues = getToolchainIssues({ nodePin, nvmPin, manifest, nodeVersion, npmVersion });
-
-    if (issues.length > 0) {
-      console.error(issues.join('\n'));
-      return 1;
-    }
-    console.log(`Development toolchain verified: Node.js ${nodeVersion}, npm ${npmVersion}.`);
+    const { node, npm } = verifyActiveToolchain();
+    console.log(`Development toolchain verified: Node.js ${node}, npm ${npm}.`);
     return 0;
   } catch (error) {
     console.error(`Toolchain verification failed: ${error.message}`);
