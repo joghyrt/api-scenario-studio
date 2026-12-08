@@ -126,7 +126,9 @@ async function githubGet(path, token) {
 
 export async function verifyHostedCandidateRun(source, workflow, receiptBytes, get = githubGet) {
   const { runId, attempt } = workflow;
-  assert.ok(positive(runId) && positive(attempt) && isGitSha(source.commit) && isGitSha(source.tree));
+  assert.ok(positive(runId) && positive(attempt) && [source.commit, source.tree, source.workflowBlob].every(isGitSha));
+  assert.deepEqual([workflow.repository, workflow.path, workflow.ref, workflow.commit, workflow.blob],
+    [repository, candidateWorkflow, sourceRef, source.commit, source.workflowBlob], 'Unexpected canonical receipt workflow identity');
   assert.ok(receiptBytes.length > 0 && receiptBytes.length <= candidateReceiptBytes, 'Canonical receipt exceeded its budget');
   const attemptPath = 'actions/runs/' + runId + '/attempts/' + attempt;
   const [definition, run, commit, entries] = await Promise.all([

@@ -30,6 +30,13 @@ function distribution({ min, median, p95, max }) {
     'Invalid measurement distribution');
 }
 
+function summarize(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return { min: sorted[0], median: (sorted[middle - 1] + sorted[middle]) / 2,
+    p95: sorted[Math.ceil(sorted.length * 0.95) - 1], max: sorted.at(-1) };
+}
+
 function memory(record, minimum = 1, span = 0) {
   assert.ok(record, 'Missing memory observations');
   if (minimum === 0 && record.status === 'unavailable') {
@@ -41,10 +48,15 @@ function memory(record, minimum = 1, span = 0) {
   assert.ok(integer(record.gapsOver750Ms, 0, record.samples - 1));
   if (record.samples === 1) {
     assert.deepEqual([record.sampleSpanMs, record.intervalsMs], [0, null]);
+    for (const { min, median, p95, max } of [record.rssBytes, record.heapUsedBytes]) {
+      assert.deepEqual([median, p95, max], [min, min, min], 'A single sample has one observed value');
+    }
   } else {
     assert.ok(record.sampleSpanMs > 0);
     distribution(record.intervalsMs);
     assert.ok(record.intervalsMs.min > 0);
+    assert.ok(record.sampleSpanMs + 1 >= record.intervalsMs.min * (record.samples - 1)
+      && record.sampleSpanMs - 1 <= record.intervalsMs.max * (record.samples - 1), 'Memory span disagrees with sample intervals');
   }
   distribution(record.rssBytes);
   distribution(record.heapUsedBytes);
@@ -212,11 +224,14 @@ export function verifyResourceEvidence(records, profile, identity, observation) 
     browserMemory(pair.browserInitial);
     browserMemory(pair.browserIdle);
     shutdown(pair.shutdown);
+    assert.equal(pair.shutdown.listenersClosed, 1);
   }
   const summary = get('startup and idle summary');
   assert.deepEqual([summary.idleMs, summary.sampleMs], [30_000, 500]);
-  for (const values of [summary.launches, summary.authenticatedReady, summary.navigationReady, summary.launcherShutdown,
-    summary.browserShutdown]) distribution(values);
+  assert.deepEqual([summary.launches, summary.authenticatedReady, summary.navigationReady, summary.launcherShutdown, summary.browserShutdown],
+    [summarize(pairs.map(({ launchMs }) => launchMs)), summarize(pairs.map(({ readyMs }) => readyMs)),
+      summarize(pairs.map(({ navigationMs }) => navigationMs)), summarize(pairs.map(({ shutdown }) => shutdown.launcherShutdownMs)),
+      summarize(pairs.map(({ shutdown }) => shutdown.browserShutdownMs))], 'Startup summary disagrees with the completed launcher observations');
 
   const { latency, memoryLoad, nodeBefore, nodeAfter, cycles, shutdown: interactiveShutdown } = get('interactive listeners and HTTP');
   assert.deepEqual([latency.requests, latency.errors, latency.clientConnectionPolicy], [100, 0, 'close after each request']);
@@ -240,9 +255,11 @@ export function verifyResourceEvidence(records, profile, identity, observation) 
     sockets(cycle);
   }
   shutdown(interactiveShutdown);
+  assert.equal(interactiveShutdown.listenersClosed, 21);
 
   const workloads = records.filter(({ stage }) => stage === 'concurrent scenarios');
   assert.deepEqual(workloads.map(({ stepCount }) => stepCount), [3, 200]);
+  assert.equal(workloads[1].fixtureBytes - workloads[0].fixtureBytes, 4 * (2 * 1024 ** 2 + 7));
   for (const run of workloads) {
     assert.deepEqual([run.concurrentRuns, run.fifthStatus, run.capacityCode, run.snapshotStatus, run.snapshotCode,
       run.postSettlementStatus], [4, 429, 'RUN_CAPACITY', 409, 'SNAPSHOT_BUSY', 200]);
@@ -260,6 +277,7 @@ export function verifyResourceEvidence(records, profile, identity, observation) 
     browserMemory(run.browserDuring);
     ownedRunListeners(run.runCleanup, 8);
     shutdown(run.shutdown);
+    assert.equal(run.shutdown.listenersClosed, run.stepCount === 3 ? 11 : 9);
     if (run.stepCount === 3) {
       assert.deepEqual(run.timedOut.steps, ['passed', 'timed_out', 'skipped']);
       assert.equal(run.timedOut.status, 'timed_out');

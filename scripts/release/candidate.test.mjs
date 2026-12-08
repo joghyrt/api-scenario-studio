@@ -197,8 +197,10 @@ function installed(candidate, profile, build) {
   const stats = (min, median, p95, max) => ({ min, median, p95, max });
   const sampled = (samples, span) => ({
     status: 'sampled', samples, sampleSpanMs: span, intervalsMs: samples === 1 ? null : stats(499, 500, 501, 505),
-    gapsOver750Ms: 0, rssBytes: stats(60_000_000, 63_000_000, 64_000_000, 65_000_000),
-    heapUsedBytes: stats(7_000_000, 8_000_000, 9_000_000, 10_000_000),
+    gapsOver750Ms: 0, rssBytes: samples === 1 ? stats(60_000_000, 60_000_000, 60_000_000, 60_000_000)
+      : stats(60_000_000, 63_000_000, 64_000_000, 65_000_000),
+    heapUsedBytes: samples === 1 ? stats(7_000_000, 7_000_000, 7_000_000, 7_000_000)
+      : stats(7_000_000, 8_000_000, 9_000_000, 10_000_000),
   });
   const sockets = (connections) => ({
     serverConnectionsAccepted: connections, serverConnectionsClosed: connections,
@@ -261,17 +263,17 @@ function installed(candidate, profile, build) {
       nodeWhileBatchInFlight: sampled(5, 2000) }, nodeBefore: sampled(1, 0), nodeAfter: sampled(1, 0),
     cycles: Array.from({ length: 10 }, (_, index) => ({ cycle: index + 1, listeners: 2, controlReadyMs: 35,
       stopResponsesMs: 3, stopToPortClosureMs: 4, serverConnectionsAccepted: index ? 0 : 2244,
-      serverConnectionsClosed: index ? 0 : 2244 })), shutdown },
+      serverConnectionsClosed: index ? 0 : 2244 })), shutdown: { ...shutdown, listenersClosed: 21 } },
     ...[3, 200].map((stepCount) => ({ stage: 'concurrent scenarios', stepCount, concurrentRuns: 4, fifthStatus: 429,
       capacityCode: 'RUN_CAPACITY', snapshotStatus: 409, snapshotCode: 'SNAPSHOT_BUSY', postSettlementStatus: 200,
       originalRevision: sha256('original'), refreshedRevision: sha256('refreshed'), publishedRevision: sha256('published'),
-      workload: sha256('workload-' + stepCount), fixtureBytes: stepCount === 3 ? 86 : 8_388_722,
+      workload: sha256('workload-' + stepCount), fixtureBytes: stepCount === 3 ? 162 : 8_388_798,
       resultBytes: Array(4).fill(stepCount === 3 ? 5480 : 231_222), passingAssertionsPerRun: stepCount + 1,
       stepCorrelations: stepCount * 4, rejectionCorrelations: 2, admissionMs: 20, admissionToLastSettlementObservationMs: 20_693,
       settlementPollingIntervalMs: 30, postSettlementRefreshMs: 211, browserDuring: browserMemory, nodeDuring: sampled(41, 20_034),
       runCleanup: { listenersClosed: 8, portsRefused: 8, ...sockets(stepCount * 4) },
       ...(stepCount === 3 && { timedOut: { status: 'timed_out', steps: ['passed', 'timed_out', 'skipped'], resultBytes: 4659,
-        listenersClosed: 2, portsRefused: 2, ...sockets(2) } }), shutdown })),
+        listenersClosed: 2, portsRefused: 2, ...sockets(2) } }), shutdown: { ...shutdown, listenersClosed: stepCount === 3 ? 11 : 9 } })),
     { stage: 'browser failure cleanup', timedOut: true, portsVerifiedClosed: 2, launcherVerifiedExited: true, ...browser },
   ];
   function records(measurements, isResource) {
@@ -337,6 +339,7 @@ test('rejects stage placeholders, insufficient measurements, failed teardown and
     ['missing idle observations', ({ resources }) => { delete row(resources, 'idle pair').idle; }],
     ['short idle duration', ({ resources }) => { row(resources, 'idle pair').idle.sampleSpanMs = 29_999; }],
     ['duplicate launch', ({ resources }) => { row(resources, 'idle pair').launch = 2; }],
+    ['inconsistent summary', ({ resources }) => { row(resources, 'startup and idle summary').launches.min = 0; }],
     ['invalid timing', ({ resources }) => { row(resources, 'idle pair').navigationMs = -1; }],
     ['incorrect request count', ({ resources }) => { row(resources, 'interactive listeners and HTTP').latency.requests = 99; }],
     ['missing memory workload', ({ resources }) => { delete row(resources, 'interactive listeners and HTTP').memoryLoad; }],
