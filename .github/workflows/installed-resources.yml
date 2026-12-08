@@ -1,0 +1,130 @@
+name: Installed resource qualification
+
+on:
+  push:
+    branches: [feat/m6-01c-release-docs-and-acceptance]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installed-resources-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NPM_CONFIG_ENGINE_STRICT: 'true'
+  NPM_CONFIG_SAVE_EXACT: 'true'
+
+jobs:
+  qualify:
+    name: Installed resources (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify the event source and pinned toolchain
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          expected_tree="$(git rev-parse "$GITHUB_SHA^{tree}")"
+          test "$(git write-tree)" = "$expected_tree"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          printf 'Commit %s\nTree %s\n' "$GITHUB_SHA" "$expected_tree"
+          node --version
+          npm --version
+          npm run check:runtime
+          npm run check:toolchain
+      - name: Install the pinned development graph
+        run: npm ci --ignore-scripts --no-audit >/dev/null 2>&1
+      - name: Prepare the approved Ubuntu installer containment tool
+        if: runner.os == 'Linux'
+        run: |
+          exec >/dev/null 2>&1
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            setup="$(mktemp -d "${RUNNER_TEMP}/studio-bwrap-XXXXXX")"
+            package="$setup/bubblewrap.deb"
+            binary="$setup/bwrap"
+            trap 'rm -f -- "$binary" "$package"; rmdir -- "$setup"' EXIT
+            curl --fail --silent --show-error --proto '=https' --max-time 60 \
+              --output "$package" https://security.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb
+            printf '%s  %s\n' 2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094 "$package" | sha256sum --check
+            test "$(dpkg-deb --field "$package" Package)" = bubblewrap
+            test "$(dpkg-deb --field "$package" Architecture)" = amd64
+            test "$(dpkg-deb --field "$package" Version)" = 0.9.0-1ubuntu0.3
+            dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/bin/bwrap > "$binary"
+            printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 "$binary" | sha256sum --check
+            sudo install --owner=root --group=root --mode=0755 "$binary" /usr/bin/bwrap
+          fi
+          printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 /usr/bin/bwrap | sha256sum --check
+          /usr/bin/bwrap --version
+      - name: Load the approved Ubuntu Bubblewrap profile
+        if: runner.os == 'Linux'
+        run: |
+          exec >/dev/null 2>&1
+          setup="$(mktemp -d "${RUNNER_TEMP}/studio-apparmor-XXXXXX")"
+          package="$setup/apparmor-profiles.deb"
+          profile="$setup/bwrap-userns-restrict"
+          trap 'rm -f -- "$profile" "$package"; rmdir -- "$setup"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 60 \
+            --output "$package" https://security.ubuntu.com/ubuntu/pool/main/a/apparmor/apparmor-profiles_4.0.1really4.0.1-0ubuntu0.24.04.9_all.deb
+          printf '%s  %s\n' 90b02aa006eea7702cd4e851343e469e41365dda42145a3cb035de1d6c773b8c "$package" | sha256sum --check
+          test "$(dpkg-deb --field "$package" Package)" = apparmor-profiles
+          test "$(dpkg-deb --field "$package" Version)" = 4.0.1really4.0.1-0ubuntu0.24.04.9
+          dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/share/apparmor/extra-profiles/bwrap-userns-restrict > "$profile"
+          printf '%s  %s\n' 11d39094f044f0cda0febb3ad517b830301da6b2ce929664af09ee9e4dd264f9 "$profile" | sha256sum --check
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo apparmor_parser --replace "$profile"
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+      - name: Prepare guarded local Chromium
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            npm run studio:browser -- --with-deps >/dev/null 2>&1
+          else
+            npm run studio:browser >/dev/null 2>&1
+          fi
+      - name: Qualify the installed resource workloads
+        env:
+          STUDIO_PACKAGING_RESOURCES: '1'
+        run: |
+          export STUDIO_PACKAGING_EXPECTED_COMMIT="$GITHUB_SHA"
+          STUDIO_PACKAGING_EXPECTED_TREE="$(git rev-parse "$GITHUB_SHA^{tree}")"
+          export STUDIO_PACKAGING_EXPECTED_TREE
+          parent="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then parent="$(cygpath -u "$parent")"; fi
+          scratch="$(mktemp -d "$parent/studio-resource-XXXXXX")"
+          evidence="$scratch/qualification.jsonl"
+          trap 'rm -f -- "$evidence" 2>/dev/null; rmdir -- "$scratch" 2>/dev/null' EXIT
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            STUDIO_PACKAGING_INSTALL_PARENT="$(cygpath -w "$scratch")"
+            STUDIO_PACKAGING_RESOURCE_EVIDENCE="$(cygpath -w "$evidence")"
+          else
+            STUDIO_PACKAGING_INSTALL_PARENT="$scratch"
+            STUDIO_PACKAGING_RESOURCE_EVIDENCE="$evidence"
+          fi
+          export STUDIO_PACKAGING_INSTALL_PARENT STUDIO_PACKAGING_RESOURCE_EVIDENCE
+          status=0
+          npm run test:packaging >/dev/null 2>&1 || status=$?
+          if [[ -f "$evidence" && "$(wc -c < "$evidence")" -le 65536 ]]; then
+            cat "$evidence"
+          else
+            printf '%s\n' 'Sanitized measurement evidence unavailable'
+            if [[ "$status" -eq 0 ]]; then status=1; fi
+          fi
+          printf 'Installed resource qualification exit status %s\n' "$status"
+          exit "$status"
+      - name: Verify tracked files
+        run: git diff --quiet HEAD --

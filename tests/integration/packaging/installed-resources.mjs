@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { collectFiles, sha256 } from '../../../scripts/release/files.mjs';
-import { run } from '../../../scripts/release/process.mjs';
 import { openBrowser } from '../../e2e/local-chromium.mjs';
+import { trackBrowser } from './browser-processes.mjs';
 
 const senderMs = 3_000;
 const idleMs = 30_000;
@@ -29,32 +29,25 @@ function statistics(values) {
 }
 
 function memory(samples) {
-  return { samples: samples.length, rss: statistics(samples.map(({ rss }) => rss)), heapUsed: statistics(samples.map(({ heapUsed }) => heapUsed)) };
-}
-
-async function browserRss(browser) {
-  const client = await browser.newBrowserCDPSession();
-  try {
-    const { processInfo } = await client.send('SystemInfo.getProcessInfo');
-    const ids = [...new Set(processInfo.map(({ id }) => id))];
-    assert.ok(ids.length > 0 && ids.every((id) => Number.isSafeInteger(id) && id > 0));
-    const list = ids.join(',');
-    const output = process.platform === 'win32'
-      ? run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-Process -Id ' + list + ' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty WorkingSet64'], { timeout: 5_000 })
-      : run('ps', ['-o', 'rss=', '-p', list], { timeout: 5_000 });
-    const values = output.split(/\s+/u).map(Number);
-    assert.ok(output.length > 0 && values.every((value) => Number.isFinite(value) && value > 0));
-    return { processes: values.length, bytes: values.reduce((total, value) => total + value, 0) * (process.platform === 'win32' ? 1 : 1024) };
-  } catch {
-    return null;
-  } finally {
-    await client.detach();
-  }
+  if (!samples.length) return { status: 'unavailable', samples: 0 };
+  const intervals = samples.slice(1).map(({ elapsedMs }, index) => elapsedMs - samples[index].elapsedMs);
+  assert.ok(intervals.every((interval) => interval > 0));
+  return {
+    status: 'sampled', samples: samples.length,
+    sampleSpanMs: samples.at(-1).elapsedMs - samples[0].elapsedMs,
+    intervalsMs: intervals.length ? statistics(intervals) : null,
+    gapsOver750Ms: intervals.filter((interval) => interval > 750).length,
+    rssBytes: statistics(samples.map(({ rss }) => rss)),
+    heapUsedBytes: statistics(samples.map(({ heapUsed }) => heapUsed)),
+  };
 }
 
 async function connect(t, studio) {
-  const opened = await openBrowser(t, studio.launch.origin);
+  let browserProcesses;
+  const opened = await openBrowser(t, studio.launch.origin, (browser) => {
+    browserProcesses = trackBrowser(browser);
+    t.after(() => browserProcesses.close());
+  });
   const navigationStarted = performance.now();
   const exchange = opened.page.waitForResponse(studio.launch.origin + '/api/v1/session');
   try { await opened.page.goto(studio.launch.href); }
@@ -70,7 +63,7 @@ async function connect(t, studio) {
       ...(method === 'POST' && { origin: studio.launch.origin, 'x-studio-csrf': csrfToken }), ...extra,
     },
   });
-  return { ...opened, browserVersion: opened.browser.version(), readyMs: ready - studio.started,
+  return { ...opened, browserProcesses, browserVersion: opened.browser.version(), readyMs: ready - studio.started,
     navigationMs: ready - navigationStarted, control };
 }
 
@@ -79,39 +72,52 @@ async function verifyClosed(endpoint) {
 }
 
 async function closeMeasured(studio, opened) {
-  const shutdownMs = await studio.close();
-  await opened.browser.close();
+  const browser = await opened.browserProcesses.close();
+  const launcher = await studio.close();
   assert.deepEqual(opened.unexpected, []);
-  return shutdownMs;
+  assert.deepEqual(opened.errors, []);
+  return { ...launcher, ...browser };
 }
 
-async function idleRuns(t, workspace, launch) {
+async function idleRuns(t, workspace, launch, report) {
   const records = [];
   for (let index = 0; index < 10; index++) {
-    await t.test('fresh launcher ' + (index + 1), { timeout: 45_000 }, async (sample) => {
+    await t.test('fresh launcher ' + (index + 1), { timeout: 52_000 }, async (sample) => {
       const studio = await launch(workspace, 'idle-' + index);
       const opened = await connect(sample, studio);
       const initial = studio.snapshot();
       assert.ok(initial.length > 0);
-      const browserInitial = await browserRss(opened.browser);
+      const browserInitial = await opened.browserProcesses.observe();
+      const idleStarted = performance.now();
       await delay(idleMs);
-      const idle = studio.snapshot().slice(initial.length);
+      const deadline = idleStarted + idleMs + 4_000;
+      let idle;
+      do {
+        idle = studio.snapshot().filter(({ receivedAt }) => receivedAt >= idleStarted);
+        if (idle.length >= 2 && idle.at(-1).elapsedMs - idle[0].elapsedMs >= idleMs) break;
+        await delay(50);
+      } while (performance.now() < deadline);
+      const observedIdleMs = performance.now() - idleStarted;
       assert.ok(idle.length >= 50, 'Expected approximately 60 idle memory samples');
-      const browserIdle = await browserRss(opened.browser);
-      const shutdownMs = await closeMeasured(studio, opened);
+      const idleMemory = memory(idle);
+      assert.ok(observedIdleMs >= idleMs && idleMemory.sampleSpanMs >= idleMs, 'Expected 30 seconds of idle sample coverage');
+      const browserIdle = await opened.browserProcesses.observe();
+      const shutdown = await closeMeasured(studio, opened);
       const record = { launchMs: studio.launchMs, readyMs: opened.readyMs, navigationMs: opened.navigationMs,
-        initial: initial[0], idle: memory(idle), browserInitial, browserIdle, shutdownMs, browser: opened.browserVersion };
+        initial: memory(initial.slice(0, 1)), observedIdleMs, idle: idleMemory,
+        browserInitial, browserIdle, shutdown, browser: opened.browserVersion };
       records.push(record);
-      sample.diagnostic(JSON.stringify(record));
+      report('idle pair', record);
     });
   }
   assert.equal(records.length, 10, 'All launcher measurements must succeed');
-  t.diagnostic(JSON.stringify({ idleMs, sampleMs, launches: statistics(records.map(({ launchMs }) => launchMs)),
+  report('startup and idle summary', { idleMs, sampleMs, launches: statistics(records.map(({ launchMs }) => launchMs)),
     authenticatedReady: statistics(records.map(({ readyMs }) => readyMs)), navigationReady: statistics(records.map(({ navigationMs }) => navigationMs)),
-    shutdown: statistics(records.map(({ shutdownMs }) => shutdownMs)) }));
+    launcherShutdown: statistics(records.map(({ shutdown }) => shutdown.launcherShutdownMs)),
+    browserShutdown: statistics(records.map(({ shutdown }) => shutdown.browserShutdownMs)) });
 }
 
-async function listenerLoad(t, workspace, launch) {
+async function listenerLoad(t, workspace, launch, report) {
   const studio = await launch(workspace, 'interactive');
   const opened = await connect(t, studio);
   const start = async (service) => {
@@ -125,8 +131,14 @@ async function listenerLoad(t, workspace, launch) {
   };
   const elapsed = [];
   const cycles = [];
-  const before = studio.snapshot().at(-1);
+  const before = memory(studio.snapshot().slice(-1));
   let workload;
+  let memoryLoad;
+  const sendProduct = async (products) => {
+    const response = await send(products + '/products/1', { headers: { connection: 'close' } });
+    assert.equal(response.status, 200);
+    await response.arrayBuffer();
+  };
   for (let index = 0; index < 10; index++) {
     const started = performance.now();
     const [products, charges] = await Promise.all([start(catalog), start(payments)]);
@@ -134,14 +146,11 @@ async function listenerLoad(t, workspace, launch) {
     assert.equal(new Set([products, charges, studio.launch.origin]).size, 3);
     const state = await (await opened.control('/workspace')).json();
     assert.equal(state.ownedListeners.length, 2);
-    const samplesBefore = studio.snapshot().length;
     if (index === 0) {
       const loadStarted = performance.now();
       for (let request = 0; request < 100; request++) {
         const requestStarted = performance.now();
-        const response = await send(products + '/products/1', { headers: { connection: 'close' } });
-        assert.equal(response.status, 200);
-        await response.arrayBuffer();
+        await sendProduct(products);
         elapsed.push(performance.now() - requestStarted);
       }
       const loadFinished = performance.now();
@@ -150,19 +159,45 @@ async function listenerLoad(t, workspace, launch) {
       workload = { requests: 100, errors: 0, requestsPerSecond: 100_000 / (loadFinished - loadStarted),
         transport: statistics(elapsed), retainedApplicationDurations: statistics(history.map(({ durationMs }) => durationMs)),
         retainedJournalCount: history.length, clientConnectionPolicy: 'close after each request',
-        sampledDuringRss: studio.snapshot().slice(samplesBefore).map(({ rss }) => rss) };
+        nodeDuringLatencyBurst: memory(studio.snapshot().filter(({ receivedAt }) => receivedAt >= loadStarted && receivedAt <= loadFinished)) };
+
+      // Separate memory observation: bounded batches keep real requests flowing across sample ticks.
+      const memoryStarted = performance.now();
+      const batches = [];
+      for (let index = 0; index < 1_000 && performance.now() - memoryStarted < 3_000; index++) {
+        const batchStarted = performance.now();
+        await Promise.all(Array.from({ length: 4 }, () => sendProduct(products)));
+        batches.push([batchStarted, performance.now()]);
+      }
+      const memoryFinished = performance.now();
+      const received = studio.snapshot();
+      const during = received.filter(({ receivedAt }) => receivedAt >= memoryStarted && receivedAt <= memoryFinished);
+      const inFlight = during.filter(({ receivedAt }) => batches.some(([start, end]) => receivedAt >= start && receivedAt <= end));
+      memoryLoad = { durationMs: memoryFinished - memoryStarted, completedRequests: batches.length * 4,
+        nodeDuringTrafficWindow: memory(during), nodeWhileBatchInFlight: memory(inFlight) };
+      assert.ok(during.length >= 3, 'Expected sampling across the separate memory workload');
     }
     const stopping = performance.now();
     for (const id of [catalog, payments]) assert.equal((await opened.control(id + '/stop', 'POST')).status, 200);
+    const stopResponsesMs = performance.now() - stopping;
     await Promise.all([verifyClosed(products), verifyClosed(charges)]);
+    const stopToPortClosureMs = performance.now() - stopping;
     const stopped = await (await opened.control('/workspace')).json();
     assert.equal(stopped.ownedListeners.length, 0);
-    cycles.push({ listeners: state.ownedListeners.length, controlReadyMs, stopToPortClosureMs: performance.now() - stopping });
+    const network = await studio.inspect();
+    const ports = new Set([Number(new URL(products).port), Number(new URL(charges).port)]);
+    const mocks = network.listeners.filter(({ port }) => ports.has(port)).slice(-2);
+    assert.equal(mocks.length, 2);
+    assert.ok(mocks.every(({ stopped, accepted, closed }) => stopped && accepted === closed));
+    if (index === 0) assert.equal(mocks.reduce((sum, { accepted }) => sum + accepted, 0), 100 + memoryLoad.completedRequests);
+    cycles.push({ listeners: mocks.length, controlReadyMs, stopResponsesMs, stopToPortClosureMs,
+      serverConnectionsAccepted: mocks.reduce((sum, { accepted }) => sum + accepted, 0),
+      serverConnectionsClosed: mocks.reduce((sum, { closed }) => sum + closed, 0) });
   }
   await delay(1_000);
-  const after = studio.snapshot().at(-1);
-  const shutdownMs = await closeMeasured(studio, opened);
-  t.diagnostic(JSON.stringify({ interactive: workload, rssBefore: before.rss, rssAfter: after.rss, cycles, shutdownMs }));
+  const after = memory(studio.snapshot().slice(-1));
+  const shutdown = await closeMeasured(studio, opened);
+  report('interactive listeners and HTTP', { latency: workload, memoryLoad, nodeBefore: before, nodeAfter: after, cycles, shutdown });
 }
 
 async function variant(source, directory, stepCount) {
@@ -171,9 +206,10 @@ async function variant(source, directory, stepCount) {
   const serviceFile = join(directory, 'services/payments.json');
   const scenarioFile = join(directory, 'scenarios/checkout-recovery.json');
   const service = JSON.parse(await readFile(serviceFile, 'utf8'));
-  service.rules[0].response.delayMs = stepCount === 200 ? 10_000 : 1_500;
+  // Two real delayed responses give both variants a bounded 20-second observation window.
+  for (const rule of service.rules) rule.response.delayMs = 10_000;
   const scenario = JSON.parse(await readFile(scenarioFile, 'utf8'));
-  scenario.steps[1].request.timeoutMs = stepCount === 200 ? 20_000 : 4_000;
+  for (const step of scenario.steps.slice(1)) step.request.timeoutMs = 20_000;
   for (let index = scenario.steps.length; index < stepCount; index++) {
     scenario.steps.push({ ...scenario.steps[0], id: 'product-' + index });
   }
@@ -187,85 +223,181 @@ async function variant(source, directory, stepCount) {
     definition.fixtures.push(...fixtures);
     await writeFile(manifest, JSON.stringify(definition));
   }
-  return manifest;
+  return { manifest, scenarioFile };
 }
 
-async function concurrentRuns(t, workspace, launch, manifest, stepCount) {
+async function settled(control, id, deadline) {
+  while (performance.now() < deadline) {
+    const response = await control('/runs/' + id);
+    assert.equal(response.status, 200);
+    const serialized = await response.text();
+    const detail = JSON.parse(serialized);
+    if (detail.phase === 'settled') {
+      return { detail, bytes: Buffer.byteLength(serialized), observedAt: performance.now() };
+    }
+    await delay(30);
+  }
+  assert.fail('The installed scenario did not settle');
+}
+
+async function verifyRunListeners(studio, offset, expected, connected = expected) {
+  const { listeners, clients } = await studio.inspect();
+  const owned = listeners.slice(offset);
+  assert.equal(owned.length, expected);
+  assert.ok(owned.every(({ stopped, accepted, closed }) => stopped && accepted === closed));
+  assert.equal(owned.filter(({ accepted }) => accepted > 0).length, connected);
+  assert.equal(clients.attempts, clients.closed);
+  await Promise.all(owned.map(({ port }) => verifyClosed('http://127.0.0.1:' + port)));
+  return { listenersClosed: owned.length, portsRefused: owned.length, clientConnections: clients,
+    serverConnectionsAccepted: owned.reduce((sum, { accepted }) => sum + accepted, 0),
+    serverConnectionsClosed: owned.reduce((sum, { closed }) => sum + closed, 0) };
+}
+
+async function concurrentRuns(t, workspace, launch, variantFiles, stepCount, report) {
   const studio = await launch(workspace, 'parallel-' + stepCount);
   const opened = await connect(t, studio);
   const current = await (await opened.control('/workspace')).json();
+  const { manifest, scenarioFile } = variantFiles;
+  const manifestInput = JSON.parse(await readFile(manifest, 'utf8'));
+  const scenario = JSON.parse(await readFile(scenarioFile, 'utf8'));
+  const rename = (name) => writeFile(manifest, JSON.stringify({ ...manifestInput, name }));
   const workload = collectFiles(workspace).map(({ path, sha256, size }) => ({ path, sha256, size }));
-  const admit = () => opened.control('/runs', 'POST', JSON.stringify({ scenarioId: 'checkout-recovery', revision: current.revision }), {
+  const fixtureBytes = workload.filter(({ path }) => path.startsWith('fixtures/')).reduce((n, file) => n + file.size, 0);
+  if (stepCount === 200) {
+    assert.deepEqual(workload.filter(({ path }) => path.startsWith('fixtures/large-')).map(({ size }) => size),
+      Array(4).fill(2 * 1024 * 1024 + 7));
+  }
+  const admit = (revision = current.revision) => opened.control('/runs', 'POST', JSON.stringify({ scenarioId: 'checkout-recovery', revision }), {
     'content-type': 'application/json', 'x-studio-run-request': randomBytes(16).toString('hex'),
   });
+  const admissionStarted = performance.now();
   const admitted = await Promise.all(Array.from({ length: 4 }, async () => {
     const response = await admit();
     assert.equal(response.status, 202);
     return (await response.json()).id;
   }));
-  const active = Date.now();
-  const states = (await (await opened.control('/runs')).json()).runs;
-  assert.equal(states.filter(({ id, phase }) => admitted.includes(id) && phase === 'running').length, 4);
+  const admittedAt = performance.now();
+  assert.equal(new Set(admitted).size, 4);
+  const assertActiveOriginals = async () => {
+    const response = await opened.control('/runs');
+    assert.equal(response.status, 200);
+    const { runs } = await response.json();
+    const active = runs.filter(({ id, phase }) => admitted.includes(id) && phase === 'running');
+    assert.equal(active.length, 4);
+    assert.ok(active.every(({ revision }) => revision === current.revision));
+  };
+  await assertActiveOriginals();
   const fifth = await admit();
   assert.equal(fifth.status, 429);
-  assert.equal((await fifth.json()).code, 'RUN_CAPACITY');
-  const manifestInput = JSON.parse(await readFile(manifest, 'utf8'));
-  const rename = (name) => writeFile(manifest, JSON.stringify({ ...manifestInput, name }));
+  const capacityError = (await fifth.json()).error;
+  assert.equal(capacityError.code, 'RUN_CAPACITY');
   await rename('Current resource snapshot');
   const refreshed = await opened.control('/workspace/refresh', 'POST');
   assert.equal(refreshed.status, 200);
-  assert.notEqual((await refreshed.json()).revision, current.revision);
+  const next = (await refreshed.json()).revision;
+  assert.notEqual(next, current.revision);
   await rename('Next resource snapshot');
+  await assertActiveOriginals();
   const refused = await opened.control('/workspace/refresh', 'POST');
   assert.equal(refused.status, 409);
-  assert.equal((await refused.json()).code, 'SNAPSHOT_BUSY');
-  const browserDuring = await browserRss(opened.browser);
-  const end = performance.now() + 25_000;
-  const retained = await Promise.all(admitted.map(async (id) => {
-    while (performance.now() < end) {
-      const response = await opened.control('/runs/' + id);
-      assert.equal(response.status, 200);
-      const serialized = await response.text();
-      const detail = JSON.parse(serialized);
-      if (detail.phase === 'settled') return { detail, bytes: Buffer.byteLength(serialized) };
-      await delay(30);
-    }
-    assert.fail('The installed scenario did not settle');
-  }));
-  const correlations = new Set();
+  const snapshotError = (await refused.json()).error;
+  assert.equal(snapshotError.code, 'SNAPSHOT_BUSY');
+  const workspaceAfterRefusal = await opened.control('/workspace');
+  assert.equal(workspaceAfterRefusal.status, 200);
+  assert.equal((await workspaceAfterRefusal.json()).revision, next);
+  const browserDuring = await opened.browserProcesses.observe();
+  const retained = await Promise.all(admitted.map((id) => settled(opened.control, id, admittedAt + 35_000)));
+  const lastSettledObservedAt = Math.max(...retained.map(({ observedAt }) => observedAt));
+  const refreshStarted = performance.now();
+  const published = await opened.control('/workspace/refresh', 'POST');
+  assert.equal(published.status, 200);
+  const latest = (await published.json()).revision;
+  assert.ok(latest !== next && latest !== current.revision);
+  const postSettlementRefreshMs = performance.now() - refreshStarted;
+  const correlations = new Set([capacityError.correlationId, snapshotError.correlationId]);
+  assert.equal(correlations.size, 2);
+  for (const id of correlations) assert.match(id, /^[\da-f-]{36}$/u);
   for (const { detail, bytes } of retained) {
     assert.equal(detail.revision, current.revision);
     assert.equal(detail.outcome.status, 'passed');
+    assert.deepEqual([detail.formatVersion, detail.executionVersion, detail.replay.profileVersion], [1, 1, 1]);
     assert.equal(detail.steps.length, stepCount);
-    assert.deepEqual(detail.steps.slice(0, 3).map(({ observedStatus }) => observedStatus), [200, 503, 200]);
-    for (const { decision } of detail.steps) {
-      assert.ok(decision.correlationId && !correlations.has(decision.correlationId));
+    for (const [index, { stepId, status, observedStatus, decision, assertions }] of detail.steps.entries()) {
+      const expected = index === 2 ? 2 : 1;
+      assert.equal(stepId, scenario.steps[index].id);
+      assert.equal(status, 'passed');
+      assert.equal(observedStatus, index === 1 ? 503 : 200);
+      assert.equal(decision.matchedRuleId, ['product-found', 'temporary-failure', 'payment-recovery'][index] ?? 'product-found');
+      assert.equal(assertions.evaluated, expected);
+      assert.equal(assertions.passed, expected);
+      assert.equal(assertions.omitted, 0);
+      assert.deepEqual(assertions.items.map(({ status }) => status), Array(expected).fill('passed'));
+      assert.match(decision.correlationId, /^[\da-f-]{36}$/u);
+      assert.ok(!correlations.has(decision.correlationId));
       correlations.add(decision.correlationId);
     }
     assert.ok(bytes <= 256 * 1024);
   }
-  assert.equal((await opened.control('/workspace/refresh', 'POST')).status, 200);
   assert.equal((await (await opened.control('/workspace')).json()).ownedListeners.length, 0);
-  const observed = memory(studio.snapshot());
-  const shutdownMs = await closeMeasured(studio, opened);
-  t.diagnostic(JSON.stringify({ stepCount, concurrentRuns: 4, fifthStatus: 429, snapshotStatus: 409,
-    workload: sha256(JSON.stringify(workload)), fixtureBytes: workload.filter(({ path }) => path.startsWith('fixtures/')).reduce((n, file) => n + file.size, 0),
-    resultBytes: retained.map(({ bytes }) => bytes), correlations: correlations.size, settlementElapsedMs: Date.now() - active,
-    senderMs, browserDuring, node: observed, shutdownMs }));
+  const runCleanup = await verifyRunListeners(studio, 1, 8);
+  const observed = memory(studio.snapshot().filter(({ receivedAt }) => receivedAt >= admissionStarted && receivedAt <= lastSettledObservedAt));
+  let timedOut;
+  if (stepCount === 3) {
+    scenario.steps[1].request.timeoutMs = 250;
+    await writeFile(scenarioFile, JSON.stringify(scenario));
+    const updated = await opened.control('/workspace/refresh', 'POST');
+    assert.equal(updated.status, 200);
+    const timeoutAdmission = await admit((await updated.json()).revision);
+    assert.equal(timeoutAdmission.status, 202);
+    const { id } = await timeoutAdmission.json();
+    const { detail, bytes } = await settled(opened.control, id, performance.now() + 10_000);
+    assert.equal(detail.outcome.status, 'timed_out');
+    assert.deepEqual(detail.steps.map(({ status }) => status), ['passed', 'timed_out', 'skipped']);
+    timedOut = { resultBytes: bytes, ...await verifyRunListeners(studio, 9, 2) };
+  }
+  const shutdown = await closeMeasured(studio, opened);
+  report('concurrent scenarios', { stepCount, concurrentRuns: 4, fifthStatus: 429, snapshotStatus: 409, postSettlementStatus: 200,
+    workload: sha256(JSON.stringify(workload)), fixtureBytes, resultBytes: retained.map(({ bytes }) => bytes),
+    passingAssertionsPerRun: stepCount + 1, stepCorrelations: correlations.size - 2, admissionMs: admittedAt - admissionStarted,
+    admissionToLastSettlementObservationMs: lastSettledObservedAt - admittedAt, settlementPollingIntervalMs: 30,
+    postSettlementRefreshMs, browserDuring, nodeDuring: observed, runCleanup, timedOut, shutdown });
 }
 
-export async function measureInstalledResources(t, checkout, cwd, manifest, launch) {
+async function failedBrowserJourney(t, checkout, launch, report) {
+  const studio = await launch(checkout, 'failed-browser');
+  const opened = await connect(t, studio);
+  const start = await opened.control(catalog + '/start', 'POST');
+  assert.equal(start.status, 200);
+  const { url } = await start.json();
+  assert.equal((await send(new URL('/products/1', url), { headers: { connection: 'close' } })).status, 200);
+  let browser;
+  let launcher;
+  await assert.rejects(async () => {
+    try {
+      await opened.page.getByRole('heading', { name: 'Absent qualification heading', exact: true }).waitFor({ timeout: 250 });
+    } finally {
+      try { browser = await opened.browserProcesses.close(); }
+      finally { launcher = await studio.cleanup(); }
+    }
+  }, { name: 'TimeoutError' });
+  assert.equal(launcher.portsVerifiedClosed, 2);
+  await verifyClosed(url);
+  report('browser failure cleanup', { timedOut: true, ...browser, ...launcher });
+}
+
+export async function measureInstalledResources(t, checkout, cwd, manifest, launch, report) {
   const filesystem = await statfs(checkout);
-  t.diagnostic(JSON.stringify({ source: manifest.source, toolchain: manifest.toolchain, artifact: manifest.artifact.sha256,
+  report('resource profile', { source: manifest.source, toolchain: manifest.toolchain, archiveSha256: manifest.artifact.sha256,
     os: process.platform, arch: process.arch, release: release(), cpu: cpus()[0]?.model, logicalCpus: cpus().length,
     availableParallelism: availableParallelism(), totalMemory: totalmem(), filesystemType: filesystem.type,
-    fileCache: 'normal OS cache, neither flushed nor prewarmed', browserRss: 'Chromium process IDs from CDP, RSS from host process table',
-    listenerWorkload: sha256(JSON.stringify(collectFiles(checkout))), senderMs }));
-  await idleRuns(t, checkout, launch);
-  await listenerLoad(t, checkout, launch);
+    fileCache: 'normal OS cache', browserMemory: 'sum of sampled CDP process working sets; shared pages may be counted multiple times',
+    listenerWorkload: sha256(JSON.stringify(collectFiles(checkout))), senderMs });
+  await idleRuns(t, checkout, launch, report);
+  await listenerLoad(t, checkout, launch, report);
   for (const stepCount of [3, 200]) {
     const directory = join(cwd, 'resource-' + stepCount);
-    const manifestFile = await variant(checkout, directory, stepCount);
-    await concurrentRuns(t, directory, launch, manifestFile, stepCount);
+    const files = await variant(checkout, directory, stepCount);
+    await concurrentRuns(t, directory, launch, files, stepCount, report);
   }
+  await failedBrowserJourney(t, checkout, launch, report);
 }

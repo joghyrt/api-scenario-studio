@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectFiles } from '../../scripts/release/files.mjs';
+import { trackBrowser } from '../integration/packaging/browser-processes.mjs';
 import { openBrowser } from './local-chromium.mjs';
 
 const revision = '8e565ff855243aaccd806972664dfd9f6ad52c599de6aeb661fc3d649d75c228';
@@ -11,9 +12,20 @@ const logicalStart = '2026-01-01T00:00:00.000Z';
 const catalogFile = 'services/catalog.json';
 
 async function keyboardActivate(button) {
-  await button.focus();
-  assert.ok(await button.evaluate((element) => element.matches(':focus-visible') || element === document.activeElement));
-  await button.press('Enter');
+  await button.waitFor();
+  const keyboard = button.page().keyboard;
+  for (let tab = 0; tab < 100; tab++) {
+    await keyboard.press('Tab');
+    const focused = await button.evaluate((element) => element === document.activeElement);
+    if (!focused) continue;
+    assert.ok(await button.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return element.matches(':focus-visible') && style.outlineStyle === 'solid' && Number.parseFloat(style.outlineWidth) >= 2;
+    }), 'Keyboard focus must have a visible outline');
+    await keyboard.press('Enter');
+    return;
+  }
+  assert.fail('The installed Studio control was unreachable by Tab');
 }
 
 async function captureInstalledResult(page, credentials) {
@@ -28,6 +40,8 @@ async function captureInstalledResult(page, credentials) {
       assert.ok(credentials.every((value) => !markup.includes(value)), 'Studio credentials must be absent from screenshot content');
       const path = fileURLToPath(new URL(`installed-runs-${label}-${theme}.png`, directory));
       const bytes = await page.screenshot({ path, animations: 'disabled', timeout: 5_000 });
+      assert.equal(bytes.toString('ascii', 12, 16), 'IHDR');
+      assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
       for (let offset = 8; offset < bytes.length;) {
         const length = bytes.readUInt32BE(offset);
         const chunk = bytes.toString('ascii', offset + 4, offset + 8);
@@ -57,7 +71,13 @@ async function saveCatalog(page, price) {
   await page.getByRole('button', { name: 'Activate editing' }).click();
   await keyboardActivate(page.getByRole('dialog').getByRole('button', { name: 'Activate editing' }));
   const body = page.getByRole('textbox', { name: 'Body JSON', exact: true });
-  await body.fill(JSON.stringify({ ...JSON.parse(await body.inputValue()), priceMinor: price }));
+  const edited = JSON.stringify({ ...JSON.parse(await body.inputValue()), priceMinor: price });
+  await body.fill('{');
+  await keyboardActivate(page.getByRole('button', { name: 'Validate draft' }));
+  await body.and(page.locator('[aria-invalid="true"]')).waitFor();
+  assert.equal(await body.getAttribute('aria-invalid'), 'true');
+  assert.ok(await body.getAttribute('aria-describedby'));
+  await body.fill(edited);
   await keyboardActivate(page.getByRole('button', { name: 'Validate draft' }));
   await page.getByText('Draft is valid.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -80,7 +100,11 @@ function verifyResults(detail, cli) {
 
 export async function exerciseInstalledBrowser(t, launch, workspace, runScenario) {
   const originals = collectFiles(workspace);
-  const { browser, page, context, seen, errors, unexpected } = await openBrowser(t, launch.origin);
+  let browserProcesses;
+  const { page, context, seen, errors, unexpected } = await openBrowser(t, launch.origin, (browser) => {
+    browserProcesses = trackBrowser(browser);
+    t.after(() => browserProcesses.close());
+  });
   const initialNavigate = performance.now();
   const session = page.waitForResponse(launch.origin + '/api/v1/session');
   try { await page.goto(launch.href); }
@@ -181,8 +205,8 @@ export async function exerciseInstalledBrowser(t, launch, workspace, runScenario
   assert.deepEqual(errors, []);
   assert.ok(seen.some((request) => new URL(request.url()).pathname === '/assets/studio.js'));
   assert.ok(seen.some((request) => new URL(request.url()).pathname === '/assets/studio.css'));
+  const cleanup = await browserProcesses.close();
   t.diagnostic(JSON.stringify({ installedBrowser: true, revision, fingerprint, checkout: [200, 503, 200], assertions: 4,
-    authenticatedReadyMs, catalogStopMs, catalogRestartMs, paymentStopMs }));
-  await browser.close();
+    authenticatedReadyMs, catalogStopMs, catalogRestartMs, paymentStopMs, ...cleanup }));
   return [catalog, replacement, payments];
 }

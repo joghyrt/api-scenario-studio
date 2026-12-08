@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { release, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { createInternalPackage } from '../../../scripts/package-internal.mjs';
 import { collectFiles, limits, readBoundedFile, verifyDigest } from '../../../scripts/release/files.mjs';
 import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scripts/release/process.mjs';
@@ -20,6 +19,7 @@ import { exerciseInstalledBrowser } from '../../e2e/installed-studio.mjs';
 import { openBrowser } from '../../e2e/local-chromium.mjs';
 import { exerciseSaveRecovery } from '../../e2e/save-recovery.mjs';
 import { measureInstalledResources } from './installed-resources.mjs';
+import { assertProcessesExited, trackBrowser } from './browser-processes.mjs';
 
 const packageName = 'api-scenario-studio';
 const runtimeMs = 10_000;
@@ -71,7 +71,8 @@ function observe(child, timeout, label) {
         const ended = await Promise.race([result, delay(10)]);
         assert.equal(ended, undefined, label + ' exited before listening');
       }
-      const url = new URL(stdout.split('\n')[0].trim());
+      const url = URL.parse(stdout.split('\n')[0].trim());
+      assert.ok(url, label + ' did not announce a valid URL');
       assert.equal(url.hostname, '127.0.0.1');
       assert.equal(url.protocol, 'http:');
       return url;
@@ -243,7 +244,9 @@ function runtimePreload() {
     "  assert.equal(host, '127.0.0.1', 'Installed Studio attempted non-loopback networking');",
     '  return connect.call(this, first, ...rest);',
     '};',
-    "if (process.send) process.once('message', () => { process.disconnect(); process.emit('SIGTERM'); });",
+    "if (process.send) process.on('message', (message) => {",
+    "  if (message === 'SIGINT' || message === 'SIGTERM') { process.disconnect(); process.emit(message); }",
+    '});',
   ].join('\n');
   return ['--import', 'data:text/javascript,' + encodeURIComponent(source)];
 }
@@ -322,7 +325,7 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
   await request(endpoints[1], '/payments', 503, { method: 'POST' });
   await request(endpoints[1], '/payments', 200, { method: 'POST' });
   for (const id of ['catalog', 'payments']) await request(url, control + '/services/' + id + '/stop', 200, change);
-  if (windows) child.send('stop');
+  if (windows) child.send('SIGTERM');
   else assert.ok(child.kill('SIGTERM'));
   const settled = await bounded(observed.result, 'Installed Studio did not shut down');
   assert.deepEqual({ ...settled, stdout: '' }, { code: 0, signal: null, stdout: '', stderr: '' });
@@ -333,101 +336,119 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
   assert.deepEqual(collectFiles(workspace), expectedFiles);
 }
 
-async function browserJourney(t, cleanup, install, cwd, workspace, exercise) {
-  const preload = join(cwd, basename(workspace) + '-shutdown.mjs');
-  writeFileSync(preload, [
-    "import process from 'node:process';",
-    "process.stdin.once('data', () => { process.stdin.pause(); process.emit('SIGINT'); });",
-  ].join('\n'), { flag: 'wx' });
-  const env = {
-    ...install.env,
-    STUDIO_QUALIFICATION_WORKSPACE: workspace,
-    NODE_OPTIONS: '--import=' + pathToFileURL(preload).href,
-  };
-  const child = windows
-    ? spawn(env.ComSpec, ['/d', '/v:off', '/s', '/c', '"node_modules\\.bin\\studio.cmd ui "%STUDIO_QUALIFICATION_WORKSPACE%""'], {
-      cwd: install.prefix, env, windowsHide: true, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'pipe'],
-    })
-    : spawn(join(install.prefix, 'node_modules/.bin/studio'), ['ui', workspace], {
-      cwd, env: install.env, stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  const observed = observe(child, 65_000, 'Installed Studio browser launcher');
-  const stop = () => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    if (windows) child.stdin.end('stop');
-    else child.kill('SIGINT');
-  };
-  cleanup.push(async () => {
-    stop();
-    try { await bounded(observed.result, 'Installed browser launcher did not shut down'); }
-    finally { await observed.finish(); }
-  });
-  const url = await bounded(observed.startup(), 'Studio shim did not announce a listening URL');
+async function browserJourney(t, cleanup, install, cwd, workspace, label, exercise) {
+  // Own the installed Node process directly. Killing cmd.exe does not terminate its children.
+  const studio = await launchMeasuredStudio(cleanup, install, cwd, workspace, label, 65_000);
   const runScenario = (args) => JSON.parse(cliProcess(install, cwd, ['run', workspace, ...args]));
-  const ports = await exercise(t, url, workspace, runScenario);
-  const stopped = performance.now();
-  stop();
-  const { code, signal, stderr } = await bounded(observed.result, 'Installed browser launcher did not shut down');
-  assert.equal(code, 0);
-  assert.equal(signal, null);
-  assert.equal(stderr.length, 0);
-  for (const endpoint of [...ports, url.origin]) {
-    await assert.rejects(fetch(endpoint, { signal: AbortSignal.timeout(runtimeMs) }), (error) => error.cause?.code === 'ECONNREFUSED');
+  try {
+    const ports = await exercise(t, studio.launch, workspace, runScenario);
+    const shutdown = await studio.close();
+    for (const endpoint of ports) await verifyPortClosed(endpoint);
+    t.diagnostic(JSON.stringify({ installedBrowserShutdown: shutdown,
+      shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
+  } finally {
+    await studio.cleanup();
   }
-  t.diagnostic(JSON.stringify({ installedBrowserShutdownMs: Math.round(performance.now() - stopped),
-    shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
 }
 
 async function installedRecovery(t, url, workspace) {
-  const { page, browser, unexpected } = await openBrowser(t, url.origin);
+  let browserProcesses;
+  const { page, unexpected } = await openBrowser(t, url.origin, (browser) => {
+    browserProcesses = trackBrowser(browser);
+    t.after(() => browserProcesses.close());
+  });
   try {
     await exerciseSaveRecovery(page, unexpected, url.origin, url.href, workspace);
     const files = collectFiles(workspace);
     assert.ok(files.every(({ path }) => path !== '.studio-local/writer-v1.lock' && !path.includes('.studio-save-')));
-    t.diagnostic('Installed conflict recovery preserved the draft and external bytes and released writer ownership.');
+    t.diagnostic(JSON.stringify({ conflictAndLostReceiptRecovered: true, writerMarkerAbsent: true, saveStagesAbsent: true,
+      ...await browserProcesses.close() }));
     return [];
   } finally {
-    await browser.close();
+    await browserProcesses.close();
   }
 }
 
-async function launchMeasuredStudio(cleanup, install, cwd, workspace, label) {
-  const samples = join(cwd, label + '.jsonl');
-  const preload = join(cwd, label + '-memory.mjs');
-  writeFileSync(preload, [
-    "import process from 'node:process';",
-    "import { appendFileSync } from 'node:fs';",
-    'let count = 0;',
-    'const measure = () => {',
-    '  const { rss, heapUsed } = process.memoryUsage();',
-    '  appendFileSync(' + JSON.stringify(samples) + ', JSON.stringify({ rss, heapUsed }) + "\\n");',
-    '  if (++count === 180) clearInterval(timer);',
-    '};',
-    'const timer = setInterval(measure, 500).unref();',
-    'measure();',
-  ].join('\n'), { flag: 'wx' });
+function verifyPortClosed(endpoint) {
+  return assert.rejects(fetch(endpoint, { signal: AbortSignal.timeout(runtimeMs) }),
+    (error) => error.cause?.code === 'ECONNREFUSED');
+}
+
+async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, deadline = 90_000) {
+  const finalReport = join(cwd, label + '-network.json');
+  const probe = new URL('./resource-probe.mjs', import.meta.url).href;
   const started = performance.now();
-  const child = spawn(process.execPath, [...runtimePreload(), '--import', pathToFileURL(preload).href,
+  const child = spawn(process.execPath, [...runtimePreload(), '--import', probe,
     join(install.pkg, 'bin/studio.mjs'), 'ui', workspace], {
-    cwd, env: install.env, windowsHide: true, stdio: windows ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+    cwd, env: { ...install.env, STUDIO_RESOURCE_PROBE_FINAL: finalReport },
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
-  const observed = observe(child, 90_000, 'Installed Studio resource launcher');
-  cleanup.push(observed.finish);
-  const launch = await bounded(observed.startup(), 'Measured Studio did not announce a listening URL');
-  const launchMs = performance.now() - started;
-  const snapshot = () => readFileSync(samples, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line));
+  const observed = observe(child, deadline, 'Installed Studio launcher');
+  observed.result.catch(() => {});
+  const samples = [];
+  let latestNetwork;
+  child.on('message', ({ sample, network }) => {
+    if (sample) samples.push({ ...sample, receivedAt: performance.now() });
+    if (network) latestNetwork = network;
+  });
+  const inspect = async () => {
+    latestNetwork = undefined;
+    await new Promise((resolve, reject) => child.send('inspect', (error) => error ? reject(error) : resolve()));
+    const end = performance.now() + 3_000;
+    while (!latestNetwork && performance.now() < end) await delay(10);
+    assert.ok(latestNetwork, 'The launcher did not report connection counts');
+    return latestNetwork;
+  };
+  let launch;
+  let cleaning;
+  const clean = () => cleaning ??= (async () => {
+    if (!child.pid) return observed.finish();
+    let listening = [];
+    try {
+      if (child.connected && child.exitCode === null && child.signalCode === null) {
+        listening = (await inspect()).listeners.filter(({ stopped }) => !stopped);
+      }
+    } finally {
+      try { await observed.finish(); }
+      finally {
+        await assertProcessesExited(new Set([child.pid]));
+        if (launch) await verifyPortClosed(launch.origin);
+        await Promise.all(listening.map(({ port }) => verifyPortClosed('http://127.0.0.1:' + port)));
+        const samplesFile = process.env.STUDIO_PACKAGING_RESOURCE_SAMPLES;
+        if (resourceQualification && samplesFile) {
+          appendFileSync(samplesFile, JSON.stringify({ label, samples: samples.map(({ receivedAt, ...sample }) =>
+            ({ ...sample, receivedAfterSpawnMs: receivedAt - started })) }) + '\n');
+        }
+      }
+    }
+    return { launcherVerifiedExited: true, portsVerifiedClosed: listening.length };
+  })();
+  cleanup.push(clean);
+  launch = await bounded(observed.startup(), 'Studio did not announce a listening URL');
   return {
-    launch, launchMs, started, snapshot,
+    launch, launchMs: performance.now() - started, started, snapshot: () => [...samples], inspect, cleanup: clean,
     async close() {
       const start = performance.now();
-      if (windows) child.send('stop');
+      if (windows) child.send('SIGINT');
       else assert.ok(child.kill('SIGINT'));
-      const { code, signal, stderr } = await bounded(observed.result, 'Measured Studio launcher did not shut down');
+      const { code, signal, stderr } = await bounded(observed.result, 'Studio launcher did not shut down');
+      const launcherShutdownMs = performance.now() - start;
       assert.equal(code, 0);
       assert.equal(signal, null);
       assert.equal(stderr.length, 0);
-      await assert.rejects(fetch(launch.origin, { signal: AbortSignal.timeout(runtimeMs) }), (error) => error.cause?.code === 'ECONNREFUSED');
-      return performance.now() - start;
+      const network = JSON.parse(readFileSync(finalReport, 'utf8'));
+      assert.ok(network.listeners.length >= 1);
+      assert.ok(network.listeners.every(({ stopped, accepted, closed }) => stopped && accepted === closed));
+      assert.equal(network.clients.attempts, network.clients.closed);
+      const checking = performance.now();
+      await verifyPortClosed(launch.origin);
+      const controlPortClosureCheckMs = performance.now() - checking;
+      await assertProcessesExited(new Set([child.pid]));
+      return { launcherShutdownMs, controlPortClosureCheckMs,
+        launcherVerifiedExited: true, listenersClosed: network.listeners.length,
+        serverConnectionsAccepted: network.listeners.reduce((count, { accepted }) => count + accepted, 0),
+        serverConnectionsClosed: network.listeners.reduce((count, { closed }) => count + closed, 0),
+        clientConnections: network.clients };
     },
   };
 }
@@ -494,12 +515,40 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     const typed = join(user, 'typed-replay');
     assert.deepEqual(installedSchemas(previous, cwd), input.manifest.schemas.map(({ sha256 }) => sha256));
     if (resourceQualification) {
+      const evidence = process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE;
+      if (evidence) {
+        assert.deepEqual(input.manifest.source, {
+          commit: process.env.STUDIO_PACKAGING_EXPECTED_COMMIT, tree: process.env.STUDIO_PACKAGING_EXPECTED_TREE,
+        });
+        writeFileSync(evidence, '', { flag: 'wx' });
+      }
+      const report = (stage, record) => {
+        const line = JSON.stringify({ stage, archiveSha256: input.manifest.artifact.sha256, ...record });
+        t.diagnostic(line);
+        if (evidence) appendFileSync(evidence, line + '\n');
+      };
+      const sbom = JSON.parse(readFileSync(join(input.verified, input.manifest.runtimeSbom.file), 'utf8'));
+      const external = input.manifest.installedDependencyPaths.filter(({ kind }) => kind === 'external');
+      report('installed archive verified', {
+        source: input.manifest.source, toolchain: input.manifest.toolchain,
+        compressedBytes: input.manifest.artifact.bytes, inflatedBytes: input.manifest.artifact.inflatedBytes,
+        files: input.files.length, externalPaths: external.length,
+        externalDistributions: new Set(external.map(({ name, version }) => name + '@' + version)).size,
+        shims: initialPermissions.shims.length, fileInventorySha256: input.manifest.fileInventory.sha256,
+        runtimeSbomSha256: input.manifest.runtimeSbom.sha256,
+        sbomComponents: sbom.components.length,
+        sbomEdges: sbom.dependencies.reduce((sum, { dependsOn }) => sum + dependsOn.length, 0),
+        verifiedArchiveSbomAndChecksums: true, containment, installerDeadlineMs: processLimits.installMs,
+      });
       await measureInstalledResources(t, checkout, cwd, input.manifest,
-        (workspace, label) => launchMeasuredStudio(cleanup, previous, cwd, workspace, label));
+        (workspace, label) => launchMeasuredStudio(cleanup, previous, cwd, workspace, label), report);
+      assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
       await previous.remove();
       await closeRegistry();
       assert.deepEqual({ installerConnections, installerRequests }, { installerConnections: 0, installerRequests: 0 });
       assert.deepEqual(collectFiles(user), originalExamples);
+      report('integrity and cleanup', { installedExamplesUnchanged: true, userExamplesUnchanged: true,
+        installerConnections, installerRequests, installerRemoved: true });
       return;
     }
 
@@ -527,10 +576,10 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       const payments = JSON.parse(readFileSync(paymentsPath, 'utf8'));
       payments.rules[0].response.delayMs = 900;
       writeFileSync(paymentsPath, JSON.stringify(payments));
-      await browserJourney(t, cleanup, previous, cwd, browserCheckout, exerciseInstalledBrowser);
+      await browserJourney(t, cleanup, previous, cwd, browserCheckout, 'browser', exerciseInstalledBrowser);
       const recoveryCheckout = join(cwd, 'recovery checkout');
       cpSync(checkout, recoveryCheckout, { recursive: true, errorOnExist: true });
-      await browserJourney(t, cleanup, previous, cwd, recoveryCheckout, installedRecovery);
+      await browserJourney(t, cleanup, previous, cwd, recoveryCheckout, 'recovery', installedRecovery);
       assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
     }
 

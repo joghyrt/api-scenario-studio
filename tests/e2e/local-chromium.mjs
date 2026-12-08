@@ -22,9 +22,9 @@ export async function launchLocalChromium() {
   return browser;
 }
 
-export async function openBrowser(t, origin) {
+export async function openBrowser(t, origin, own = (browser) => t.after(() => browser.close())) {
   const browser = await launchLocalChromium();
-  t.after(() => browser.close());
+  own(browser);
   const context = await browser.newContext({
     serviceWorkers: 'block',
     viewport: { width: 1440, height: 900 },
