@@ -33,7 +33,9 @@ subscribe('net.server.socket', ({ socket }) => {
 
 const network = () => ({ listeners, clients });
 process.on('message', (message) => {
-  if (message === 'inspect') process.send({ network: network() });
+  if (Number.isSafeInteger(message?.inspection) && process.connected) {
+    process.send({ inspection: message.inspection, network: network() }, () => {});
+  }
 });
 process.channel.unref();
 process.on('exit', () => writeFileSync(process.env.STUDIO_RESOURCE_PROBE_FINAL, JSON.stringify(network()), { flag: 'wx' }));

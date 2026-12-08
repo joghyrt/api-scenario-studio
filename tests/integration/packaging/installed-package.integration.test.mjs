@@ -14,8 +14,8 @@ import { collectFiles, limits, verifyDigest } from '../../../scripts/release/fil
 import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scripts/release/process.mjs';
 import { assets, schemas } from '../../../scripts/release/production.mjs';
 import { verifyInstalledFiles } from './installed-files.mjs';
-import { inspectInstallerState, observeInstallation, ownedCleanup, readInstallerUsage, removePartialPrefix,
-  requireInstallExit } from './installer-diagnostics.mjs';
+import { createResourceEvidence, inspectInstallerState, inspectLauncher, observeInstallation, ownedCleanup,
+  ownMeasuredLauncher, readInstallerUsage, removePartialPrefix, requireInstallExit } from './installer-diagnostics.mjs';
 import { containmentProbe, installerContainment } from './installer-containment.mjs';
 import { exerciseInstalledBrowser } from '../../e2e/installed-studio.mjs';
 import { openBrowser } from '../../e2e/local-chromium.mjs';
@@ -366,15 +366,12 @@ async function browserJourney(t, cleanup, install, cwd, workspace, label, exerci
   // Own the installed Node process directly. Killing cmd.exe does not terminate its children.
   const studio = await launchMeasuredStudio(cleanup, install, cwd, workspace, label, 65_000);
   const runScenario = (args) => JSON.parse(cliProcess(install, cwd, ['run', workspace, ...args]));
-  try {
-    const ports = await exercise(t, studio.launch, workspace, runScenario);
-    const shutdown = await studio.close();
-    for (const endpoint of ports) await verifyPortClosed(endpoint);
-    t.diagnostic(JSON.stringify({ installedBrowserShutdown: shutdown,
-      shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
-  } finally {
-    await studio.cleanup();
-  }
+  // The registered teardown handles failures without replacing the journey's error.
+  const ports = await exercise(t, studio.launch, workspace, runScenario);
+  const shutdown = await studio.close();
+  for (const endpoint of ports) await verifyPortClosed(endpoint);
+  t.diagnostic(JSON.stringify({ installedBrowserShutdown: shutdown,
+    shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
 }
 
 async function installedRecovery(t, url, workspace) {
@@ -412,19 +409,11 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
   const observed = observe(child, deadline, 'Installed Studio launcher');
   observed.result.catch(() => {});
   const samples = [];
-  let latestNetwork;
-  child.on('message', ({ sample, network }) => {
+  child.on('message', ({ sample }) => {
     if (sample) samples.push({ ...sample, receivedAt: performance.now() });
-    if (network) latestNetwork = network;
   });
-  const inspect = async () => {
-    latestNetwork = undefined;
-    await new Promise((resolve, reject) => child.send('inspect', (error) => error ? reject(error) : resolve()));
-    const end = performance.now() + 3_000;
-    while (!latestNetwork && performance.now() < end) await delay(10);
-    assert.ok(latestNetwork, 'The launcher did not report connection counts');
-    return latestNetwork;
-  };
+  let inspection = 0;
+  const inspect = () => inspectLauncher(child, ++inspection);
   const recordSamples = () => {
     const samplesFile = process.env.STUDIO_PACKAGING_RESOURCE_SAMPLES;
     if (resourceQualification && samplesFile) {
@@ -433,31 +422,18 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
     }
   };
   let launch;
-  let cleaning;
-  let ownedResourcesClosed = false;
-  const clean = () => cleaning ??= (async () => {
-    if (!child.pid) return observed.finish();
-    let listening = [];
-    try {
-      if (child.connected && child.exitCode === null && child.signalCode === null) {
-        listening = (await inspect()).listeners.filter(({ stopped }) => !stopped);
-      }
-    } finally {
-      try { await observed.finish(); }
-      finally {
-        await assertProcessesExited(new Set([child.pid]));
-        if (launch) await verifyPortClosed(launch.origin);
-        await Promise.all(listening.map(({ port }) => verifyPortClosed('http://127.0.0.1:' + port)));
-        ownedResourcesClosed = true;
-        recordSamples();
-      }
-    }
-    return { launcherVerifiedExited: true, portsVerifiedClosed: listening.length };
-  })();
-  cleanup.push({ finish: clean, isSettled: () => observed.isSettled() && (!child.pid || ownedResourcesClosed) });
+  const ownership = ownMeasuredLauncher({
+    child, observed, inspect, recordSamples,
+    async verify(ports) {
+      await assertProcessesExited(new Set([child.pid]));
+      if (launch) await verifyPortClosed(launch.origin);
+      await Promise.all(ports.map((port) => verifyPortClosed('http://127.0.0.1:' + port)));
+    },
+  });
+  cleanup.push(ownership);
   launch = await bounded(observed.startup(), 'Studio did not announce a listening URL');
   return {
-    launch, launchMs: performance.now() - started, started, snapshot: () => [...samples], inspect, cleanup: clean,
+    launch, launchMs: performance.now() - started, started, snapshot: () => [...samples], inspect, cleanup: ownership.finish,
     async close() {
       const start = performance.now();
       if (windows) child.send('SIGINT');
@@ -476,8 +452,7 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
       const controlPortClosureCheckMs = performance.now() - checking;
       await assertProcessesExited(new Set([child.pid]));
       // The PID and port leave our ownership after verification and can be reused before suite teardown.
-      ownedResourcesClosed = true;
-      cleaning = Promise.resolve({ launcherVerifiedExited: true, portsVerifiedClosed: 1 });
+      ownership.releaseGracefully();
       recordSamples();
       return { launcherShutdownMs, controlPortClosureCheckMs,
         launcherVerifiedExited: true, listenersClosed: network.listeners.length,
@@ -495,11 +470,11 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     const cleanup = [];
     let outside;
     let closeRegistry;
-    let evidence;
+    let appendEvidence;
     function report(stage, record) {
       const line = JSON.stringify({ stage, archiveSha256: input.manifest.artifact.sha256, ...record });
       t.diagnostic(line);
-      if (evidence) appendFileSync(evidence, line + '\n');
+      appendEvidence?.(line);
     }
     const reportInstaller = (record) => report('installer diagnostic', record);
     t.after(() => ownedCleanup({
@@ -509,12 +484,12 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
         assert.ok(!existsSync(directory));
       },
     }));
-    if (resourceQualification && process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE) {
+    const requestedEvidence = process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE;
+    if (resourceQualification && requestedEvidence) {
       assert.deepEqual(input.manifest.source, {
         commit: process.env.STUDIO_PACKAGING_EXPECTED_COMMIT, tree: process.env.STUDIO_PACKAGING_EXPECTED_TREE,
       });
-      evidence = process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE;
-      writeFileSync(evidence, '', { flag: 'wx' });
+      appendEvidence = createResourceEvidence(requestedEvidence);
     }
     const parent = realpathSync(process.env.STUDIO_PACKAGING_INSTALL_PARENT ?? tmpdir());
     outside = mkdtempSync(join(parent, 'studio-install-'));

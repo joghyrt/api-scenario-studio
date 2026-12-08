@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { lstatSync, opendirSync, realpathSync } from 'node:fs';
+import { appendFileSync, lstatSync, opendirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBoundedFile } from '../../../scripts/release/files.mjs';
 import { processLimits } from '../../../scripts/release/process.mjs';
@@ -206,6 +206,99 @@ export function requireInstallExit(phase, outcome) {
   throw Object.assign(new Error('Installer phase ' + phase + ' ended with ' + outcome.termination), {
     termination: outcome.termination, status: outcome.exitCode,
   });
+}
+
+export function createResourceEvidence(path) {
+  try {
+    writeFileSync(path, '', { flag: 'wx' });
+  } catch (error) {
+    throw new Error(error?.code === 'EEXIST' ? 'Resource evidence destination already exists'
+      : 'Resource evidence destination is unavailable');
+  }
+  return (line) => appendFileSync(path, line + '\n');
+}
+
+export function inspectLauncher(child, request, timeoutMs = 3_000) {
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    let sent = false;
+    let network;
+    const timer = setTimeout(() => finish('The launcher did not report connection counts'), timeoutMs);
+
+    function finish(failure) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      child.off('message', onMessage);
+      child.off('disconnect', onDisconnect);
+      if (failure) reject(new Error(failure));
+      else resolve(network);
+    }
+
+    function onMessage(message) {
+      if (message?.inspection !== request || !message.network) return;
+      network = message.network;
+      if (sent) finish();
+    }
+
+    function onDisconnect() {
+      finish('The launcher IPC channel disconnected');
+    }
+
+    child.on('message', onMessage);
+    child.on('disconnect', onDisconnect);
+    if (!child.connected) {
+      onDisconnect();
+      return;
+    }
+    const sendFailure = 'The launcher inspection could not be sent';
+    try {
+      child.send({ inspection: request }, (error) => {
+        if (finished) return;
+        if (error) {
+          finish(sendFailure);
+          return;
+        }
+        sent = true;
+        if (network) finish();
+      });
+    } catch {
+      finish(sendFailure);
+    }
+  });
+}
+
+export function ownMeasuredLauncher({ child, observed, inspect, verify, recordSamples }) {
+  let cleaning;
+  let ownedResourcesClosed = false;
+
+  async function finish() {
+    if (!child.pid) return observed.finish();
+    let ports = [];
+    try {
+      if (child.connected && child.exitCode === null && child.signalCode === null) {
+        const { listeners } = await inspect();
+        ports = listeners.filter(({ stopped }) => !stopped).map(({ port }) => port);
+      }
+    } finally {
+      try { await observed.finish(); }
+      finally {
+        await verify(ports);
+        ownedResourcesClosed = true;
+        recordSamples();
+      }
+    }
+    return { launcherVerifiedExited: true, portsVerifiedClosed: ports.length };
+  }
+
+  return {
+    finish: () => cleaning ??= finish(),
+    isSettled: () => observed.isSettled() && (!child.pid || ownedResourcesClosed),
+    releaseGracefully() {
+      ownedResourcesClosed = true;
+      cleaning = Promise.resolve({ launcherVerifiedExited: true, portsVerifiedClosed: 1 });
+    },
+  };
 }
 
 export async function ownedCleanup({ processes, sentinel, directories, remove, report }) {

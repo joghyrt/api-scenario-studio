@@ -1,14 +1,15 @@
 
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
-import { inspectInstallerState, observeInstallation, ownedCleanup, readInstallerUsage, removePartialPrefix,
-  requireInstallExit } from './installer-diagnostics.mjs';
+import { createResourceEvidence, inspectInstallerState, inspectLauncher, observeInstallation, ownedCleanup,
+  ownMeasuredLauncher, readInstallerUsage, removePartialPrefix, requireInstallExit } from './installer-diagnostics.mjs';
 
 const phase = 'initial-install';
 const privateText = 'private-path/private-project SECRET_SYNTHETIC_123';
@@ -61,11 +62,13 @@ test('reports spawn failure with no command or directory exposure', { timeout: 5
 });
 
 test('deadline requests termination first and cleanup leaves the timeout failed', { timeout: 5000 }, async (t) => {
+  let usageReads = 0;
+  const signals = [];
   const run = observe(t, 'setInterval(() => {}, 1000)', {
     timeoutMs: 100,
-    readUsage: () => assert.fail('Killed child did not provide usage'),
+    readUsage: () => { usageReads++; },
     inspectFailure: () => {
-      assert.equal(run.child.signalCode, 'SIGKILL');
+      signals.push(run.child.signalCode);
       return { prefix: { entries: 0 } };
     },
   });
@@ -73,6 +76,8 @@ test('deadline requests termination first and cleanup leaves the timeout failed'
   assert.equal(outcome.exitSignal, 'SIGKILL');
   assert.equal(outcome.settled, true);
   assert.equal(outcome.usage, null);
+  assert.equal(usageReads, 0, 'A terminated installer must not provide usage');
+  assert.deepEqual(signals, ['SIGKILL'], 'The failure scan must follow termination');
   assert.deepEqual(outcome.failureState, { prefix: { entries: 0 } });
   await run.finish();
   assert.throws(() => requireInstallExit(phase, outcome), { termination: 'deadline' });
@@ -236,4 +241,162 @@ test('a failed final report fails qualification even after successful teardown',
     report: (record) => { if (record.event === 'phase-settlement') throw new Error(privateText); },
   }), /Installer diagnostic evidence could not be saved/u);
   assert.deepEqual(removed, ['owned']);
+});
+
+test('launcher inspection waits for both the send callback and matching response', { timeout: 5000 }, async () => {
+  const child = Object.assign(new EventEmitter(), { connected: true });
+  let acknowledge;
+  child.send = (message, callback) => {
+    assert.deepEqual(message, { inspection: 2 });
+    acknowledge = callback;
+  };
+  const request = inspectLauncher(child, 2, 1000);
+  let resolved = false;
+  request.then(() => { resolved = true; }, () => {});
+  child.emit('message', { inspection: 1, network: { listeners: [] } });
+  const network = { listeners: [{ port: 4321, stopped: false }] };
+  child.emit('message', { inspection: 2, network });
+  await Promise.resolve();
+  assert.equal(resolved, false);
+  acknowledge(null);
+  assert.deepEqual(await request, network);
+  assert.equal(child.listenerCount('message'), 0);
+  assert.equal(child.listenerCount('disconnect'), 0);
+});
+
+for (const [mode, message, send] of [
+  ['a synchronous send error', 'The launcher inspection could not be sent', () => { throw new Error(privateText); }],
+  ['a callback error', 'The launcher inspection could not be sent',
+    (_request, callback) => queueMicrotask(() => callback(new Error(privateText)))],
+  ['disconnection while waiting', 'The launcher IPC channel disconnected', function () { this.emit('disconnect'); }],
+  ['a stale response without a matching reply', 'The launcher did not report connection counts', function (_request, callback) {
+    callback(null);
+    this.emit('message', { inspection: 0, network: { listeners: [] } });
+  }],
+]) {
+  test('launcher inspection rejects ' + mode, { timeout: 5000 }, async () => {
+    const child = Object.assign(new EventEmitter(), { connected: true, send });
+    await assert.rejects(inspectLauncher(child, 1, 25), { message });
+    assert.equal(child.listenerCount('message'), 0);
+    assert.equal(child.listenerCount('disconnect'), 0);
+  });
+}
+
+test('launcher inspection rejects an already disconnected channel without sending', { timeout: 5000 }, async () => {
+  const calls = [];
+  const child = Object.assign(new EventEmitter(), { connected: false, send: () => calls.push('send') });
+  await assert.rejects(inspectLauncher(child, 1, 25), { message: 'The launcher IPC channel disconnected' });
+  assert.deepEqual(calls, []);
+});
+
+for (const settled of [true, false]) {
+  test('a stalled launcher IPC callback reaches cleanup with ' + (settled ? 'confirmed' : 'unconfirmed') + ' exit',
+    { timeout: 1000 }, async (t) => {
+      const directory = join(temporary(t), 'owned');
+      mkdirSync(directory);
+      const child = Object.assign(new EventEmitter(), { pid: 1, connected: true, exitCode: null, signalCode: null,
+        stdout: new EventEmitter(), stderr: new EventEmitter() });
+      const calls = [];
+      child.stdout.destroy = child.stderr.destroy = () => {};
+      child.unref = () => calls.push('unref');
+      child.kill = () => {
+        calls.push('termination');
+        if (settled) queueMicrotask(() => child.emit('close', null, 'SIGKILL'));
+        return settled;
+      };
+      let callback;
+      child.send = (_message, done) => {
+        calls.push('inspect');
+        callback = done;
+      };
+      const observed = observeInstallation(() => child, { phase, report: () => {}, timeoutMs: 500, settlementMs: 20 });
+      const launcher = ownMeasuredLauncher({
+        child, observed, inspect: () => inspectLauncher(child, 1, 20),
+        verify(ports) {
+          calls.push('verify');
+          assert.deepEqual(ports, []);
+          if (!observed.isSettled()) throw new Error('Unconfirmed launcher exit');
+        },
+        recordSamples: () => calls.push('samples'),
+      });
+      const events = [];
+      const finish = launcher.finish();
+      assert.equal(launcher.finish(), finish, 'Concurrent teardown must share the same attempt');
+      await assert.rejects(ownedCleanup({
+        processes: [launcher, { finish: () => calls.push('other process'), isSettled: () => true }],
+        sentinel: () => calls.push('sentinel'), directories: [directory],
+        remove: (path) => { calls.push('remove'); rmdirSync(path); },
+        report: (event) => events.push(event),
+      }), /Packaging test cleanup failed/u);
+      await assert.rejects(finish, { message: settled ? 'The launcher did not report connection counts' : 'Unconfirmed launcher exit' });
+      assert.equal(launcher.isSettled(), settled);
+      assert.equal(events.at(-1).unresolvedProcesses, settled ? 0 : 1);
+      assert.equal(events.at(-1).directoriesRemoved, settled ? 1 : 0);
+      assert.equal(events.at(-1).directoriesRetained, settled ? 0 : 1);
+      assert.equal(existsSync(directory), !settled);
+      assert.equal(child.listenerCount('message'), 0);
+      assert.equal(child.listenerCount('disconnect'), 0);
+      callback(new Error(privateText));
+      child.emit('message', { inspection: 1, network: { listeners: [] } });
+      const afterVerification = settled ? ['samples', 'sentinel', 'remove'] : ['sentinel'];
+      assert.deepEqual(calls, ['inspect', 'other process', 'termination', ...(settled ? [] : ['unref']), 'verify', ...afterVerification]);
+    });
+}
+
+test('verified graceful launcher shutdown is not re-inspected or terminated in cleanup', { timeout: 5000 }, async () => {
+  const calls = [];
+  const launcher = ownMeasuredLauncher({
+    child: { pid: 1, connected: true, exitCode: null, signalCode: null },
+    observed: { isSettled: () => true, finish: () => calls.push('terminate') },
+    inspect: () => calls.push('inspect'), verify: () => calls.push('verify'), recordSamples: () => calls.push('samples'),
+  });
+  launcher.releaseGracefully();
+  assert.equal(launcher.isSettled(), true);
+  assert.deepEqual(await launcher.finish(), { launcherVerifiedExited: true, portsVerifiedClosed: 1 });
+  assert.deepEqual(calls, []);
+});
+
+test('exclusive resource evidence creation preserves an existing JSONL file through cleanup', { timeout: 5000 }, async (t) => {
+  const root = temporary(t);
+  const path = join(root, 'private-project.jsonl');
+  const original = '{"stage":"existing","marker":"SECRET_SYNTHETIC_123"}\r\n';
+  writeFileSync(path, original);
+  let appendEvidence;
+  assert.throws(() => { appendEvidence = createResourceEvidence(path); },
+    ({ message, cause }) => message === 'Resource evidence destination already exists' && cause === undefined);
+  const directory = join(root, 'owned');
+  mkdirSync(directory);
+  const events = [];
+  await ownedCleanup({
+    processes: [], directories: [directory], remove: rmdirSync,
+    report: (event) => { events.push(event); appendEvidence?.(JSON.stringify(event)); },
+  });
+  assert.deepEqual(readFileSync(path), Buffer.from(original));
+  assert.equal(events.at(-1).directoriesRemoved, 1);
+  assert.ok(!existsSync(directory));
+});
+
+test('resource evidence reports a fixed message for an unavailable destination', { timeout: 5000 }, (t) => {
+  const path = join(temporary(t), 'private-project', 'evidence.jsonl');
+  assert.throws(() => createResourceEvidence(path),
+    ({ message, cause }) => message === 'Resource evidence destination is unavailable' && cause === undefined);
+  assert.ok(!existsSync(path));
+});
+
+test('a newly created resource evidence file receives normal JSONL cleanup reports', { timeout: 5000 }, async (t) => {
+  const root = temporary(t);
+  const path = join(root, 'evidence.jsonl');
+  const directory = join(root, 'owned');
+  mkdirSync(directory);
+  const appendEvidence = createResourceEvidence(path);
+  assert.equal(readFileSync(path, 'utf8'), '');
+  await ownedCleanup({
+    processes: [], sentinel: () => {}, directories: [directory], remove: rmdirSync,
+    report: (event) => appendEvidence(JSON.stringify({ stage: 'installer diagnostic', ...event })),
+  });
+  const records = readFileSync(path, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(records.map(({ stage, event, phase }) => [stage, event, phase]),
+    [['installer diagnostic', 'phase-start', 'final-cleanup'], ['installer diagnostic', 'phase-settlement', 'final-cleanup']]);
+  assert.equal(records[1].outcome, 'complete');
+  assert.equal(records[1].directoriesRemoved, 1);
 });
