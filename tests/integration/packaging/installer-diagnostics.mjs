@@ -12,14 +12,13 @@ const phases = new Set([
   'partial-prefix-removal', 'final-cleanup',
 ]);
 const signals = new Set(['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGHUP', 'SIGABRT', 'SIGSEGV']);
-const settlementMs = 10_000;
-
 function startPhase(phase, report, deadlineMs) {
   assert.ok(phases.has(phase), 'Unknown qualification phase');
   const start = performance.now();
-  report({ event: 'phase-start', phase, deadlineMs });
-  return (fields) => report({ event: 'phase-settlement', phase, deadlineMs,
-    elapsedMs: Math.round(performance.now() - start), ...fields });
+  const record = (event) => collect(() => { report(event); return true; });
+  const started = record({ event: 'phase-start', phase, deadlineMs });
+  return (fields) => Boolean(record({ event: 'phase-settlement', phase, deadlineMs,
+    elapsedMs: Math.round(performance.now() - start), ...fields }) && started);
 }
 
 function collect(read) {
@@ -108,7 +107,7 @@ export function inspectInstallerState(prefix, cache, packageName, launcherFiles,
 
 export function observeInstallation(spawnChild, {
   phase, report, readUsage = () => null, inspectFailure = () => null,
-  timeoutMs = processLimits.installMs, outputLimit = processLimits.outputBytes,
+  timeoutMs = processLimits.installMs, outputLimit = processLimits.outputBytes, settlementMs = 10_000,
 }) {
   const settle = startPhase(phase, report, timeoutMs);
   let child;
@@ -118,6 +117,7 @@ export function observeInstallation(spawnChild, {
   let grace;
   let closed = false;
   let finished = false;
+  let diagnosticsRecorded = false;
   let stdoutBytes = 0;
   let stderrBytes = 0;
   const stderr = [];
@@ -141,14 +141,21 @@ export function observeInstallation(spawnChild, {
       exitSignal: signals.has(signal) ? signal : signal ? 'other' : null,
       termination, settled: closed, stdoutBytes, stderrBytes, usage, failureState,
     };
-    settle(outcome);
+    diagnosticsRecorded = settle(outcome);
     resolveResult(outcome);
   }
 
   function terminate(request) {
     if (closed || reason) return false;
     reason = request;
-    grace = setTimeout(() => complete(null, null), settlementMs);
+    grace = setTimeout(() => {
+      // An unconfirmed child may still use the owned directories. Release
+      // our wait handles without treating it as settled.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
+      complete(null, null);
+    }, settlementMs);
     try {
       return child.kill('SIGKILL');
     } catch {
@@ -183,11 +190,13 @@ export function observeInstallation(spawnChild, {
   return {
     result,
     child,
+    isSettled: () => closed,
     interrupt: () => terminate('controlled-interruption'),
     async finish() {
       if (!closed && !reason) terminate('cleanup');
       if (!closed) await result;
       assert.ok(closed, 'Installer child did not settle after termination');
+      assert.ok(diagnosticsRecorded, 'Installer diagnostic evidence could not be saved');
     },
   };
 }
@@ -201,14 +210,20 @@ export function requireInstallExit(phase, outcome) {
 
 export async function ownedCleanup({ processes, sentinel, directories, remove, report }) {
   const settle = startPhase('final-cleanup', report, null);
-  const results = await Promise.allSettled(processes.map(async (finish) => finish()));
+  const results = await Promise.allSettled(processes.map(async (process) => process.finish()));
   const missed = results.filter(({ status }) => status === 'rejected').length;
+  const unresolvedProcesses = processes.filter((process) => collect(() => process.isSettled()) !== true).length;
   const { status: sentinelStatus } = sentinel
     ? (await Promise.allSettled([Promise.resolve().then(sentinel)]))[0] : { status: 'unavailable' };
   let removed = 0;
   let removalFailures = 0;
+  let directoriesRetained = 0;
   for (const directory of directories) {
     if (!directory) continue;
+    if (unresolvedProcesses > 0) {
+      directoriesRetained++;
+      continue;
+    }
     try {
       await remove(directory);
       removed++;
@@ -216,10 +231,12 @@ export async function ownedCleanup({ processes, sentinel, directories, remove, r
       removalFailures++;
     }
   }
-  const failed = missed > 0 || sentinelStatus === 'rejected' || removalFailures > 0;
-  settle({ outcome: failed ? 'failed' : 'complete', processCleanups: results.length - missed,
-    processCleanupFailures: missed, sentinel: sentinelStatus, directoriesRemoved: removed, removalFailures });
+  const failed = missed > 0 || unresolvedProcesses > 0 || sentinelStatus === 'rejected' || removalFailures > 0;
+  const recorded = settle({ outcome: failed ? 'failed' : 'complete', processCleanups: results.length - missed,
+    processCleanupFailures: missed, unresolvedProcesses, sentinel: sentinelStatus,
+    directoriesRemoved: removed, directoriesRetained, removalFailures });
   assert.ok(!failed, 'Packaging test cleanup failed');
+  assert.ok(recorded, 'Installer diagnostic evidence could not be saved');
 }
 
 export function removePartialPrefix(remove, report) {
@@ -230,5 +247,5 @@ export function removePartialPrefix(remove, report) {
     settle({ outcome: 'failed' });
     throw new Error('The owned partial prefix could not be removed');
   }
-  settle({ outcome: 'complete' });
+  assert.ok(settle({ outcome: 'complete' }), 'Installer diagnostic evidence could not be saved');
 }

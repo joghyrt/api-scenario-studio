@@ -53,6 +53,11 @@ function observe(child, timeout, label) {
   };
   child.stdout.setEncoding('utf8').on('data', (data) => { stdout = push(stdout, data); });
   child.stderr.setEncoding('utf8').on('data', (data) => { stderr = push(stderr, data); });
+  let closed = false;
+  const settlement = new Promise((resolve) => child.once('close', () => {
+    closed = true;
+    resolve();
+  }));
   const result = once(child, 'close').then(([code, signal]) => {
     assert.equal(limit, undefined, label + ' exceeded its ' + limit);
     return { code, signal, stdout, stderr };
@@ -64,9 +69,23 @@ function observe(child, timeout, label) {
   result.then(() => clearTimeout(timer), () => clearTimeout(timer));
   return {
     result,
+    isSettled: () => closed,
     async finish() {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await bounded(result, label + ' did not exit after termination');
+      try {
+        if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      } finally {
+        try {
+          await bounded(settlement, label + ' did not exit after termination');
+        } finally {
+          if (!closed) {
+            child.stdout.destroy();
+            child.stderr.destroy();
+            child.channel?.unref();
+            child.unref();
+          }
+        }
+      }
+      await result;
     },
     async startup() {
       while (!stdout.includes('\n')) {
@@ -152,7 +171,7 @@ function installation(input, outside, registry, id, archive, cleanup, report) {
       phase, report, readUsage: () => usage ? readInstallerUsage(usage) : null,
       inspectFailure: () => inspectInstallerState(prefix, cache, packageName, launcherFiles),
     });
-    cleanup.push(observed.finish);
+    cleanup.push(observed);
     return observed;
   };
   const start = (args, phase, { milestone, marker } = {}) => {
@@ -193,27 +212,22 @@ function installation(input, outside, registry, id, archive, cleanup, report) {
       const path = join(pkg, file.path);
       const marker = join(session, 'materialized');
       const observed = start(args, 'controlled-interruption', { marker, milestone: { ...file, path, prefix } });
-      const { child } = observed;
-      const started = (async () => {
-        while (!existsSync(marker) && child?.pid && child.exitCode === null && child.signalCode === null) {
-          await delay(5, undefined, { ref: false });
-        }
-        if (!existsSync(marker)) {
-          requireInstallExit('controlled-interruption', await observed.result);
-          assert.fail('npm stopped before the application-file materialization gate');
-        }
-        assert.ok(observed.interrupt(), 'npm completed before it could be interrupted');
-        const result = await observed.result;
-        assert.equal(result.termination, 'controlled-interruption');
-        assert.equal(result.exitSignal, 'SIGKILL', 'Expected the interrupted npm process to be terminated');
-        assert.ok(result.settled, 'Expected the interrupted npm process to settle');
-        assertOffline();
-        verifyDigest(path, file.sha256);
-        assert.ok(launcherFiles.every((name) => !lstatSync(join(prefix, 'node_modules/.bin', name), { throwIfNoEntry: false })),
-          'The interrupted prefix already contains a launcher shim');
-        return { ...measure(prefix, cache), materializedFile: { path: file.path, size: file.size, sha256: file.sha256 } };
-      })();
-      return bounded(started, 'npm did not enter the ordinary install phase', processLimits.installMs);
+      let completed = false;
+      observed.result.then(() => { completed = true; });
+      while (!completed && !existsSync(marker)) await delay(5, undefined, { ref: false });
+      if (!observed.interrupt()) {
+        requireInstallExit('controlled-interruption', await observed.result);
+        assert.fail('npm stopped before the application-file materialization gate');
+      }
+      const result = await observed.result;
+      assert.equal(result.termination, 'controlled-interruption');
+      assert.equal(result.exitSignal, 'SIGKILL', 'Expected the interrupted npm process to be terminated');
+      assert.ok(result.settled, 'Expected the interrupted npm process to settle');
+      assertOffline();
+      verifyDigest(path, file.sha256);
+      assert.ok(launcherFiles.every((name) => !lstatSync(join(prefix, 'node_modules/.bin', name), { throwIfNoEntry: false })),
+        'The interrupted prefix already contains a launcher shim');
+      return { ...measure(prefix, cache), materializedFile: { path: file.path, size: file.size, sha256: file.sha256 } };
     },
     removePartial() {
       removePartialPrefix(() => {
@@ -304,7 +318,7 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
     cwd: outside, env: install.env, windowsHide: true, stdio: windows ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
   });
   const observed = observe(child, 4 * runtimeMs, 'Installed Studio');
-  cleanup.push(observed.finish);
+  cleanup.push(observed);
   const url = await bounded(observed.startup(), 'Studio did not announce a listening URL');
   const types = ['text/html', 'text/javascript', 'text/css', 'text/plain'];
   for (const [index, path] of assets.entries()) {
@@ -420,6 +434,7 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
   };
   let launch;
   let cleaning;
+  let ownedResourcesClosed = false;
   const clean = () => cleaning ??= (async () => {
     if (!child.pid) return observed.finish();
     let listening = [];
@@ -433,12 +448,13 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
         await assertProcessesExited(new Set([child.pid]));
         if (launch) await verifyPortClosed(launch.origin);
         await Promise.all(listening.map(({ port }) => verifyPortClosed('http://127.0.0.1:' + port)));
+        ownedResourcesClosed = true;
         recordSamples();
       }
     }
     return { launcherVerifiedExited: true, portsVerifiedClosed: listening.length };
   })();
-  cleanup.push(clean);
+  cleanup.push({ finish: clean, isSettled: () => observed.isSettled() && (!child.pid || ownedResourcesClosed) });
   launch = await bounded(observed.startup(), 'Studio did not announce a listening URL');
   return {
     launch, launchMs: performance.now() - started, started, snapshot: () => [...samples], inspect, cleanup: clean,
@@ -484,13 +500,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       t.diagnostic(line);
       if (evidence) appendFileSync(evidence, line + '\n');
     }
-    const reportInstaller = (record) => {
-      try {
-        report('installer diagnostic', record);
-      } catch {
-        t.diagnostic('Installer diagnostic evidence could not be saved');
-      }
-    };
+    const reportInstaller = (record) => report('installer diagnostic', record);
     t.after(() => ownedCleanup({
       processes: cleanup, sentinel: closeRegistry, directories: [outside, input.output], report: reportInstaller,
       remove: (directory) => {
