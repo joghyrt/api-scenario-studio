@@ -98,6 +98,9 @@ export function extract(archive, directory, paths) {
   const options = { cwd: directory, timeout: 60_000 };
   if (process.platform === 'linux' && archive.endsWith('.zip')) {
     run('unzip', ['-q', archive, ...paths, '-d', directory], options);
+  } else if (process.platform === 'win32') {
+    assert.ok(process.env.SystemRoot, 'Windows SystemRoot is required to locate BSD tar');
+    run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', directory, ...paths], options);
   } else {
     run('tar', ['-xf', archive, '-C', directory, ...paths], options);
   }

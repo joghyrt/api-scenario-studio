@@ -5,6 +5,8 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 const npmPath = 'cdx:npm:package:path';
+const npmDevelopment = 'cdx:npm:package:development';
+const distributionProperty = ({ name }) => name !== npmPath && name !== npmDevelopment;
 
 // npm 10 identifies components by name and version, even when npm installs
 // the same distribution in several paths. CycloneDX references must be unique.
@@ -18,17 +20,31 @@ export function normalizeNpmSbom(sbom) {
       continue;
     }
 
-    const { properties, ...metadata } = first;
-    const shared = properties.filter(({ name }) => name !== npmPath);
+    const { properties, scope: firstScope, ...metadata } = first;
+    let scope = firstScope;
+    let developmentOnly = true;
+    const shared = properties.filter(distributionProperty);
     const paths = [];
-    for (const { properties, ...copy } of copies) {
+    for (const { properties, scope: copyScope, ...copy } of copies) {
       assert.deepEqual(copy, metadata, `Conflicting component metadata for ${ref}`);
-      assert.deepEqual(properties.filter(({ name }) => name !== npmPath), shared, `Conflicting properties for ${ref}`);
+      // Scope describes an installation path. A distribution used by any required path is required.
+      if (scope !== copyScope) {
+        assert.ok([scope, copyScope].every((value) => value === 'required' || value === 'optional'),
+          `Conflicting component scopes for ${ref}`);
+        scope = 'required';
+      }
+      assert.deepEqual(properties.filter(distributionProperty), shared, `Conflicting properties for ${ref}`);
+      const development = properties.filter(({ name }) => name === npmDevelopment);
+      if (development.length === 0) developmentOnly = false;
+      else assert.deepEqual(development, [{ name: npmDevelopment, value: 'true' }], `Invalid development flag for ${ref}`);
       const location = properties.filter(({ name }) => name === npmPath);
       assert.equal(location.length, 1, `Expected one installed path for ${ref}`);
       paths.push(location[0]);
     }
-    components.push({ ...metadata, properties: [...shared, ...paths] });
+    components.push({
+      ...metadata, ...(scope === undefined ? {} : { scope }),
+      properties: [...(developmentOnly ? [{ name: npmDevelopment, value: 'true' }] : []), ...shared, ...paths],
+    });
   }
 
   const graph = new Map();
