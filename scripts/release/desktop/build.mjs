@@ -7,8 +7,8 @@ import { runtimeInventory } from '../evidence.mjs';
 import { collectFiles, jsonBytes, readJson } from '../files.mjs';
 import { run } from '../process.mjs';
 import { productionPlan, stageProduction } from '../production.mjs';
-import { artifactNames, builderConfig, targets } from './config.mjs';
-import { distributions, download, extract, nsis, versions } from './distributions.mjs';
+import { application, artifactNames, builderConfig, targets } from './config.mjs';
+import { appImageNotice, distributions, download, extract, nsis, versions } from './distributions.mjs';
 import { assembleRelease, writeDesktopEvidence } from './evidence.mjs';
 
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -53,6 +53,7 @@ async function stageDesktop(upstream, staging) {
   await writeFile(join(app, 'package.json'), jsonBytes({
     name, version, author: author ?? { name: 'API Scenario Studio contributors' }, homepage, license, description,
     private: true, type: 'module', main: 'main.js',
+    ...(target.platform === 'linux' && { desktopName: application.appId + '.desktop' }),
   }));
   const [electronArchive, nodeArchive] = await Promise.all([upstream.electron, upstream.node]
     .map((artifact) => download(join(cache, 'upstream'), artifact)));
@@ -121,6 +122,10 @@ async function packageDesktop() {
       process.env.ELECTRON_BUILDER_NSIS_DIR = join(bundle, 'windows');
       process.env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR = bundle;
       await copyFile(join(bundle, 'LICENSE'), join(staging, 'notices', 'LICENSE.nsis.txt'));
+    }
+    if (target.platform === 'linux' && !directoryOnly) {
+      const notice = await download(join(cache, 'upstream'), appImageNotice);
+      await copyFile(notice, join(staging, 'notices', appImageNotice.file));
     }
     await builder.build({ projectDir: root, publish: 'never', targets: targets(builder.Platform, builder.Arch, directoryOnly),
       config: builderConfig({ staging, output, electronArchive: staged.electronArchive,

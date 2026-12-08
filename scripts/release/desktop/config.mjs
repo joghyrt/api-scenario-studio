@@ -17,7 +17,8 @@ export function artifactNames(platform, arch, version) {
 }
 
 export function builderConfig({ staging, output, electronArchive, icons, release }) {
-  const artifactName = 'API-Scenario-Studio-${version}-' + process.platform + '-${arch}';
+  // Builder expands Linux arch macros to target-specific spellings (amd64 or x86_64).
+  const artifactName = 'API-Scenario-Studio-${version}-' + process.platform + '-' + process.arch;
   return {
     ...application,
     electronVersion: versions.electron,
@@ -63,7 +64,10 @@ export function builderConfig({ staging, output, electronArchive, icons, release
       identity: release ? undefined : '-', hardenedRuntime: release, notarize: release,
     },
     dmg: { artifactName: artifactName + '.dmg', sign: release },
-    linux: { category: 'Development', icon: join(icons, 'icon.png'), maintainer: 'API Scenario Studio contributors' },
+    linux: {
+      category: 'Development', icon: join(icons, 'icon.png'), maintainer: 'API Scenario Studio contributors',
+      syncDesktopName: true,
+    },
     appImage: { artifactName: artifactName + '.AppImage' },
     deb: { artifactName: artifactName + '.deb' },
     rpm: { artifactName: artifactName + '.rpm' },

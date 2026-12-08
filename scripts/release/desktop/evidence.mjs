@@ -5,11 +5,11 @@ import { makeRuntimeSbom } from '../evidence.mjs';
 import { jsonBytes, readJson, sha256 } from '../files.mjs';
 import { verifyCycloneDx15 } from '../../verify-runtime-sbom.mjs';
 import { application, artifactNames } from './config.mjs';
-import { identity, versions } from './distributions.mjs';
+import { appImageNotice, appImageRuntime, identity, nsis, versions } from './distributions.mjs';
 
 const targets = [['win32', 'x64'], ['darwin', 'arm64'], ['darwin', 'x64'], ['linux', 'x64']];
 
-function platformSbom(sbom, upstream, notices) {
+function platformSbom(sbom, upstream, notices, file) {
   const component = ({ ref, type, name, version, license, notice, archive }) => ({
     type, name, version, 'bom-ref': ref,
     licenses: [{ license: license === undefined ? { name: 'See upstream third-party notices' } : { id: license } }],
@@ -34,6 +34,18 @@ function platformSbom(sbom, upstream, notices) {
     { ref: 'desktop:electron', dependsOn: ['desktop:chromium', 'desktop:electron-node'] },
     ...['desktop:chromium', 'desktop:electron-node', 'desktop:backend-node'].map((ref) => ({ ref, dependsOn: [] })),
   );
+  const installerRuntime = file.endsWith('.AppImage') ? {
+    ref: 'desktop:appimage', type: 'framework', name: 'AppImage type 2 runtime', version: '20251108',
+    license: 'MIT', notice: notices.appImage, archive: appImageRuntime,
+  } : file.endsWith('-Setup.exe') ? {
+    ref: 'desktop:nsis', type: 'framework', name: 'NSIS installer runtime', version: '3.12',
+    notice: notices.nsis, archive: nsis,
+  } : undefined;
+  if (installerRuntime !== undefined) {
+    sbom.components.push(component(installerRuntime));
+    sbom.dependencies[0].dependsOn.push(installerRuntime.ref);
+    sbom.dependencies.push({ ref: installerRuntime.ref, dependsOn: [] });
+  }
   return sbom;
 }
 
@@ -47,10 +59,11 @@ export async function writeDesktopEvidence({ output, installers, staging, projec
     electron: 'LICENSE.electron.txt', chromium: 'LICENSES.chromium.html',
     node: 'LICENSE.node.txt', backend: 'THIRD_PARTY_NOTICES.md', project: 'NOTICE', license: 'LICENSE',
     ...(target.platform === 'win32' && { nsis: 'LICENSE.nsis.txt' }),
+    ...(target.platform === 'linux' && { appImage: appImageNotice.file }),
   };
   for (const [file, from] of [[notices.electron, 'notices'], [notices.chromium, 'notices'], [notices.node, 'runtime'],
     [notices.backend, 'backend'], [notices.project, 'backend'], [notices.license, 'backend'],
-    ...(notices.nsis === undefined ? [] : [[notices.nsis, 'notices']])]) {
+    ...[notices.nsis, notices.appImage].filter((file) => file !== undefined).map((file) => [file, 'notices'])]) {
     await copyFile(join(staging, from, file), join(output, file));
   }
   const artifacts = [];
@@ -58,7 +71,7 @@ export async function writeDesktopEvidence({ output, installers, staging, projec
     const built = join(project, file);
     const artifact = { file, ...await identity(built) };
     await copyFile(built, join(output, file));
-    const sbom = platformSbom(makeRuntimeSbom({ ...runtime, artifact, fileInventory }, files), upstream, notices);
+    const sbom = platformSbom(makeRuntimeSbom({ ...runtime, artifact, fileInventory }, files), upstream, notices, file);
     verifyCycloneDx15(sbom, join(import.meta.dirname, '..', 'schemas', 'cyclonedx-1.5'));
     const sbomName = file + '.cdx.json';
     const bytes = jsonBytes(sbom);
@@ -105,7 +118,8 @@ export async function assembleRelease(input, output, source, version) {
     }
     const supporting = ['target-manifest.json', 'backend-inventory.json', 'LICENSE.electron.txt', 'LICENSES.chromium.html',
       'LICENSE.node.txt', 'THIRD_PARTY_NOTICES.md', 'NOTICE', 'LICENSE',
-      ...(platform === 'win32' ? ['LICENSE.nsis.txt'] : [])];
+      ...(platform === 'win32' ? ['LICENSE.nsis.txt'] : []),
+      ...(platform === 'linux' ? [appImageNotice.file] : [])];
     assert.equal(manifest.fileInventory.file, 'backend-inventory.json');
     assert.equal((await identity(join(directory, manifest.fileInventory.file))).sha256, manifest.fileInventory.sha256);
     for (const file of supporting) {

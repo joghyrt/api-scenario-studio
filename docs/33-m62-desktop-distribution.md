@@ -28,6 +28,8 @@ The production npm audit reported zero findings. The development audit reported 
 
 In the development SBOM, npm emits separate rows for some distributions shared between runtime and optional build paths. Normalization preserves every installed path, requires matching distribution metadata and outgoing references, and records the distribution as required if any path is required. The development-only flag requires every installation of that distribution to be development-only.
 
+Installer evidence also identifies the NSIS and AppImage runtime components for their respective formats and supplies their pinned upstream attribution. Review the additional components statically included in the AppImage runtime before public release. [AppImage runtime 20251108](https://github.com/AppImage/type2-runtime/releases/tag/20251108)
+
 ## Build, sign and deliver
 
 Run both development guards and `npm ci --ignore-scripts --no-audit` from the root. Run `npm run package:desktop` on a native runner with the target architecture. Add `-- --dir` to produce the unpacked application. Build inputs require registry and upstream binary access. Installer execution is local and offline. The output path and artifact byte counts and SHA-256 digests are shown in the build output under the ignored `.cache/desktop` directory. Linux builders require `rpmbuild` and the standard Ubuntu archive tools. Linux application startup requires a desktop and Electron's system libraries and Chromium sandbox support. Consult the qualified OS matrix before distributing. [GitHub runner images](https://github.com/actions/runner-images#available-images)

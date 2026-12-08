@@ -15,6 +15,16 @@ export const nsis = {
   url: 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis%401.2.1/nsis-bundle-3.12.tar.gz',
   sha256: '56997fdefe25e7928a1a68b4583d08b240b66cf660234053b20131a74cc082f4',
 };
+export const appImageRuntime = {
+  file: 'appimage-tools-runtime-20251108.tar.gz',
+  url: 'https://github.com/electron-userland/electron-builder-binaries/releases/download/appimage%401.0.3/appimage-tools-runtime-20251108.tar.gz',
+  sha256: '84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665',
+};
+export const appImageNotice = {
+  file: 'LICENSE.AppImage.txt',
+  url: 'https://raw.githubusercontent.com/AppImage/type2-runtime/dd6cebedcbddde9c82f89b011e8e1d40b6e43868/LICENSE',
+  sha256: 'aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1',
+};
 
 const checksums = {
   'win32-x64': [
