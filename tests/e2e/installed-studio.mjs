@@ -208,7 +208,9 @@ export async function exerciseInstalledBrowser(t, launch, workspace, runScenario
   assert.ok(seen.some((request) => new URL(request.url()).pathname === '/assets/studio.js'));
   assert.ok(seen.some((request) => new URL(request.url()).pathname === '/assets/studio.css'));
   const cleanup = await browserProcesses.close();
-  t.diagnostic(JSON.stringify({ installedBrowser: true, revision, fingerprint, checkout: [200, 503, 200], assertions: 4,
-    authenticatedReadyMs, catalogStopMs, catalogRestartMs, paymentStopMs, ...cleanup }));
-  return [catalog, replacement, payments];
+  const observations = { installedBrowser: true, revision, fingerprint, checkout: [200, 503, 200], assertions: 4,
+    previousPrice: 1299, savedPrice: saved.rules[0].response.body.priceMinor, pinnedPrice: 1299, restartedPrice: 1399,
+    authenticatedReadyMs, catalogStopMs, catalogRestartMs, paymentStopMs, ...cleanup };
+  t.diagnostic(JSON.stringify(observations));
+  return { ports: [catalog, replacement, payments], observations };
 }

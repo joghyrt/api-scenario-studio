@@ -97,7 +97,7 @@ export function trackBrowser(browser) {
         const browserShutdownMs = performance.now() - start;
         assert.ok(!browser.isConnected());
         await assertProcessesExited(seen);
-        return { browserShutdownMs, browserProcessesVerifiedExited: seen.size,
+        return { browserDisconnected: true, browserShutdownMs, browserProcessesVerifiedExited: seen.size,
           browserProcessCleanup: seen.size ? 'observed identities exited' : 'identities unavailable' };
       })();
     },

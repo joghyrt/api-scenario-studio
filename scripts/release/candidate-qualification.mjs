@@ -2,12 +2,19 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { candidateWorkflow, foundationCheckNames, isSha256, packageIdentity, pinnedToolchain, repository, sourceRef } from './candidate-admission.mjs';
+import { candidateProfiles, installedEvidenceVersion, verifyProductEvidence, verifyResourceEvidence } from './candidate-installed-evidence.mjs';
+import { limits, sha256 } from './files.mjs';
 
-export const qualificationProfiles = Object.freeze(['darwin-arm64', 'linux-x64', 'win32-x64']);
-const approvals = [
-  'transfer', 'manual-accessibility', 'console-shutdown', 'security', 'licensing-and-rights',
-  'product-and-package-names', 'signing-and-provenance', 'candidate-approval',
-];
+const approvals = new Map([
+  ['transfer', ['approved']],
+  ['maintained-runtime', ['qualified']], ['upstream-installer', ['qualified']],
+  ['native-build', ['qualified', 'risk-accepted']], ['browser', ['qualified', 'risk-accepted']],
+  ['hosted-actions', ['qualified', 'risk-accepted']], ['portable-fallback', ['approved', 'declined']],
+  ['manual-accessibility', ['passed']], ['console-shutdown', ['passed']],
+  ['licensing-and-rights', ['approved']], ['final-notices', ['approved']], ['product-and-package-names', ['approved']],
+  ['signing-and-provenance', ['approved', 'declined']], ['candidate-approval', ['approved']],
+]);
+const authenticatedManifests = new WeakSet();
 
 export function verifyCanonicalReceipt(build, source, maintenance) {
   assert.ok(build.version === 1 && build.kind === 'canonical-build', 'Expected a canonical build receipt');
@@ -32,10 +39,20 @@ export function verifyCanonicalReceipt(build, source, maintenance) {
   assert.deepEqual([first.build, second.build], [1, 2]);
   assert.ok(isDeepStrictEqual(first.output, second.output) && build.comparison.identical === true,
     'Canonical builds must agree on all verified outputs');
+  assert.deepEqual(build.comparison, { identical: true, differences: [] });
   for (const digest of [first.output.tarball.sha256, first.output.releaseManifestSha256, first.output.fileInventorySha256,
     first.output.runtimeSbomSha256, first.output.lockfileSha256, first.output.checksumsSha256, first.output.dependencyGraphSha256,
     first.output.tarSha256, first.output.memberOrderAndHeadersSha256]) assert.ok(isSha256(digest));
   assert.equal(first.output.tarball.file, packageIdentity.name + '-' + packageIdentity.version + '.tgz');
+  assert.ok(Number.isSafeInteger(first.output.tarball.bytes) && first.output.tarball.bytes > 0
+    && first.output.tarball.bytes <= limits.archiveBytes);
+  assert.ok(Number.isSafeInteger(first.output.tarball.inflatedBytes) && first.output.tarball.inflatedBytes > first.output.tarball.bytes
+    && first.output.tarball.inflatedBytes <= limits.inflatedBytes);
+  assert.match(first.output.gzipHeader, /^1f8b08[a-f0-9]{14}$/u);
+  assert.ok(Number.isSafeInteger(first.output.files) && first.output.files > 0 && first.output.files <= limits.files
+    && Object.keys(first.output.modes).every((mode) => mode === '644' || mode === '755')
+    && Object.values(first.output.modes).every((count) => Number.isSafeInteger(count) && count > 0));
+  assert.equal(Object.values(first.output.modes).reduce((sum, count) => sum + count, 0), first.output.files);
   return {
     source: { commit: source.commit, tree: source.tree },
     workflowId: workflow.runId, workflowAttempt: workflow.attempt,
@@ -43,56 +60,73 @@ export function verifyCanonicalReceipt(build, source, maintenance) {
   };
 }
 
-export function verifyResourceEvidence(records, profile, identity) {
-  const identities = records.filter(({ stage }) => stage === 'installed archive verified');
-  assert.equal(identities.length, 1, 'Expected one installed archive observation');
-  assert.deepEqual(identities[0].source, identity.source);
-  assert.ok(identities[0].verifiedArchiveSbomAndChecksums && identities[0].installerDeadlineMs === 60_000);
-  assert.deepEqual(identities[0].toolchain, pinnedToolchain);
-  assert.ok(records.every(({ archiveSha256 }) => archiveSha256 === identity.artifactSha256), 'Mismatched installed archive digest');
-  const [environment] = records.filter(({ stage }) => stage === 'resource profile');
-  assert.equal(environment.os + '-' + environment.arch, profile);
-  assert.deepEqual(records.filter(({ stage }) => stage === 'concurrent scenarios').map(({ stepCount }) => stepCount), [3, 200]);
-  assert.equal(records.filter(({ stage }) => stage === 'idle pair').length, 10);
-  assert.ok(records.some(({ stage, installerRemoved }) => stage === 'integrity and cleanup' && installerRemoved === true));
-  assert.ok(records.some(({ stage }) => stage === 'interactive listeners and HTTP'));
-  assert.ok(records.some(({ stage, timedOut }) => stage === 'browser failure cleanup' && timedOut === true));
+export function authenticateMaintainerManifest(bytes, trustedDigest, candidate) {
+  assert.ok(isSha256(trustedDigest) && sha256(bytes) === trustedDigest, 'Maintainer manifest differs from the independently authenticated digest');
+  const manifest = JSON.parse(bytes.toString('utf8'));
+  assert.ok(manifest.version === 1 && manifest.kind === 'maintainer-evidence');
+  assert.deepEqual(manifest.candidate, candidate, 'Maintainer evidence is for another candidate');
+  for (const [gate, decision] of Object.entries(manifest.gates)) {
+    assert.ok(approvals.get(gate)?.includes(decision.disposition), 'Unknown or invalid maintainer decision: ' + gate);
+    assert.ok(isSha256(decision.recordSha256), 'Maintainer decision requires a retained record digest');
+  }
+  for (const [profile, audit] of Object.entries(manifest.transferAudits)) {
+    assert.ok(candidateProfiles.includes(profile), 'Unknown transfer audit profile');
+    assert.equal(audit.status, 'verified');
+    assert.ok(isSha256(audit.auditSha256) && isSha256(audit.approvalSha256));
+    assert.equal(audit.approvalSha256, manifest.gates.transfer?.recordSha256, 'Audit uses another common transfer authorization');
+    assert.deepEqual([audit.archiveSha256, audit.manifestSha256],
+      [candidate.artifactSha256, candidate.manifestSha256], 'Audited transfer digests differ from the candidate');
+  }
+  const auditDigests = Object.values(manifest.transferAudits).map(({ auditSha256 }) => auditSha256);
+  assert.equal(new Set(auditDigests).size, auditDigests.length, 'Duplicate profile transfer audit digest');
+  for (const record of [...Object.values(manifest.gates), ...Object.values(manifest.transferAudits)]) Object.freeze(record);
+  Object.freeze(manifest.gates);
+  Object.freeze(manifest.transferAudits);
+  Object.freeze(manifest.candidate.source);
+  Object.freeze(manifest.candidate);
+  const authenticated = Object.freeze({ candidate: manifest.candidate, gates: manifest.gates, transferAudits: manifest.transferAudits });
+  authenticatedManifests.add(authenticated);
+  return authenticated;
 }
 
-export function verifyTransfer(transfer, candidate, profile) {
+export function verifyTransfer(transfer, candidate, profile, manifest) {
   assert.ok(transfer.version === 1 && transfer.kind === 'restricted-transfer', 'Expected a restricted transfer receipt');
   assert.deepEqual(transfer.candidate, candidate, 'Transfer is for another candidate');
   assert.equal(transfer.profile, profile, 'Transfer is for another platform');
   assert.ok(isSha256(transfer.approvalSha256) && isSha256(transfer.auditSha256), 'Transfer evidence is incomplete');
+  if (manifest) {
+    assert.ok(authenticatedManifests.has(manifest), 'Expected independently authenticated maintainer evidence');
+    assert.deepEqual(manifest.candidate, candidate);
+    assert.equal(transfer.approvalSha256, manifest.gates.transfer?.recordSha256, 'Installed evidence uses another transfer authorization');
+    const audit = manifest.transferAudits[profile];
+    if (audit) assert.equal(transfer.auditSha256, audit.auditSha256, 'Installed evidence uses another profile transfer audit');
+    return Boolean(audit);
+  }
+  return false;
 }
 
-export function candidateReadiness(identity, installations, decisions) {
-  const completed = new Set();
-  for (const installation of installations) {
-    assert.ok(installation.version === 1 && installation.kind === 'installed-qualification');
-    assert.deepEqual(installation.candidate, identity, 'Installed qualification is for another candidate');
-    assert.ok(qualificationProfiles.includes(installation.profile) && !completed.has(installation.profile),
-      'Unknown or duplicate installed qualification profile');
-    assert.equal(installation.installedProduct, 'passed');
-    verifyTransfer(installation.transfer, identity, installation.profile);
-    verifyResourceEvidence(installation.resources, installation.profile, identity);
-    completed.add(installation.profile);
+export function candidateReadiness(identity, observation, installations, manifest) {
+  if (manifest) {
+    assert.ok(authenticatedManifests.has(manifest), 'Expected independently authenticated maintainer evidence');
+    assert.deepEqual(manifest.candidate, identity);
   }
-  if (decisions) {
-    assert.equal(decisions.version, 1);
-    assert.deepEqual(decisions.candidate, identity, 'Decisions are for another candidate');
-    assert.ok(Object.keys(decisions.gates).every((gate) => approvals.includes(gate)), 'Unknown candidate decision');
+  const completed = new Set();
+  const seen = new Set();
+  for (const installation of installations) {
+    assert.ok(installation.version === installedEvidenceVersion && installation.kind === 'installed-qualification');
+    assert.deepEqual(installation.candidate, identity, 'Installed qualification is for another candidate');
+    const { profile } = installation;
+    assert.ok(candidateProfiles.includes(profile) && !seen.has(profile),
+      'Unknown or duplicate installed qualification profile');
+    seen.add(profile);
+    const transferVerified = verifyTransfer(installation.transfer, identity, profile, manifest);
+    verifyProductEvidence(installation.product, profile, identity, observation);
+    verifyResourceEvidence(installation.resources, profile, identity, observation);
+    if (transferVerified) completed.add(profile);
   }
   const pending = [
-    ...qualificationProfiles.filter((profile) => !completed.has(profile)),
-    ...approvals.filter((gate) => decisions?.gates[gate]?.status !== 'approved'),
+    ...candidateProfiles.filter((profile) => !completed.has(profile)),
+    ...[...approvals.keys()].filter((gate) => !Object.hasOwn(manifest?.gates ?? {}, gate)),
   ];
-  for (const gate of approvals.filter((item) => !pending.includes(item))) {
-    assert.ok(isSha256(decisions.gates[gate].recordSha256), 'Approved decision needs a retained evidence digest');
-  }
-  if (!pending.includes('transfer')) {
-    assert.ok(installations.every(({ transfer }) => transfer.approvalSha256 === decisions.gates.transfer.recordSha256),
-      'Installed evidence uses another transfer authorization');
-  }
   return { status: pending.length === 0 ? 'ready-for-release-authorization' : 'incomplete', pending };
 }

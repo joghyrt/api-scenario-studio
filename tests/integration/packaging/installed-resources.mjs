@@ -103,7 +103,7 @@ async function idleRuns(t, workspace, launch, report) {
       assert.ok(observedIdleMs >= idleMs && idleMemory.sampleSpanMs >= idleMs, 'Expected 30 seconds of idle sample coverage');
       const browserIdle = await opened.browserProcesses.observe();
       const shutdown = await closeMeasured(studio, opened);
-      const record = { launchMs: studio.launchMs, readyMs: opened.readyMs, navigationMs: opened.navigationMs,
+      const record = { launch: index + 1, launchMs: studio.launchMs, readyMs: opened.readyMs, navigationMs: opened.navigationMs,
         initial: memory(initial.slice(0, 1)), observedIdleMs, idle: idleMemory,
         browserInitial, browserIdle, shutdown, browser: opened.browserVersion };
       records.push(record);
@@ -190,7 +190,7 @@ async function listenerLoad(t, workspace, launch, report) {
     assert.equal(mocks.length, 2);
     assert.ok(mocks.every(({ stopped, accepted, closed }) => stopped && accepted === closed));
     if (index === 0) assert.equal(mocks.reduce((sum, { accepted }) => sum + accepted, 0), 100 + memoryLoad.completedRequests);
-    cycles.push({ listeners: mocks.length, controlReadyMs, stopResponsesMs, stopToPortClosureMs,
+    cycles.push({ cycle: index + 1, listeners: mocks.length, controlReadyMs, stopResponsesMs, stopToPortClosureMs,
       serverConnectionsAccepted: mocks.reduce((sum, { accepted }) => sum + accepted, 0),
       serverConnectionsClosed: mocks.reduce((sum, { closed }) => sum + closed, 0) });
   }
@@ -353,10 +353,13 @@ async function concurrentRuns(t, workspace, launch, variantFiles, stepCount, rep
     const { detail, bytes } = await settled(opened.control, id, performance.now() + 10_000);
     assert.equal(detail.outcome.status, 'timed_out');
     assert.deepEqual(detail.steps.map(({ status }) => status), ['passed', 'timed_out', 'skipped']);
-    timedOut = { resultBytes: bytes, ...await verifyRunListeners(studio, 9, 2) };
+    timedOut = { status: detail.outcome.status, steps: detail.steps.map(({ status }) => status),
+      resultBytes: bytes, ...await verifyRunListeners(studio, 9, 2) };
   }
   const shutdown = await closeMeasured(studio, opened);
-  report('concurrent scenarios', { stepCount, concurrentRuns: 4, fifthStatus: 429, snapshotStatus: 409, postSettlementStatus: 200,
+  report('concurrent scenarios', { stepCount, concurrentRuns: admitted.length, fifthStatus: fifth.status, capacityCode: capacityError.code,
+    snapshotStatus: refused.status, snapshotCode: snapshotError.code, postSettlementStatus: published.status, rejectionCorrelations: 2,
+    originalRevision: current.revision, refreshedRevision: next, publishedRevision: latest,
     workload: sha256(JSON.stringify(workload)), fixtureBytes, resultBytes: retained.map(({ bytes }) => bytes),
     passingAssertionsPerRun: stepCount + 1, stepCorrelations: correlations.size - 2, admissionMs: admittedAt - admissionStarted,
     admissionToLastSettlementObservationMs: lastSettledObservedAt - admittedAt, settlementPollingIntervalMs: 30,

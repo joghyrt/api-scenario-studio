@@ -63,6 +63,7 @@ jobs:
           npm ci --ignore-scripts --no-audit
           npm run verify
       - name: Build twice and emit restricted evidence
+        # The job log retains the receipt. The Actions check notice binds its exact bytes.
         run: npm run candidate:build
       - name: Verify tracked files
         run: git diff --exit-code HEAD --

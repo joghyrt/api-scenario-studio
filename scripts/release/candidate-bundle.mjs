@@ -16,7 +16,7 @@ const checksumsName = 'SHA256SUMS';
 const archiveName = packageIdentity.name + '-' + packageIdentity.version + '.tgz';
 const schemaBase = 'node_modules/@api-scenario-studio/validation/dist/schemas/v1/';
 
-export function loadCandidateBundle(root, directory, expected) {
+export function loadCandidateBundle(root, directory, expected, hostedObservation) {
   assert.ok(isSha256(expected.artifactSha256) && isSha256(expected.manifestSha256),
     'Expected separately authorized archive and manifest digests');
   assert.ok(isAbsolute(directory), 'Choose an absolute restricted bundle location');
@@ -68,7 +68,12 @@ export function loadCandidateBundle(root, directory, expected) {
   });
   assert.equal(new Set(graph.map(({ path }) => path)).size, plan.components.size);
   assert.equal(graph.length, plan.components.size);
-  return { verified, artifact, graph, plan, files, manifest };
+  const bundle = { verified, artifact, graph, plan, files, manifest };
+  if (hostedObservation) {
+    assert.deepEqual(observeCandidateBuild(bundle).observation, hostedObservation,
+      'Bundle observations differ from the authenticated hosted build');
+  }
+  return bundle;
 }
 
 export function observeCandidateBuild(output) {
@@ -78,7 +83,8 @@ export function observeCandidateBuild(output) {
   return {
     observation: {
       tarball: manifest.artifact, fileInventorySha256: manifest.fileInventory.sha256,
-      runtimeSbomSha256: manifest.runtimeSbom.sha256, releaseManifestSha256: sha256(jsonBytes(manifest)),
+      runtimeSbomSha256: manifest.runtimeSbom.sha256,
+      releaseManifestSha256: sha256(readBoundedFile(join(verified, manifestName), 256 * 1024)),
       checksumsSha256: sha256(readBoundedFile(join(verified, checksumsName), 4096)),
       lockfileSha256: manifest.lockfileSha256,
       dependencyGraphSha256: sha256(jsonBytes(manifest.installedDependencyPaths)),

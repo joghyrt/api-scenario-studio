@@ -1,16 +1,20 @@
 
 import assert from 'node:assert/strict';
-import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { lstatSync, mkdtempSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, platform, release, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import process from 'node:process';
 import { createInternalPackage } from './package-internal.mjs';
-import { admitCandidate, checkoutIdentity, maintenanceApproval, packageIdentity, pinnedToolchain,
+import { admitCandidate, candidateReceiptBytes, candidateReceiptNotice, candidateWorkflow,
+  checkoutIdentity, maintenanceApproval, packageIdentity, pinnedToolchain,
   verifyHostedCandidateRun } from './release/candidate-admission.mjs';
 import { compareCandidateBuilds, loadCandidateBundle, observeCandidateBuild } from './release/candidate-bundle.mjs';
-import { candidateReadiness, qualificationProfiles, verifyCanonicalReceipt, verifyResourceEvidence,
+import { authenticateMaintainerManifest, candidateReadiness, verifyCanonicalReceipt,
   verifyTransfer } from './release/candidate-qualification.mjs';
-import { jsonBytes, readBoundedFile, readJson } from './release/files.mjs';
+import { candidateProfiles, installedEvidenceVersion, verifyProductEvidence,
+  verifyResourceEvidence } from './release/candidate-installed-evidence.mjs';
+import { jsonBytes, readBoundedFile, readJson, sha256 } from './release/files.mjs';
 import { run } from './release/process.mjs';
 
 const root = realpathSync(join(import.meta.dirname, '..'));
@@ -27,8 +31,12 @@ function currentAdmission(source) {
 }
 
 function readEvidence(path) {
+  return JSON.parse(evidenceBytes(path, 256 * 1024).toString('utf8'));
+}
+
+function evidenceBytes(path, limit) {
   assert.ok(isAbsolute(path), 'Specify an absolute evidence path');
-  return JSON.parse(readBoundedFile(path, 256 * 1024).toString('utf8'));
+  return readBoundedFile(path, limit);
 }
 
 function policy() {
@@ -37,6 +45,14 @@ function policy() {
 
 function emit(evidence) {
   process.stdout.write(JSON.stringify(evidence) + '\n');
+}
+
+async function authenticatedBuild(path, source) {
+  const bytes = evidenceBytes(path, candidateReceiptBytes);
+  const build = JSON.parse(bytes.toString('utf8'));
+  const candidate = verifyCanonicalReceipt(build, source, policy());
+  await verifyHostedCandidateRun(source, build.admission.workflow, bytes);
+  return { candidate, observation: build.observations[0].output };
 }
 
 function doubleBuild(source) {
@@ -62,7 +78,7 @@ function doubleBuild(source) {
       const observed = observeCandidateBuild(result);
       loadCandidateBundle(root, result.verified, {
         artifactSha256: observed.observation.tarball.sha256, manifestSha256: observed.observation.releaseManifestSha256,
-      });
+      }, observed.observation);
       return observed;
     };
     const first = build();
@@ -84,26 +100,45 @@ function doubleBuild(source) {
     }
     assert.equal(failures.length, 0, 'Could not remove owned candidate build output');
   }
-  if (hosted && evidence.comparison.identical) verifyCanonicalReceipt(evidence, source, admission.maintenance);
+  if (hosted && evidence.comparison.identical) {
+    verifyCanonicalReceipt(evidence, source, admission.maintenance);
+    const receipt = JSON.stringify(evidence) + '\n';
+    assert.ok(Buffer.byteLength(receipt) <= candidateReceiptBytes, 'Canonical receipt exceeded its budget');
+    process.stdout.write(receipt);
+    process.stdout.write('::notice file=' + candidateWorkflow + ',line=1,title=' + candidateReceiptNotice
+      + '::' + sha256(receipt) + '\n');
+    return;
+  }
   emit(evidence);
   assert.ok(evidence.comparison.identical, 'Canonical reproducibility comparison failed');
 }
 
-async function qualify(source, [receipt, transferFile, bundle, result]) {
-  const build = readEvidence(receipt);
-  const candidate = verifyCanonicalReceipt(build, source, policy());
-  await verifyHostedCandidateRun(build.admission.workflow);
+function maintainerEvidence(path, digest, candidate) {
+  if (path === '-' && digest === '-') return null;
+  return authenticateMaintainerManifest(evidenceBytes(path, 65_536), digest, candidate);
+}
+
+function observations(path) {
+  const json = readBoundedFile(path, 65_536).toString('utf8').trim();
+  return json.split('\n').map((line) => JSON.parse(line));
+}
+
+async function qualify(source, [receipt, transferFile, bundle, result, manifestFile, manifestDigest]) {
+  const { candidate, observation } = await authenticatedBuild(receipt, source);
   assert.ok(isAbsolute(result) && !lstatSync(result, { throwIfNoEntry: false }), 'Choose a new absolute result file');
   const profile = platform() + '-' + arch();
-  assert.ok(qualificationProfiles.includes(profile), 'Unsupported candidate qualification profile');
+  assert.ok(candidateProfiles.includes(profile), 'Unsupported candidate qualification profile');
   const transfer = readEvidence(transferFile);
-  verifyTransfer(transfer, candidate, profile);
-  loadCandidateBundle(root, bundle, candidate);
+  const manifest = maintainerEvidence(manifestFile, manifestDigest, candidate);
+  assert.ok(verifyTransfer(transfer, candidate, profile, manifest), 'Expected an authenticated transfer audit for this profile');
+  loadCandidateBundle(root, bundle, candidate, observation);
   const parent = realpathSync(process.env.STUDIO_PACKAGING_INSTALL_PARENT ?? tmpdir());
   const temporary = mkdtempSync(join(parent, 'studio-candidate-'));
+  const productFile = join(temporary, 'product.jsonl');
+  const resourcesFile = join(temporary, 'resources.jsonl');
+  let product;
   let resources;
   try {
-    const evidence = join(temporary, 'resources.jsonl');
     const env = {
       ...process.env,
       STUDIO_PACKAGING_INSTALL_PARENT: temporary,
@@ -115,18 +150,26 @@ async function qualify(source, [receipt, transferFile, bundle, result]) {
     };
     const entry = ['--test', 'tests/integration/packaging/installed-package.integration.test.mjs'];
     run(process.execPath, entry, {
-      cwd: root, env: { ...env, STUDIO_PACKAGING_BROWSER: '1', STUDIO_PACKAGING_RESOURCES: '0' }, timeout: 500_000,
+      cwd: root, env: { ...env, STUDIO_PACKAGING_BROWSER: '1', STUDIO_PACKAGING_RESOURCES: '0',
+        STUDIO_PACKAGING_PRODUCT_EVIDENCE: productFile }, timeout: 500_000,
     });
+    product = observations(productFile);
+    verifyProductEvidence(product, profile, candidate, observation);
     run(process.execPath, entry, {
-      cwd: root, env: { ...env, STUDIO_PACKAGING_RESOURCES: '1', STUDIO_PACKAGING_RESOURCE_EVIDENCE: evidence }, timeout: 740_000,
+      cwd: root, env: { ...env, STUDIO_PACKAGING_RESOURCES: '1', STUDIO_PACKAGING_RESOURCE_EVIDENCE: resourcesFile }, timeout: 740_000,
     });
-    resources = readBoundedFile(evidence, 65_536).toString('utf8').trim().split('\n').map((line) => JSON.parse(line));
-    verifyResourceEvidence(resources, profile, candidate);
-  } finally {
-    rmSync(temporary, { recursive: true, maxRetries: 5, retryDelay: 100 });
+    resources = observations(resourcesFile);
+    verifyResourceEvidence(resources, profile, candidate, observation);
+  } catch (error) {
+    // Keep the parent and evidence if a qualification child may still own files.
+    console.error('Candidate qualification did not complete. Its temporary parent and evidence were retained for recovery.');
+    throw error;
   }
+  rmSync(productFile);
+  rmSync(resourcesFile);
+  rmdirSync(temporary);
   writeFileSync(result, jsonBytes({
-    version: 1, kind: 'installed-qualification', candidate, profile, installedProduct: 'passed', transfer, resources,
+    version: installedEvidenceVersion, kind: 'installed-qualification', candidate, profile, transfer, product, resources,
   }), { flag: 'wx', mode: 0o600 });
   emit({ profile, artifactSha256: candidate.artifactSha256, status: 'passed' });
 }
@@ -139,14 +182,12 @@ try {
     writeFileSync(join(process.env.RUNNER_TEMP, receiptFile), jsonBytes(admission), { flag: 'wx', mode: 0o600 });
   } else if (command === 'build' && args.length === 0) {
     doubleBuild(source);
-  } else if (command === 'qualify' && args.length === 4 && !hosted) {
+  } else if (command === 'qualify' && args.length === 6 && !hosted) {
     await qualify(source, args);
-  } else if (command === 'status' && args.length >= 2 && args.length <= 5 && !hosted) {
-    const [build, decisions, ...installations] = args;
-    const receipt = readEvidence(build);
-    const candidate = verifyCanonicalReceipt(receipt, source, policy());
-    await verifyHostedCandidateRun(receipt.admission.workflow);
-    const verdict = candidateReadiness(candidate, installations.map(readEvidence), decisions === '-' ? null : readEvidence(decisions));
+  } else if (command === 'status' && args.length >= 3 && args.length <= 6 && !hosted) {
+    const [build, manifest, digest, ...installations] = args;
+    const { candidate, observation } = await authenticatedBuild(build, source);
+    const verdict = candidateReadiness(candidate, observation, installations.map(readEvidence), maintainerEvidence(manifest, digest, candidate));
     emit(verdict);
     if (verdict.status === 'incomplete') process.exitCode = 1;
   } else {
