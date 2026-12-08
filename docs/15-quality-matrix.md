@@ -49,6 +49,8 @@ M6.1b passed independent review at `b8648cd1373ccc86e531800881c488c93de0c0b7`. A
 
 ## Product acceptance criteria
 
+M6.1c independent acceptance covers the installed checkout and replay parity in Q14 and Q16, the automated installed journey and screenshots in Q02 and Q23–Q24, and measured listener and failure cleanup in Q26 on all three supported platform-local profiles. The full manual accessibility and Windows console checks remain open. The 100-rule performance budget, Q28 1,000-rule benchmark and Q29 100-cycle gate remain open. [M6.1c qualification](31-m61c-qualification.md#final-independent-acceptance) · [Manual checklist](31-m61c-qualification.md#manual-accessibility-and-shutdown)
+
 ### M4.2 editing and execution evidence
 
 M4.2a through M4.2d and ADR-026 implementation passed independent acceptance at `812e2680abba49147cd573c4b1cf10ec6427c79c`. All five findings below are closed. All five hosted checks passed on attempt 1, including 17 guarded Control and 12 browser cases on each platform. Q16 Studio and compiled CLI parity is accepted for the saved checkout and eligible replay journey. The reviewer accepted the existing visual implementation after inspecting all 30 PNGs. This evidence covers the tested UI paths and viewports. Complete WCAG conformance and release-level qualification retain their own gates. [Hosted verification](https://github.com/joghyrt/api-scenario-studio/actions/runs/47848425586) · [Acceptance, counts and limitations](implementation-status.md#m42-final-independent-acceptance)

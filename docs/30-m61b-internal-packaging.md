@@ -103,6 +103,8 @@ The Windows archive was 1,419,358 bytes compressed and 9,423,360 bytes inflated.
 
 ## M61B-R06 — Installer diagnostic proposal
 
+The maintainer approved M61B-R06 as separate maintenance after PR #23 integration. Foundation reported the same Windows installer deadline failure on the reviewed M6.1c head before a successful retry. The timed-out phase and underlying cause remain unresolved. Keep the 60-second installer deadline and require acceptance of the maintenance before final candidate qualification. [M6.1c timeout and retry](31-m61c-qualification.md#independent-review-history)
+
 The successful retry allows this diagnostic change to proceed separately from M6.1c. The qualification log emitted wall times for three completed installs. The remaining operations have successful test evidence without individual timing records.
 
 The test reported `node-permission-model npm install exceeded its deadline` after 351,844 ms of total test time, including package generation and work before the failure. The installer deadline is 60,000 ms. Successful Windows runs recorded the following wall times. The 51,296 ms sibling install left 8,704 ms of headroom. The timed-out phase and the cause of the delay remain unknown. [Reviewed corrected-head CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47921079124) · [Final PR CI](https://github.com/joghyrt/api-scenario-studio/actions/runs/47926340125)
