@@ -373,16 +373,12 @@ async function failedBrowserJourney(t, checkout, launch, report) {
   assert.equal(start.status, 200);
   const { url } = await start.json();
   assert.equal((await send(new URL('/products/1', url), { headers: { connection: 'close' } })).status, 200);
-  let browser;
-  let launcher;
-  await assert.rejects(async () => {
-    try {
-      await opened.page.getByRole('heading', { name: 'Absent qualification heading', exact: true }).waitFor({ timeout: 250 });
-    } finally {
-      try { browser = await opened.browserProcesses.close(); }
-      finally { launcher = await studio.cleanup(); }
-    }
-  }, { name: 'TimeoutError' });
+  // Classify the deliberate failure before teardown can produce a separate error.
+  await assert.rejects(() =>
+    opened.page.getByRole('heading', { name: 'Absent qualification heading', exact: true }).waitFor({ timeout: 250 }),
+  { name: 'TimeoutError' });
+  const browser = await opened.browserProcesses.close();
+  const launcher = await studio.cleanup();
   assert.equal(launcher.portsVerifiedClosed, 2);
   await verifyClosed(url);
   report('browser failure cleanup', { timedOut: true, ...browser, ...launcher });

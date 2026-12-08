@@ -1,4 +1,7 @@
 {
   "version": 1,
-  "maintenance": null
+  "maintenance": {
+    "review": 24,
+    "mergeCommit": "5ddb6091374bbe1144668f16a0c2a2c3584c235e"
+  }
 }
