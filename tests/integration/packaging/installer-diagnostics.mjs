@@ -209,12 +209,15 @@ export function requireInstallExit(phase, outcome) {
 }
 
 export function createResourceEvidence(path) {
+  let failure;
   try {
     writeFileSync(path, '', { flag: 'wx' });
   } catch (error) {
-    throw new Error(error?.code === 'EEXIST' ? 'Resource evidence destination already exists'
-      : 'Resource evidence destination is unavailable');
+    failure = error?.code === 'EEXIST' ? 'Resource evidence destination already exists'
+      : 'Resource evidence destination is unavailable';
   }
+  // The filesystem error carries the private destination path.
+  if (failure) throw new Error(failure);
   return (line) => appendFileSync(path, line + '\n');
 }
 
