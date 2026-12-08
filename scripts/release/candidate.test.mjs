@@ -44,7 +44,7 @@ test('requires exactly five successful checks from the current protected source 
   const path = '.github/workflows/ci.yml';
   const definition = { id: 11, name: 'Foundation CI', path, state: 'active' };
   const row = { id: foundation.runId, workflow_id: 11, path, head_sha: source.commit, head_branch: 'main',
-    event: 'push', status: 'completed', conclusion: 'success', run_attempt: 2 };
+    event: 'push', status: 'completed', conclusion: 'success', run_attempt: 2, run_started_at: '2026-12-08T16:13:56Z' };
   assert.equal(verifyFoundationSelection(branch, definition, { total_count: 1, workflow_runs: [row] }, source.commit), row);
   for (const variant of [{ ...row, event: 'pull_request' }, { ...row, conclusion: 'failure' },
     { ...row, workflow_id: 999 }, { ...row, head_sha: '0'.repeat(40) }, { ...row, status: 'in_progress' }]) {
@@ -54,13 +54,17 @@ test('requires exactly five successful checks from the current protected source 
     { total_count: 1, workflow_runs: [row] }, source.commit), /protected main/u);
   assert.throws(() => verifyFoundationSelection(branch, definition, { total_count: 0, workflow_runs: [] }, source.commit));
   const jobs = foundation.jobs.map((job) => ({ ...job, run_id: row.id, head_sha: row.head_sha, run_attempt: 2,
-    status: 'completed', conclusion: 'success' }));
+    status: 'completed', conclusion: 'success', started_at: '2026-12-08T16:14:03Z', completed_at: '2026-12-08T16:14:44Z' }));
   assert.deepEqual(verifyFoundationJobs(row, { total_count: 5, jobs }), foundation);
   assert.throws(() => verifyFoundationJobs(row, { total_count: 1, jobs: [jobs[0]] }), /complete Foundation rerun/u);
   for (const job of [{ ...jobs[0], run_attempt: 1 }, { ...jobs[0], conclusion: 'neutral' }, { ...jobs[0], name: jobs[1].name },
     { ...jobs[0], id: jobs[1].id }, { ...jobs[0], head_sha: source.tree }]) {
     assert.throws(() => verifyFoundationJobs(row, { total_count: 5, jobs: [job, ...jobs.slice(1)] }));
   }
+  // GitHub gave retained successes a new ID and current attempt number on PR #24.
+  const retained = { ...jobs[0], id: 512, created_at: '2026-12-08T16:14:10Z',
+    started_at: '2026-12-08T16:03:37Z', completed_at: '2026-12-08T16:03:57Z' };
+  assert.throws(() => verifyFoundationJobs(row, { total_count: 5, jobs: [retained, ...jobs.slice(1)] }), /complete rerun/u);
 });
 
 test('reproducibility comparison distinguishes compressed bytes, member order and file differences', () => {
@@ -122,10 +126,11 @@ function hostedEvidence(bytes) {
     'actions/workflows/release-candidate.yml': { id: 66, path: candidateWorkflow, name: 'Restricted release candidate' },
     [attempt]: { id: 55, workflow_id: 66, check_suite_id: 77, run_attempt: 1, head_sha: source.commit, head_branch: 'main',
       event: 'workflow_dispatch', path: candidateWorkflow, repository: { full_name: repository },
-      head_repository: { full_name: repository }, actor, triggering_actor: { ...actor }, ...passed },
+      head_repository: { full_name: repository }, actor, triggering_actor: { ...actor }, run_started_at: '2026-12-08T16:13:56Z', ...passed },
     ['commits/' + source.commit]: { sha: source.commit, commit: { tree: { sha: source.tree } } },
     [attempt + '/jobs?per_page=10']: { total_count: 1, jobs: [
       { id: 88, name: canonicalJob, run_id: 55, run_attempt: 1, head_sha: source.commit, ...passed,
+        started_at: '2026-12-08T16:14:03Z', completed_at: '2026-12-08T16:19:44Z',
         check_run_url: 'https://api.github.com/repos/' + repository + '/check-runs/88',
         steps: ['Admit the exact source and verify the toolchain', 'Install and verify the locked project',
           'Build twice and emit restricted evidence', 'Verify tracked files'].map((name) => ({ name, ...passed })) },
@@ -154,6 +159,7 @@ test('authenticates exact canonical bytes using a successful GitHub Actions job 
     (api) => { api['actions/runs/55/attempts/1/jobs?per_page=10'].jobs[0].conclusion = 'skipped'; },
     (api) => { api['actions/runs/55/attempts/1/jobs?per_page=10'].jobs[0].steps[2].conclusion = 'skipped'; },
     (api) => { api['actions/runs/55/attempts/1/jobs?per_page=10'].jobs[0].run_attempt = 2; },
+    (api) => { api['actions/runs/55/attempts/1/jobs?per_page=10'].jobs[0].started_at = '2026-12-08T16:03:37Z'; },
     (api) => { api['commits/' + source.commit].commit.tree.sha = source.commit; },
     (api) => { api['check-runs/88'].app.id = 1; },
     (api) => { api['check-runs/88/annotations?per_page=100'].push(api['check-runs/88/annotations?per_page=100'][0]); },

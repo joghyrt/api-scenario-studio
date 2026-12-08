@@ -93,6 +93,14 @@ export function verifyFoundationSelection(branch, workflow, runs, commit) {
   return selected;
 }
 
+function requireAttemptExecution(runEvidence, job) {
+  const attemptStarted = Date.parse(runEvidence.run_started_at);
+  const jobStarted = Date.parse(job.started_at);
+  const jobCompleted = Date.parse(job.completed_at);
+  assert.ok(Number.isFinite(attemptStarted) && jobStarted >= attemptStarted && jobCompleted >= jobStarted,
+    'Job did not execute during this workflow attempt. A complete rerun is required.');
+}
+
 export function verifyFoundationJobs(runEvidence, entries) {
   assert.equal(entries.total_count, foundationCheckNames.length, 'Candidate admission requires a complete Foundation rerun');
   assert.deepEqual(sorted(entries.jobs.map(({ name }) => name)), foundationCheckNames, 'Unexpected Foundation job set');
@@ -104,6 +112,7 @@ export function verifyFoundationJobs(runEvidence, entries) {
     assert.equal(job.status, 'completed');
     assert.equal(job.conclusion, 'success');
     assert.ok(positive(job.id));
+    requireAttemptExecution(runEvidence, job);
   }
   return { runId: runEvidence.id, attempt: runEvidence.run_attempt,
     jobs: entries.jobs.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name < b.name ? -1 : 1) };
@@ -147,6 +156,7 @@ export async function verifyHostedCandidateRun(source, workflow, receiptBytes, g
   const [job] = entries.jobs;
   assert.deepEqual([job.name, job.run_id, job.run_attempt, job.head_sha, job.status, job.conclusion],
     [canonicalJob, runId, attempt, source.commit, 'completed', 'success'], 'Canonical build job did not complete successfully');
+  requireAttemptExecution(run, job);
   const executed = job.steps.filter(({ name }) => canonicalSteps.includes(name));
   assert.deepEqual(executed.map(({ name }) => name), canonicalSteps, 'Canonical build steps are missing or duplicated');
   assert.ok(executed.every(({ status, conclusion }) => status === 'completed' && conclusion === 'success'),
@@ -182,8 +192,11 @@ export async function admitCandidate(root, env, source) {
     && review.merge_commit_sha === maintenance.mergeCommit, 'Maintenance acceptance identity differs from the merged review');
   run('git', ['merge-base', '--is-ancestor', maintenance.mergeCommit, source.commit], { cwd: root });
   const selected = verifyFoundationSelection(branch, definition, runs, source.commit);
-  const jobs = await get('actions/runs/' + selected.id + '/attempts/' + selected.run_attempt + '/jobs?per_page=10');
-  const foundation = verifyFoundationJobs(selected, jobs);
+  const attemptPath = 'actions/runs/' + selected.id + '/attempts/' + selected.run_attempt;
+  const [attempt, jobs] = await Promise.all([get(attemptPath), get(attemptPath + '/jobs?per_page=10')]);
+  assert.deepEqual([attempt.id, attempt.run_attempt, attempt.head_sha, attempt.workflow_id, attempt.status, attempt.conclusion],
+    [selected.id, selected.run_attempt, source.commit, definition.id, 'completed', 'success']);
+  const foundation = verifyFoundationJobs(attempt, jobs);
   const current = await get('actions/runs/' + selected.id);
   assert.deepEqual([current.id, current.head_sha, current.run_attempt, current.status, current.conclusion],
     [selected.id, source.commit, selected.run_attempt, 'completed', 'success'], 'Foundation attempt was superseded during admission');
