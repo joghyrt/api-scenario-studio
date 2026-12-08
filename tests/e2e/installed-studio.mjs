@@ -72,11 +72,13 @@ async function saveCatalog(page, price) {
   await keyboardActivate(page.getByRole('dialog').getByRole('button', { name: 'Activate editing' }));
   const body = page.getByRole('textbox', { name: 'Body JSON', exact: true });
   const edited = JSON.stringify({ ...JSON.parse(await body.inputValue()), priceMinor: price });
-  await body.fill('{');
+  await body.fill('{"broken":');
   await keyboardActivate(page.getByRole('button', { name: 'Validate draft' }));
-  await body.and(page.locator('[aria-invalid="true"]')).waitFor();
-  assert.equal(await body.getAttribute('aria-invalid'), 'true');
-  assert.ok(await body.getAttribute('aria-describedby'));
+  const diagnostics = page.getByLabel('Draft diagnostics', { exact: true });
+  await diagnostics.getByText('Expected one complete JSON value.').waitFor();
+  await keyboardActivate(diagnostics.getByRole('button'));
+  const exact = page.getByRole('textbox', { name: 'Exact draft JSON' });
+  assert.ok(await exact.evaluate((element) => element === document.activeElement));
   await body.fill(edited);
   await keyboardActivate(page.getByRole('button', { name: 'Validate draft' }));
   await page.getByText('Draft is valid.', { exact: true }).waitFor();
