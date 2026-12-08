@@ -476,8 +476,9 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
       const controlPortClosureCheckMs = performance.now() - checking;
       await assertProcessesExited(new Set([child.pid]));
       // The PID and port leave our ownership after verification and can be reused before suite teardown.
-      recordSamples();
+      ownedResourcesClosed = true;
       cleaning = Promise.resolve({ launcherVerifiedExited: true, portsVerifiedClosed: 1 });
+      recordSamples();
       return { launcherShutdownMs, controlPortClosureCheckMs,
         launcherVerifiedExited: true, listenersClosed: network.listeners.length,
         serverConnectionsAccepted: network.listeners.reduce((count, { accepted }) => count + accepted, 0),
