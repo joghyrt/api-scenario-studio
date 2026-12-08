@@ -38,6 +38,8 @@ npm run candidate:qualify -- /private/build.json /private/transfer.json /private
 
 The existing installed tests retain offline isolation, package closure and shims, checkout and typed replay parity, editor and pinned listener behavior, lost-receipt and conflict recovery, resource workloads, timeout and browser-failure cleanup, sibling recovery, reinstall and removal. The fixed replay identities remain `298d7599ecf295e18ae62ca0882809aa6d72965acbd3105b29d7fa18357ca5c6` and `486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3`.
 
+The candidate draft branch uses the existing installed-resource workflow on the three supported profiles. Those jobs exercise platform-local archives. Version 2 candidate receipts require the separately authorized same-archive transfer and the supplied-bundle qualification on each profile.
+
 ### Evidence contracts
 
 - `canonical-build` version 1 binds source, workflow run and attempt, Foundation run and five jobs, maintenance acceptance, the package identity, and two matching output observations. Retain the successful GitHub run with the evidence.
