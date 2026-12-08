@@ -399,6 +399,13 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
     assert.ok(latestNetwork, 'The launcher did not report connection counts');
     return latestNetwork;
   };
+  const recordSamples = () => {
+    const samplesFile = process.env.STUDIO_PACKAGING_RESOURCE_SAMPLES;
+    if (resourceQualification && samplesFile) {
+      appendFileSync(samplesFile, JSON.stringify({ label, samples: samples.map(({ receivedAt, ...sample }) =>
+        ({ ...sample, receivedAfterSpawnMs: receivedAt - started })) }) + '\n');
+    }
+  };
   let launch;
   let cleaning;
   const clean = () => cleaning ??= (async () => {
@@ -414,11 +421,7 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
         await assertProcessesExited(new Set([child.pid]));
         if (launch) await verifyPortClosed(launch.origin);
         await Promise.all(listening.map(({ port }) => verifyPortClosed('http://127.0.0.1:' + port)));
-        const samplesFile = process.env.STUDIO_PACKAGING_RESOURCE_SAMPLES;
-        if (resourceQualification && samplesFile) {
-          appendFileSync(samplesFile, JSON.stringify({ label, samples: samples.map(({ receivedAt, ...sample }) =>
-            ({ ...sample, receivedAfterSpawnMs: receivedAt - started })) }) + '\n');
-        }
+        recordSamples();
       }
     }
     return { launcherVerifiedExited: true, portsVerifiedClosed: listening.length };
@@ -444,6 +447,9 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
       await verifyPortClosed(launch.origin);
       const controlPortClosureCheckMs = performance.now() - checking;
       await assertProcessesExited(new Set([child.pid]));
+      // The PID and port leave our ownership after verification and can be reused before suite teardown.
+      recordSamples();
+      cleaning = Promise.resolve({ launcherVerifiedExited: true, portsVerifiedClosed: 1 });
       return { launcherShutdownMs, controlPortClosureCheckMs,
         launcherVerifiedExited: true, listenersClosed: network.listeners.length,
         serverConnectionsAccepted: network.listeners.reduce((count, { accepted }) => count + accepted, 0),
