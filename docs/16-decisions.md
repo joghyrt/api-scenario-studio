@@ -441,3 +441,12 @@ The first hosted Ubuntu preflight stopped at Bubblewrap's loopback configuration
 | [bom-1.5.schema.json](https://raw.githubusercontent.com/CycloneDX/specification/c320fc0f0b46873864927d9d5684eea7ba439728/schema/bom-1.5.schema.json) | 164,769 | `067f7824b08653839ea050ae9e09ca48375eadc2652b0e2a299476e7db90335b` |
 | [spdx.schema.json](https://raw.githubusercontent.com/CycloneDX/specification/c320fc0f0b46873864927d9d5684eea7ba439728/schema/spdx.schema.json) | 12,322 | `4f6e2b05c05d26a4f2dc5879fbc2fca94b0a28db46289d0c51345621b71cfbfc` |
 | [jsf-0.82.schema.json](https://raw.githubusercontent.com/CycloneDX/specification/c320fc0f0b46873864927d9d5684eea7ba439728/schema/jsf-0.82.schema.json) | 8,058 | `8bae002c25e723db7ee1f26afde680ae1a2b1a8f6b4b4b0fd65dc3becb090aae` |
+## ADR-028 — Primary desktop distribution and separate backend runtime
+
+Status: implementation proposed for independent review. The maintainer selected Electron and Electron Builder and made graphical GitHub Releases installers the primary delivery channel.
+
+The desktop shell under `apps/desktop` supervises an official Node.js 22 LTS binary outside the ASAR. Electron's embedded Node.js 24 serves only its application shell. Both the desktop backend entry and the CLI enforce the existing runtime range. The existing Control authentication and Storage ownership remain in force. Selection and application state live in Electron Main with a narrow preload bridge.
+
+Pin the four runtime archive pairs and preserve the original reviewed dependency closure for shared production staging. Development packaging carries separate Electron Builder dependencies in the root-managed lockfile. Artifact identity and SBOMs are assigned per desktop installer. The existing npm archive and canonical evidence retain their historical scope.
+
+Keep GitHub release builds on native targets with a separately approved signing and artifact-retention environment. Maintain the stable installer and app identity for upgrades. Update downloads require a separate release decision. [Architecture, version review and release verification](33-m62-desktop-distribution.md)

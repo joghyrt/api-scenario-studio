@@ -8,7 +8,9 @@ Start a stateful HTTP mock or run a scenario with typed captures, templates and 
 
 ## Run a first checkout
 
-Follow the [0.1.0 internal installation guide](docs/release/installation.md) with an approved archive. Copy the packaged checkout into a user-owned folder and run the installed shim against the copy. [Five-minute quickstart](docs/release/quickstart.md) · [Post-merge packaging acceptance](docs/30-m61b-internal-packaging.md#post-merge-windows-acceptance)
+The planned primary installation channel is graphical desktop installers through GitHub Releases. Open API Scenario Studio, choose **Copy checkout example**, and select a writable location. Use **Scenarios** to run **Checkout recovery**. The first public installer release is pending. [Desktop platforms and qualification](docs/33-m62-desktop-distribution.md)
+
+For the optional internal npm channel, follow the [0.1.0 internal installation guide](docs/release/installation.md) with an approved archive. Copy the packaged checkout into a user-owned folder and run the installed shim against the copy. [Five-minute quickstart](docs/release/quickstart.md) · [Post-merge packaging acceptance](docs/30-m61b-internal-packaging.md#post-merge-windows-acceptance)
 
 ```sh
 studio run "<checkout-copy>" --scenario checkout-recovery
@@ -87,6 +89,7 @@ The example also exercises a response sequence and pre-effect state. Re-run it w
 | `npm run test:types` | Compiles consumers of generated public declarations, including documented negative cases |
 | `npm run test:model` | Forces a fresh build and runs the model unit and compile-time checks |
 | `npm run package:internal` and `npm run test:packaging` | Build and verify the restricted internal npm archive, then separately qualify an installed copy in clean prefixes. [Internal packaging](docs/30-m61b-internal-packaging.md) |
+| `npm run package:desktop` | Build unsigned desktop installer formats for the current supported OS and architecture. [Desktop builds](docs/33-m62-desktop-distribution.md#build-sign-and-deliver) |
 | `npm run test:coverage` | Forces a fresh build and reports Node.js coverage for compiled workspace JavaScript during unit, Storage, mock and scenario integration tests |
 
 After installation, run `npm run verify`. For standalone `test:unit`, `test:integration` and `test:types`, first run `npm run build -- --force` to refresh the compiled packages and schema assets. Run these checks sequentially when they share build output.

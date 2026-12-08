@@ -26,6 +26,8 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | M5 Contract import | Deferred until after the core MVP. Limited documented OpenAPI 3.0/3.1 import, preview and diagnostics | Import known subset, reject malformed/oversize/ref escapes, no partial write, same results via CLI/UI |
 | M6 Release readiness | Docs, packages, CI, security and licenses, signed release process where possible | Quality matrix P0 complete, test evidence, reproducible artifact, known limitations documented |
 
+M6.2 makes graphical desktop installers the primary release channel. The desktop release matrix includes Windows x64, macOS ARM64 and x64, and Linux x64. Keep Foundation verification and the historical npm archive checks. Desktop publication requires its own platform, runtime, signing and artifact evidence. [Desktop distribution](33-m62-desktop-distribution.md)
+
 The core MVP releases after M6. M5 is outside that gate. Later expand graph editing, schema conformance, migration adapters, run comparison and optional integration with an actual local application. Keep work in small reviewable increments and document the supported scope.
 
 Before M6.1 release, review current advisories for the exact Node.js and npm distributions, their bundled components and the intended release artifacts. Record the disposition of unresolved findings and obtain maintainer acceptance of material residual risk. [Toolchain security assessment](10-security.md#2026-12-05-toolchain-downgrade)

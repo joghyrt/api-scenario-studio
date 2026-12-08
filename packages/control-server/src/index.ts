@@ -64,6 +64,7 @@ export interface StudioAssets {
 export interface ControlServer {
   readonly origin: string;
   readonly launchUrl: string;
+  readonly initialWorkspaceName?: string;
   close(): Promise<void>;
 }
 
@@ -87,8 +88,8 @@ function describe(owned: Listener, listener = status(owned)): OwnedListener {
   return { id: owned.id, serviceId: owned.serviceId, revision: owned.lease.snapshot.revision, listener };
 }
 
-export async function startControlServer(workspacePath: string, assets?: StudioAssets): Promise<ControlServer> {
-  const workspace = await createWorkspace(workspacePath);
+export async function startControlServer(workspacePath: string, assets?: StudioAssets, options?: { readonly requireCanonicalRoot?: boolean }): Promise<ControlServer> {
+  const workspace = await createWorkspace(workspacePath, options?.requireCanonicalRoot);
   const security = createSecurity();
   const app = fastify({
     logger: false,
@@ -331,7 +332,8 @@ export async function startControlServer(workspacePath: string, assets?: StudioA
     const address = app.server.address();
     if (address === null || typeof address === 'string') throw new Error('Studio requires an IPv4 loopback listener.');
     const origin = `http://${host}:${String(address.port)}`;
-    return { origin, launchUrl: `${origin}/#bootstrap=${security.launchToken}`, close };
+    const name = workspace.current?.manifest.name;
+    return { origin, launchUrl: `${origin}/#bootstrap=${security.launchToken}`, close, ...(name === undefined ? {} : { initialWorkspaceName: name }) };
   }
   catch (error) {
     await close();

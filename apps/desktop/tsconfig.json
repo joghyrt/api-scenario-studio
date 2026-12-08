@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "tsBuildInfoFile": "./dist/desktop.tsbuildinfo"
+  },
+  "references": [
+    { "path": "../../packages/control-server" },
+    { "path": "../../packages/storage" },
+    { "path": "../../packages/validation" }
+  ],
+  "include": ["src/**/*.ts", "src/**/*.cts"]
+}

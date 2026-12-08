@@ -327,7 +327,7 @@ export default defineConfig(
   },
   {
     name: 'development/node-esm',
-    files: ['scripts/**/*.{js,mjs}', 'apps/cli/bin/*.mjs', 'apps/studio/vite.config.mjs'],
+    files: ['scripts/**/*.{js,mjs}', 'apps/cli/bin/*.mjs', 'apps/desktop/*.mjs', 'apps/studio/vite.config.mjs'],
     ignores: ['scripts/**/*.test.{js,mjs}'],
     ...nodeEsm,
   },

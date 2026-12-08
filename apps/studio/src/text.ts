@@ -57,4 +57,16 @@ export const text = {
   requestFailed: 'Request failed',
   serverError: 'The Control Server could not complete this request.',
   licenses: 'Third-party licenses',
+  desktop: {
+    choose: 'Open or create a workspace',
+    open: 'Open workspace',
+    create: 'Create workspace',
+    checkout: 'Copy checkout example',
+    replay: 'Copy typed replay example',
+    settings: 'Settings',
+    appearance: 'Appearance',
+    system: 'Match system',
+    done: 'Done',
+    licensesError: 'The licenses could not be loaded.',
+  },
 } as const;

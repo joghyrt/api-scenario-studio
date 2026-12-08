@@ -1,0 +1,76 @@
+import { join } from 'node:path';
+import process from 'node:process';
+import { versions } from './distributions.mjs';
+
+export const application = {
+  appId: 'io.github.joghyrt.api-scenario-studio',
+  productName: 'API Scenario Studio',
+  executableName: 'api-scenario-studio',
+};
+
+const builderTargets = { win32: ['nsis'], darwin: ['dmg'], linux: ['AppImage', 'deb', 'rpm'] };
+
+export function artifactNames(platform, arch, version) {
+  const base = 'API-Scenario-Studio-' + version + '-' + platform + '-' + arch;
+  const formats = platform === 'win32' ? ['-Setup.exe'] : platform === 'darwin' ? ['.dmg'] : ['.AppImage', '.deb', '.rpm'];
+  return formats.map((extension) => base + extension);
+}
+
+export function builderConfig({ staging, output, electronArchive, icons, release }) {
+  const artifactName = 'API-Scenario-Studio-${version}-' + process.platform + '-${arch}';
+  return {
+    ...application,
+    electronVersion: versions.electron,
+    electronDist: electronArchive,
+    directories: { app: join(staging, 'application'), output, buildResources: icons },
+    files: ['package.json', '*.js', 'preload.cjs'],
+    asar: true,
+    npmRebuild: false,
+    publish: null,
+    forceCodeSigning: release && process.platform !== 'linux',
+    extraResources: [
+      { from: join(staging, 'backend'), to: 'backend' },
+      { from: join(staging, 'runtime'), to: 'runtime' },
+      { from: join(staging, 'notices'), to: 'notices' },
+      { from: join(icons, 'icon.png'), to: 'icon.png' },
+    ],
+    electronFuses: {
+      runAsNode: false,
+      enableNodeOptionsEnvironmentVariable: false,
+      enableNodeCliInspectArguments: false,
+      enableEmbeddedAsarIntegrityValidation: process.platform !== 'linux',
+      onlyLoadAppFromAsar: true,
+      grantFileProtocolExtraPrivileges: false,
+      resetAdHocDarwinSignature: process.platform === 'darwin' && !release,
+    },
+    toolsets: { nsis: '1.2.1', appimage: '1.0.3', winCodeSign: '1.1.0' },
+    win: { icon: join(icons, 'icon.ico'), signExecutable: release, signExts: ['.exe'] },
+    nsis: {
+      artifactName: artifactName + '-Setup.exe',
+      oneClick: false,
+      perMachine: false,
+      allowElevation: false,
+      createDesktopShortcut: false,
+      createStartMenuShortcut: true,
+      deleteAppDataOnUninstall: false,
+      packElevateHelper: false,
+      include: join(icons, 'installer.nsh'),
+      shortcutName: application.productName,
+    },
+    mac: {
+      icon: join(icons, 'icon.icns'), category: 'public.app-category.developer-tools',
+      executableName: application.productName,
+      identity: release ? undefined : '-', hardenedRuntime: release, notarize: release,
+    },
+    dmg: { artifactName: artifactName + '.dmg', sign: release },
+    linux: { category: 'Development', icon: join(icons, 'icon.png'), maintainer: 'API Scenario Studio contributors' },
+    appImage: { artifactName: artifactName + '.AppImage' },
+    deb: { artifactName: artifactName + '.deb' },
+    rpm: { artifactName: artifactName + '.rpm' },
+  };
+}
+
+export function targets(Platform, Arch, directoryOnly) {
+  const platform = { win32: Platform.WINDOWS, darwin: Platform.MAC, linux: Platform.LINUX }[process.platform];
+  return platform.createTarget(directoryOnly ? ['dir'] : builderTargets[process.platform], Arch[process.arch]);
+}

@@ -168,11 +168,18 @@ export function verifyReleaseEvidence(output, expected, files) {
   verifyRuntimeSbom(readJson(join(output, sbomFile)), manifest, inventory.files);
 }
 
+export function runtimeInventory({ build, stage, plan, graph, files }) {
+  return {
+    package: { name: plan.packageJson.name, version: plan.packageJson.version },
+    installedDependencyPaths: graph.map(({ resolved, integrity, ...component }) => integrity
+      ? { ...component, upstreamNpmArchive: { url: resolved, integrity } } : component),
+    embeddedBrowserComponents: browserComponents(build, stage), schemas: schemaComponents(files),
+    schemaAttribution: metaSchemaAttribution(graph, files),
+  };
+}
+
 export function writeEvidence({ output, build, stage, plan, graph, files, artifact, source, toolchain }) {
-  const identity = { name: plan.packageJson.name, version: plan.packageJson.version };
-  const embedded = browserComponents(build, stage);
-  const schemaFiles = schemaComponents(files);
-  const metaSchemas = metaSchemaAttribution(graph, files);
+  const runtime = runtimeInventory({ build, stage, plan, graph, files });
   const inventory = { version: 1, files };
   const writeJson = (file, value) => {
     const bytes = jsonBytes(value);
@@ -181,11 +188,8 @@ export function writeEvidence({ output, build, stage, plan, graph, files, artifa
   };
   const inventoryDigest = writeJson(fileInventory, inventory);
   const bindings = {
-    version: 1, scope: 'restricted-internal', package: identity, source, toolchain, lockfileSha256: plan.lockSha256,
-    artifact, fileInventory: inventoryDigest,
-    installedDependencyPaths: graph.map(({ resolved, integrity, ...component }) => integrity
-      ? { ...component, upstreamNpmArchive: { url: resolved, integrity } } : component),
-    embeddedBrowserComponents: embedded, schemas: schemaFiles, schemaAttribution: metaSchemas,
+    version: 1, scope: 'restricted-internal', package: runtime.package, source, toolchain, lockfileSha256: plan.lockSha256,
+    artifact, fileInventory: inventoryDigest, ...runtime,
   };
   const sbomDigest = writeJson(sbomFile, makeRuntimeSbom(bindings, files));
   const manifest = { ...bindings, runtimeSbom: sbomDigest };
