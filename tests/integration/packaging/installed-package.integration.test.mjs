@@ -10,10 +10,12 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { createInternalPackage } from '../../../scripts/package-internal.mjs';
-import { collectFiles, limits, readBoundedFile, verifyDigest } from '../../../scripts/release/files.mjs';
+import { collectFiles, limits, verifyDigest } from '../../../scripts/release/files.mjs';
 import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scripts/release/process.mjs';
 import { assets, schemas } from '../../../scripts/release/production.mjs';
 import { verifyInstalledFiles } from './installed-files.mjs';
+import { createResourceEvidence, inspectInstallerState, inspectLauncher, observeInstallation, ownedCleanup,
+  ownMeasuredLauncher, readInstallerUsage, removePartialPrefix, requireInstallExit } from './installer-diagnostics.mjs';
 import { containmentProbe, installerContainment } from './installer-containment.mjs';
 import { exerciseInstalledBrowser } from '../../e2e/installed-studio.mjs';
 import { openBrowser } from '../../e2e/local-chromium.mjs';
@@ -51,6 +53,11 @@ function observe(child, timeout, label) {
   };
   child.stdout.setEncoding('utf8').on('data', (data) => { stdout = push(stdout, data); });
   child.stderr.setEncoding('utf8').on('data', (data) => { stderr = push(stderr, data); });
+  let closed = false;
+  const settlement = new Promise((resolve) => child.once('close', () => {
+    closed = true;
+    resolve();
+  }));
   const result = once(child, 'close').then(([code, signal]) => {
     assert.equal(limit, undefined, label + ' exceeded its ' + limit);
     return { code, signal, stdout, stderr };
@@ -62,9 +69,23 @@ function observe(child, timeout, label) {
   result.then(() => clearTimeout(timer), () => clearTimeout(timer));
   return {
     result,
+    isSettled: () => closed,
     async finish() {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await bounded(result, label + ' did not exit after termination');
+      try {
+        if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      } finally {
+        try {
+          await bounded(settlement, label + ' did not exit after termination');
+        } finally {
+          if (!closed) {
+            child.stdout.destroy();
+            child.stderr.destroy();
+            child.channel?.unref();
+            child.unref();
+          }
+        }
+      }
+      await result;
     },
     async startup() {
       while (!stdout.includes('\n')) {
@@ -125,7 +146,7 @@ function installerPreload(usage, networkEvent, milestone, marker) {
   return 'data:text/javascript,' + encodeURIComponent(source.join('\n'));
 }
 
-function installation(input, outside, registry, id, archive) {
+function installation(input, outside, registry, id, archive, cleanup, report) {
   const attempt = join(outside, id);
   mkdirSync(attempt);
   const prefix = join(attempt, 'install');
@@ -139,79 +160,84 @@ function installation(input, outside, registry, id, archive) {
     verifyDigest(archive, input.manifest.artifact.sha256);
     copyFileSync(archive, localArchive);
   }
-  const usage = join(session, 'usage.json');
   const networkEvent = join(session, 'network-event');
   const containment = installerContainment({ prefix, session, outside });
   const args = ['install', '--prefix', prefix, ...installFlags, '--', localArchive];
-  const spawnContained = (args, label) => {
-    const entry = containment.launch(args);
-    const child = spawn(entry.command, entry.args, { cwd: outside, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    return { child, observed: observe(child, processLimits.installMs, label) };
+  const spawnContained = (args, phase, usage) => {
+    const observed = observeInstallation(() => {
+      const entry = containment.launch(args);
+      return spawn(entry.command, entry.args, { cwd: outside, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    }, {
+      phase, report, readUsage: () => usage ? readInstallerUsage(usage) : null,
+      inspectFailure: () => inspectInstallerState(prefix, cache, packageName, launcherFiles),
+    });
+    cleanup.push(observed);
+    return observed;
   };
-  const start = (args, { milestone, marker } = {}) => {
+  const start = (args, phase, { milestone, marker } = {}) => {
+    const usage = join(session, phase + '-usage.json');
     const preload = installerPreload(usage, networkEvent, milestone, marker);
-    return spawnContained(npmArgs(args, ['--import', preload]), containment.kind + ' npm ' + args[0]);
+    return spawnContained(npmArgs(args, ['--import', preload]), phase, usage);
   };
   const assertOffline = () => assert.ok(!existsSync(networkEvent), 'npm emitted a networking event');
-  const execute = async (args) => {
-    const { observed } = start(args);
-    const { code, stderr } = await observed.result;
-    assertOffline();
-    if (code === 0) return;
-    const logDir = join(cache, '_logs');
-    const log = existsSync(logDir) ? readdirSync(logDir).filter((file) => file.endsWith('-debug-0.log')).sort().at(-1) : undefined;
-    const detail = log && readBoundedFile(join(logDir, log), processLimits.outputBytes).toString('utf8')
-      .split(/\r?\n/u).filter((line) => /(?:ERR_ACCESS_DENIED|permission|resource)/u.test(line)).join('\n');
-    throw Object.assign(new Error(detail || stderr || 'npm installer failed'), { status: code, stderr });
+  const execute = async (args, phase) => {
+    const result = await start(args, phase).result;
+    if (result.termination === 'exited' || result.termination === 'missing-archive') assertOffline();
+    requireInstallExit(phase, result);
+    return result;
   };
   return {
     prefix, pkg, env,
     async preflight() {
       if (windows) return containment.kind;
-      const { observed } = spawnContained(containmentProbe({ prefix, session, outside, registry }), containment.kind + ' preflight');
-      const { code, stderr } = await observed.result;
-      assert.equal(code, 0, containment.kind + ' installer containment unavailable: ' + stderr);
+      const phase = 'containment-preflight';
+      const observed = spawnContained(containmentProbe({ prefix, session, outside, registry }), phase);
+      requireInstallExit(phase, await observed.result);
       return containment.kind;
     },
-    async install() {
+    async install(phase) {
       assert.deepEqual(readdirSync(cache), [], 'Installer must start with an empty isolated cache');
       if (archive === input.artifact) verifyDigest(localArchive, input.manifest.artifact.sha256);
-      const started = Date.now();
-      await execute(args);
+      const started = performance.now();
+      const { usage } = await execute(args, phase);
       verifyDigest(localArchive, input.manifest.artifact.sha256);
-      const { maxRSS, userCPUTime, systemCPUTime } = JSON.parse(readFileSync(usage, 'utf8'));
-      return { ...measure(prefix, cache), wallMs: Date.now() - started, maxRssKiB: maxRSS, cpuMicroseconds: userCPUTime + systemCPUTime };
+      assert.ok(usage, 'Expected valid installer resource observations');
+      return { ...measure(prefix, cache), wallMs: Math.round(performance.now() - started), ...usage };
     },
-    async interrupt(cleanup) {
+    async interrupt() {
       assert.deepEqual(readdirSync(cache), []);
       verifyDigest(localArchive, input.manifest.artifact.sha256);
       const file = input.files.find(({ path }) => path === 'LICENSE');
       assert.ok(file && file.size > 0, 'Expected a nonempty application file as an interruption milestone');
       const path = join(pkg, file.path);
       const marker = join(session, 'materialized');
-      const { child, observed } = start(args, { marker, milestone: { ...file, path, prefix } });
-      cleanup.push(observed.finish);
-      const started = (async () => {
-        while (!existsSync(marker) && child.exitCode === null && child.signalCode === null) await delay(5, undefined, { ref: false });
-        assert.ok(existsSync(marker), 'npm did not reach the application-file materialization gate');
-        assert.ok(child.kill('SIGKILL'), 'npm completed before it could be interrupted');
-        const result = await observed.result;
-        assert.equal(result.signal, 'SIGKILL', 'Expected the interrupted npm process to be terminated');
-        assertOffline();
-        verifyDigest(path, file.sha256);
-        assert.ok(launcherFiles.every((name) => !lstatSync(join(prefix, 'node_modules/.bin', name), { throwIfNoEntry: false })),
-          'The interrupted prefix already contains a launcher shim');
-        return { ...measure(prefix, cache), materializedFile: { path: file.path, size: file.size, sha256: file.sha256 } };
-      })();
-      return bounded(started, 'npm did not enter the ordinary install phase', processLimits.installMs);
+      const observed = start(args, 'controlled-interruption', { marker, milestone: { ...file, path, prefix } });
+      let completed = false;
+      observed.result.then(() => { completed = true; });
+      while (!completed && !existsSync(marker)) await delay(5, undefined, { ref: false });
+      if (!observed.interrupt()) {
+        requireInstallExit('controlled-interruption', await observed.result);
+        assert.fail('npm stopped before the application-file materialization gate');
+      }
+      const result = await observed.result;
+      assert.equal(result.termination, 'controlled-interruption');
+      assert.equal(result.exitSignal, 'SIGKILL', 'Expected the interrupted npm process to be terminated');
+      assert.ok(result.settled, 'Expected the interrupted npm process to settle');
+      assertOffline();
+      verifyDigest(path, file.sha256);
+      assert.ok(launcherFiles.every((name) => !lstatSync(join(prefix, 'node_modules/.bin', name), { throwIfNoEntry: false })),
+        'The interrupted prefix already contains a launcher shim');
+      return { ...measure(prefix, cache), materializedFile: { path: file.path, size: file.size, sha256: file.sha256 } };
     },
     removePartial() {
-      assert.equal(dirname(realpathSync(attempt)), outside, 'Expected an owned sibling installation');
-      rmSync(attempt, { recursive: true, maxRetries: 5, retryDelay: 100 });
-      assert.ok(!existsSync(attempt));
+      removePartialPrefix(() => {
+        assert.equal(dirname(realpathSync(attempt)), outside, 'Expected an owned sibling installation');
+        rmSync(attempt, { recursive: true, maxRetries: 5, retryDelay: 100 });
+        assert.ok(!existsSync(attempt));
+      }, report);
     },
-    async remove() {
-      await execute(['uninstall', '--prefix', prefix, ...installFlags, packageName]);
+    async remove(phase) {
+      await execute(['uninstall', '--prefix', prefix, ...installFlags, packageName], phase);
       assert.ok(!lstatSync(pkg, { throwIfNoEntry: false }));
       assert.ok(launcherFiles.every((name) => !lstatSync(join(prefix, 'node_modules/.bin', name), { throwIfNoEntry: false })));
       return measure(prefix, cache);
@@ -292,7 +318,7 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
     cwd: outside, env: install.env, windowsHide: true, stdio: windows ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
   });
   const observed = observe(child, 4 * runtimeMs, 'Installed Studio');
-  cleanup.push(observed.finish);
+  cleanup.push(observed);
   const url = await bounded(observed.startup(), 'Studio did not announce a listening URL');
   const types = ['text/html', 'text/javascript', 'text/css', 'text/plain'];
   for (const [index, path] of assets.entries()) {
@@ -340,15 +366,12 @@ async function browserJourney(t, cleanup, install, cwd, workspace, label, exerci
   // Own the installed Node process directly. Killing cmd.exe does not terminate its children.
   const studio = await launchMeasuredStudio(cleanup, install, cwd, workspace, label, 65_000);
   const runScenario = (args) => JSON.parse(cliProcess(install, cwd, ['run', workspace, ...args]));
-  try {
-    const ports = await exercise(t, studio.launch, workspace, runScenario);
-    const shutdown = await studio.close();
-    for (const endpoint of ports) await verifyPortClosed(endpoint);
-    t.diagnostic(JSON.stringify({ installedBrowserShutdown: shutdown,
-      shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
-  } finally {
-    await studio.cleanup();
-  }
+  // The registered teardown handles failures without replacing the journey's error.
+  const ports = await exercise(t, studio.launch, workspace, runScenario);
+  const shutdown = await studio.close();
+  for (const endpoint of ports) await verifyPortClosed(endpoint);
+  t.diagnostic(JSON.stringify({ installedBrowserShutdown: shutdown,
+    shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
 }
 
 async function installedRecovery(t, url, workspace) {
@@ -386,19 +409,11 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
   const observed = observe(child, deadline, 'Installed Studio launcher');
   observed.result.catch(() => {});
   const samples = [];
-  let latestNetwork;
-  child.on('message', ({ sample, network }) => {
+  child.on('message', ({ sample }) => {
     if (sample) samples.push({ ...sample, receivedAt: performance.now() });
-    if (network) latestNetwork = network;
   });
-  const inspect = async () => {
-    latestNetwork = undefined;
-    await new Promise((resolve, reject) => child.send('inspect', (error) => error ? reject(error) : resolve()));
-    const end = performance.now() + 3_000;
-    while (!latestNetwork && performance.now() < end) await delay(10);
-    assert.ok(latestNetwork, 'The launcher did not report connection counts');
-    return latestNetwork;
-  };
+  let inspection = 0;
+  const inspect = () => inspectLauncher(child, ++inspection);
   const recordSamples = () => {
     const samplesFile = process.env.STUDIO_PACKAGING_RESOURCE_SAMPLES;
     if (resourceQualification && samplesFile) {
@@ -407,29 +422,18 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
     }
   };
   let launch;
-  let cleaning;
-  const clean = () => cleaning ??= (async () => {
-    if (!child.pid) return observed.finish();
-    let listening = [];
-    try {
-      if (child.connected && child.exitCode === null && child.signalCode === null) {
-        listening = (await inspect()).listeners.filter(({ stopped }) => !stopped);
-      }
-    } finally {
-      try { await observed.finish(); }
-      finally {
-        await assertProcessesExited(new Set([child.pid]));
-        if (launch) await verifyPortClosed(launch.origin);
-        await Promise.all(listening.map(({ port }) => verifyPortClosed('http://127.0.0.1:' + port)));
-        recordSamples();
-      }
-    }
-    return { launcherVerifiedExited: true, portsVerifiedClosed: listening.length };
-  })();
-  cleanup.push(clean);
+  const ownership = ownMeasuredLauncher({
+    child, observed, inspect, recordSamples,
+    async verify(ports) {
+      await assertProcessesExited(new Set([child.pid]));
+      if (launch) await verifyPortClosed(launch.origin);
+      await Promise.all(ports.map((port) => verifyPortClosed('http://127.0.0.1:' + port)));
+    },
+  });
+  cleanup.push(ownership);
   launch = await bounded(observed.startup(), 'Studio did not announce a listening URL');
   return {
-    launch, launchMs: performance.now() - started, started, snapshot: () => [...samples], inspect, cleanup: clean,
+    launch, launchMs: performance.now() - started, started, snapshot: () => [...samples], inspect, cleanup: ownership.finish,
     async close() {
       const start = performance.now();
       if (windows) child.send('SIGINT');
@@ -448,8 +452,8 @@ async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, dea
       const controlPortClosureCheckMs = performance.now() - checking;
       await assertProcessesExited(new Set([child.pid]));
       // The PID and port leave our ownership after verification and can be reused before suite teardown.
+      ownership.releaseGracefully();
       recordSamples();
-      cleaning = Promise.resolve({ launcherVerifiedExited: true, portsVerifiedClosed: 1 });
       return { launcherShutdownMs, controlPortClosureCheckMs,
         launcherVerifiedExited: true, listenersClosed: network.listeners.length,
         serverConnectionsAccepted: network.listeners.reduce((count, { accepted }) => count + accepted, 0),
@@ -465,19 +469,28 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     const input = createInternalPackage();
     const cleanup = [];
     let outside;
-    t.after(async () => {
-      const results = await Promise.allSettled(cleanup.map((finish) => finish()));
-      const failures = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
-      for (const directory of [outside, input.output]) {
-        if (!directory) continue;
-        try {
-          rmSync(directory, { recursive: true, maxRetries: 5, retryDelay: 100 });
-        } catch (error) {
-          failures.push(error);
-        }
-      }
-      if (failures.length) throw new AggregateError(failures, 'Packaging test cleanup failed');
-    });
+    let closeRegistry;
+    let appendEvidence;
+    function report(stage, record) {
+      const line = JSON.stringify({ stage, archiveSha256: input.manifest.artifact.sha256, ...record });
+      t.diagnostic(line);
+      appendEvidence?.(line);
+    }
+    const reportInstaller = (record) => report('installer diagnostic', record);
+    t.after(() => ownedCleanup({
+      processes: cleanup, sentinel: closeRegistry, directories: [outside, input.output], report: reportInstaller,
+      remove: (directory) => {
+        rmSync(directory, { recursive: true, maxRetries: 5, retryDelay: 100 });
+        assert.ok(!existsSync(directory));
+      },
+    }));
+    const requestedEvidence = process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE;
+    if (resourceQualification && requestedEvidence) {
+      assert.deepEqual(input.manifest.source, {
+        commit: process.env.STUDIO_PACKAGING_EXPECTED_COMMIT, tree: process.env.STUDIO_PACKAGING_EXPECTED_TREE,
+      });
+      appendEvidence = createResourceEvidence(requestedEvidence);
+    }
     const parent = realpathSync(process.env.STUDIO_PACKAGING_INSTALL_PARENT ?? tmpdir());
     outside = mkdtempSync(join(parent, 'studio-install-'));
     const fromRepo = relative(dirname(dirname(input.output)), outside);
@@ -491,11 +504,10 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     // The test uses an ephemeral unprivileged consumer directory and a local registry sentinel.
     registry.listen(0, '127.0.0.1');
     let registryClosed;
-    const closeRegistry = () => registryClosed ??= bounded(new Promise((resolve, reject) => {
+    closeRegistry = () => registryClosed ??= bounded(new Promise((resolve, reject) => {
       registry.close((error) => error ? reject(error) : resolve());
       registry.closeAllConnections();
     }), 'Installer registry sentinel did not close');
-    cleanup.push(closeRegistry);
     await once(registry, 'listening');
     const registryUrl = 'http://127.0.0.1:' + registry.address().port + '/';
     const sentinel = await fetch(registryUrl, { headers: { connection: 'close' }, signal: AbortSignal.timeout(runtimeMs) });
@@ -509,10 +521,10 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       if (dirname(ancestor) === ancestor) break;
     }
     const archive = input.artifact;
-    const setup = (id, file = archive) => installation(input, outside, registryUrl, id, file);
+    const setup = (id, file = archive) => installation(input, outside, registryUrl, id, file, cleanup, reportInstaller);
     const previous = setup('previous-0.1.0');
     const containment = await previous.preflight();
-    const initial = await previous.install();
+    const initial = await previous.install('initial-install');
     const { examples: originalExamples, permissions: initialPermissions } = verifyInstalledFiles(input, previous);
     shim(previous);
     const user = join(cwd, 'user workspaces');
@@ -521,18 +533,6 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     const typed = join(user, 'typed-replay');
     assert.deepEqual(installedSchemas(previous, cwd), input.manifest.schemas.map(({ sha256 }) => sha256));
     if (resourceQualification) {
-      const evidence = process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE;
-      if (evidence) {
-        assert.deepEqual(input.manifest.source, {
-          commit: process.env.STUDIO_PACKAGING_EXPECTED_COMMIT, tree: process.env.STUDIO_PACKAGING_EXPECTED_TREE,
-        });
-        writeFileSync(evidence, '', { flag: 'wx' });
-      }
-      const report = (stage, record) => {
-        const line = JSON.stringify({ stage, archiveSha256: input.manifest.artifact.sha256, ...record });
-        t.diagnostic(line);
-        if (evidence) appendFileSync(evidence, line + '\n');
-      };
       const sbom = JSON.parse(readFileSync(join(input.verified, input.manifest.runtimeSbom.file), 'utf8'));
       const external = input.manifest.installedDependencyPaths.filter(({ kind }) => kind === 'external');
       report('installed archive verified', {
@@ -549,7 +549,7 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
       await measureInstalledResources(t, checkout, cwd, input.manifest,
         (workspace, label) => launchMeasuredStudio(cleanup, previous, cwd, workspace, label), report);
       assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
-      await previous.remove();
+      await previous.remove('uninstall-previous');
       await closeRegistry();
       assert.deepEqual({ installerConnections, installerRequests }, { installerConnections: 0, installerRequests: 0 });
       assert.deepEqual(collectFiles(user), originalExamples);
@@ -590,25 +590,25 @@ test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, 
     }
 
     const fail = setup('failed-sibling', join(cwd, 'missing.tgz'));
-    await assert.rejects(fail.install, (error) => Number.isInteger(error.status) && error.status !== 0 && /ENOENT/u.test(error.stderr));
+    await assert.rejects(() => fail.install('expected-failed-sibling'), { termination: 'missing-archive' });
     shim(previous);
     const interrupted = setup('interrupted-sibling');
-    const partial = await interrupted.interrupt(cleanup);
+    const partial = await interrupted.interrupt();
     shim(previous);
     interrupted.removePartial();
     shim(previous);
     const next = setup('next-0.1.0');
-    const sibling = await next.install();
+    const sibling = await next.install('new-sibling-install');
     assert.deepEqual(verifyInstalledFiles(input, next).permissions, initialPermissions);
     shim(next);
     shim(previous);
-    const removed = await next.remove();
+    const removed = await next.remove('uninstall-sibling');
     const reinstall = setup('reinstalled-0.1.0');
-    const recovered = await reinstall.install();
+    const recovered = await reinstall.install('reinstall');
     assert.deepEqual(verifyInstalledFiles(input, reinstall).permissions, initialPermissions);
     shim(reinstall);
-    await previous.remove();
-    await reinstall.remove();
+    await previous.remove('uninstall-previous');
+    await reinstall.remove('uninstall-reinstall');
     assert.deepEqual(collectFiles(user), originalExamples);
     await closeRegistry();
     assert.equal(installerRequests, 0);

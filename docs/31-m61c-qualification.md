@@ -35,7 +35,7 @@ The production closure contains five private runtime modules, 48 external distri
 
 ### Installed resource results
 
-All profiles used Node.js 22.21.0, npm 10.9.4, Chromium 159.0.815.6 and normal OS file caching. The runner job logs retain the raw profile and sample summaries.
+All profiles used Node.js 22.21.0, npm 10.9.4, Chromium 159.0.8154.6 and normal OS file caching. The runner job logs retain the raw profile and sample summaries.
 
 | Profile | OS release | CPU | Logical CPUs | Host memory (bytes) | Reported filesystem type | Job |
 |---|---|---|---:|---:|---:|---|
