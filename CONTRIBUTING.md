@@ -2,7 +2,7 @@
 
 ## Development runtime
 
-Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 (supported range: `>=22.21.0 <23.0.0`). Verify dependency compatibility using package metadata and applicable tests. Changes to the Node.js major version require explicit maintainer approval and a documented architecture decision. Use Node.js 22.21.0 and its bundled npm 10.9.4 for development. Follow the [verified installation steps](README.md#development-prerequisites).
+Node.js 22 is mandatory for development, testing, builds, CI/CD and production runtime. The minimum is 22.21.0 (supported range `>=22.21.0 <23.0.0`). Verify dependency compatibility using package metadata and applicable tests. Changes to the Node.js major version require explicit maintainer approval and a documented architecture decision. Use Node.js 22.21.0 and its bundled npm 10.9.4 for development. Follow the [verified installation steps](#code-quality).
 
 ## Contributions
 
@@ -13,11 +13,18 @@ Use the README and engineering specifications as the source of product context. 
 After confirming the active Node.js and npm versions, run these commands from the repository root.
 
 ```sh
+node --version
+node -p "process.execPath"
+npm --version
+npm version --json
 npm run check:runtime
 npm run check:toolchain
 npm ci --ignore-scripts --no-audit
+npm ls --all
 npm run verify
 ```
+
+PowerShell can invoke the npm command shim as `npm.cmd`. Run the runtime guard explicitly before installation because `--ignore-scripts` skips the `preinstall` hook.
 
 Use `npm test` for the complete test suite with a fresh build. For a narrower run, `test:foundation` and `test:quality` can run before a build. Run `npm run build -- --force` before invoking `test:unit`, `test:integration` or `test:types` individually. `test:model` builds and runs the model unit and type tests. `test:coverage` builds and reports coverage from the model unit tests. Run a specific test file using `node --test path/to/file.test.mjs` after satisfying its build prerequisites. [Discovery and test conventions](docs/11-delivery.md#test-architecture)
 

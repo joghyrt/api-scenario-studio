@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { release, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -15,6 +15,11 @@ import { isolatedEnvironment, npmArgs, processLimits, run } from '../../../scrip
 import { assets, schemas } from '../../../scripts/release/production.mjs';
 import { verifyInstalledFiles } from './installed-files.mjs';
 import { containmentProbe, installerContainment } from './installer-containment.mjs';
+import { exerciseInstalledBrowser } from '../../e2e/installed-studio.mjs';
+import { openBrowser } from '../../e2e/local-chromium.mjs';
+import { exerciseSaveRecovery } from '../../e2e/save-recovery.mjs';
+import { measureInstalledResources } from './installed-resources.mjs';
+import { assertProcessesExited, trackBrowser } from './browser-processes.mjs';
 
 const packageName = 'api-scenario-studio';
 const runtimeMs = 10_000;
@@ -24,6 +29,7 @@ const windows = process.platform === 'win32';
 const launcherFiles = windows ? ['studio', 'studio.cmd', 'studio.ps1'] : ['studio'];
 const control = '/api/v1';
 const replayFingerprint = '486ecb1a43b41e0ddfaa566131fbd23ea9fdc5e9d289d63117febbb5b02468f3';
+const resourceQualification = process.env.STUDIO_PACKAGING_RESOURCES === '1';
 
 function bounded(promise, message, ms = runtimeMs) {
   return Promise.race([promise, delay(ms, undefined, { ref: false }).then(() => assert.fail(message))]);
@@ -65,7 +71,8 @@ function observe(child, timeout, label) {
         const ended = await Promise.race([result, delay(10)]);
         assert.equal(ended, undefined, label + ' exited before listening');
       }
-      const url = new URL(stdout.split('\n')[0].trim());
+      const url = URL.parse(stdout.split('\n')[0].trim());
+      assert.ok(url, label + ' did not announce a valid URL');
       assert.equal(url.hostname, '127.0.0.1');
       assert.equal(url.protocol, 'http:');
       return url;
@@ -237,7 +244,9 @@ function runtimePreload() {
     "  assert.equal(host, '127.0.0.1', 'Installed Studio attempted non-loopback networking');",
     '  return connect.call(this, first, ...rest);',
     '};',
-    "if (process.send) process.once('message', () => { process.disconnect(); process.emit('SIGTERM'); });",
+    "if (process.send) process.on('message', (message) => {",
+    "  if (message === 'SIGINT' || message === 'SIGTERM') { process.disconnect(); process.emit(message); }",
+    '});',
   ].join('\n');
   return ['--import', 'data:text/javascript,' + encodeURIComponent(source)];
 }
@@ -316,7 +325,7 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
   await request(endpoints[1], '/payments', 503, { method: 'POST' });
   await request(endpoints[1], '/payments', 200, { method: 'POST' });
   for (const id of ['catalog', 'payments']) await request(url, control + '/services/' + id + '/stop', 200, change);
-  if (windows) child.send('stop');
+  if (windows) child.send('SIGTERM');
   else assert.ok(child.kill('SIGTERM'));
   const settled = await bounded(observed.result, 'Installed Studio did not shut down');
   assert.deepEqual({ ...settled, stdout: '' }, { code: 0, signal: null, stdout: '', stderr: '' });
@@ -327,8 +336,132 @@ async function studioJourney(cleanup, install, outside, workspace, expectedFiles
   assert.deepEqual(collectFiles(workspace), expectedFiles);
 }
 
-test('verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes',
-  { timeout: 480_000 }, async (t) => {
+async function browserJourney(t, cleanup, install, cwd, workspace, label, exercise) {
+  // Own the installed Node process directly. Killing cmd.exe does not terminate its children.
+  const studio = await launchMeasuredStudio(cleanup, install, cwd, workspace, label, 65_000);
+  const runScenario = (args) => JSON.parse(cliProcess(install, cwd, ['run', workspace, ...args]));
+  try {
+    const ports = await exercise(t, studio.launch, workspace, runScenario);
+    const shutdown = await studio.close();
+    for (const endpoint of ports) await verifyPortClosed(endpoint);
+    t.diagnostic(JSON.stringify({ installedBrowserShutdown: shutdown,
+      shutdown: windows ? 'Windows test-triggered SIGINT handler' : 'SIGINT' }));
+  } finally {
+    await studio.cleanup();
+  }
+}
+
+async function installedRecovery(t, url, workspace) {
+  let browserProcesses;
+  const { page, unexpected } = await openBrowser(t, url.origin, (browser) => {
+    browserProcesses = trackBrowser(browser);
+    t.after(() => browserProcesses.close());
+  });
+  try {
+    await exerciseSaveRecovery(page, unexpected, url.origin, url.href, workspace);
+    const files = collectFiles(workspace);
+    assert.ok(files.every(({ path }) => path !== '.studio-local/writer-v1.lock' && !path.includes('.studio-save-')));
+    t.diagnostic(JSON.stringify({ conflictAndLostReceiptRecovered: true, writerMarkerAbsent: true, saveStagesAbsent: true,
+      ...await browserProcesses.close() }));
+    return [];
+  } finally {
+    await browserProcesses.close();
+  }
+}
+
+function verifyPortClosed(endpoint) {
+  return assert.rejects(fetch(endpoint, { signal: AbortSignal.timeout(runtimeMs) }),
+    (error) => error.cause?.code === 'ECONNREFUSED');
+}
+
+async function launchMeasuredStudio(cleanup, install, cwd, workspace, label, deadline = 90_000) {
+  const finalReport = join(cwd, label + '-network.json');
+  const probe = new URL('./resource-probe.mjs', import.meta.url).href;
+  const started = performance.now();
+  const child = spawn(process.execPath, [...runtimePreload(), '--import', probe,
+    join(install.pkg, 'bin/studio.mjs'), 'ui', workspace], {
+    cwd, env: { ...install.env, STUDIO_RESOURCE_PROBE_FINAL: finalReport },
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  });
+  const observed = observe(child, deadline, 'Installed Studio launcher');
+  observed.result.catch(() => {});
+  const samples = [];
+  let latestNetwork;
+  child.on('message', ({ sample, network }) => {
+    if (sample) samples.push({ ...sample, receivedAt: performance.now() });
+    if (network) latestNetwork = network;
+  });
+  const inspect = async () => {
+    latestNetwork = undefined;
+    await new Promise((resolve, reject) => child.send('inspect', (error) => error ? reject(error) : resolve()));
+    const end = performance.now() + 3_000;
+    while (!latestNetwork && performance.now() < end) await delay(10);
+    assert.ok(latestNetwork, 'The launcher did not report connection counts');
+    return latestNetwork;
+  };
+  const recordSamples = () => {
+    const samplesFile = process.env.STUDIO_PACKAGING_RESOURCE_SAMPLES;
+    if (resourceQualification && samplesFile) {
+      appendFileSync(samplesFile, JSON.stringify({ label, samples: samples.map(({ receivedAt, ...sample }) =>
+        ({ ...sample, receivedAfterSpawnMs: receivedAt - started })) }) + '\n');
+    }
+  };
+  let launch;
+  let cleaning;
+  const clean = () => cleaning ??= (async () => {
+    if (!child.pid) return observed.finish();
+    let listening = [];
+    try {
+      if (child.connected && child.exitCode === null && child.signalCode === null) {
+        listening = (await inspect()).listeners.filter(({ stopped }) => !stopped);
+      }
+    } finally {
+      try { await observed.finish(); }
+      finally {
+        await assertProcessesExited(new Set([child.pid]));
+        if (launch) await verifyPortClosed(launch.origin);
+        await Promise.all(listening.map(({ port }) => verifyPortClosed('http://127.0.0.1:' + port)));
+        recordSamples();
+      }
+    }
+    return { launcherVerifiedExited: true, portsVerifiedClosed: listening.length };
+  })();
+  cleanup.push(clean);
+  launch = await bounded(observed.startup(), 'Studio did not announce a listening URL');
+  return {
+    launch, launchMs: performance.now() - started, started, snapshot: () => [...samples], inspect, cleanup: clean,
+    async close() {
+      const start = performance.now();
+      if (windows) child.send('SIGINT');
+      else assert.ok(child.kill('SIGINT'));
+      const { code, signal, stderr } = await bounded(observed.result, 'Studio launcher did not shut down');
+      const launcherShutdownMs = performance.now() - start;
+      assert.equal(code, 0);
+      assert.equal(signal, null);
+      assert.equal(stderr.length, 0);
+      const network = JSON.parse(readFileSync(finalReport, 'utf8'));
+      assert.ok(network.listeners.length >= 1);
+      assert.ok(network.listeners.every(({ stopped, accepted, closed }) => stopped && accepted === closed));
+      assert.equal(network.clients.attempts, network.clients.closed);
+      const checking = performance.now();
+      await verifyPortClosed(launch.origin);
+      const controlPortClosureCheckMs = performance.now() - checking;
+      await assertProcessesExited(new Set([child.pid]));
+      // The PID and port leave our ownership after verification and can be reused before suite teardown.
+      recordSamples();
+      cleaning = Promise.resolve({ launcherVerifiedExited: true, portsVerifiedClosed: 1 });
+      return { launcherShutdownMs, controlPortClosureCheckMs,
+        launcherVerifiedExited: true, listenersClosed: network.listeners.length,
+        serverConnectionsAccepted: network.listeners.reduce((count, { accepted }) => count + accepted, 0),
+        serverConnectionsClosed: network.listeners.reduce((count, { closed }) => count + closed, 0),
+        clientConnections: network.clients };
+    },
+  };
+}
+
+const qualificationName = resourceQualification ? 'verified installed product resource workloads'
+  : 'verified internal package installs offline, runs outside the monorepo, and recovers in sibling prefixes';
+test(qualificationName, { timeout: resourceQualification ? 720_000 : 480_000 }, async (t) => {
     const input = createInternalPackage();
     const cleanup = [];
     let outside;
@@ -387,6 +520,43 @@ test('verified internal package installs offline, runs outside the monorepo, and
     const checkout = join(user, 'checkout');
     const typed = join(user, 'typed-replay');
     assert.deepEqual(installedSchemas(previous, cwd), input.manifest.schemas.map(({ sha256 }) => sha256));
+    if (resourceQualification) {
+      const evidence = process.env.STUDIO_PACKAGING_RESOURCE_EVIDENCE;
+      if (evidence) {
+        assert.deepEqual(input.manifest.source, {
+          commit: process.env.STUDIO_PACKAGING_EXPECTED_COMMIT, tree: process.env.STUDIO_PACKAGING_EXPECTED_TREE,
+        });
+        writeFileSync(evidence, '', { flag: 'wx' });
+      }
+      const report = (stage, record) => {
+        const line = JSON.stringify({ stage, archiveSha256: input.manifest.artifact.sha256, ...record });
+        t.diagnostic(line);
+        if (evidence) appendFileSync(evidence, line + '\n');
+      };
+      const sbom = JSON.parse(readFileSync(join(input.verified, input.manifest.runtimeSbom.file), 'utf8'));
+      const external = input.manifest.installedDependencyPaths.filter(({ kind }) => kind === 'external');
+      report('installed archive verified', {
+        source: input.manifest.source, toolchain: input.manifest.toolchain,
+        compressedBytes: input.manifest.artifact.bytes, inflatedBytes: input.manifest.artifact.inflatedBytes,
+        files: input.files.length, externalPaths: external.length,
+        externalDistributions: new Set(external.map(({ name, version }) => name + '@' + version)).size,
+        shims: initialPermissions.shims.length, fileInventorySha256: input.manifest.fileInventory.sha256,
+        runtimeSbomSha256: input.manifest.runtimeSbom.sha256,
+        sbomComponents: sbom.components.length,
+        sbomEdges: sbom.dependencies.reduce((sum, { dependsOn }) => sum + dependsOn.length, 0),
+        verifiedArchiveSbomAndChecksums: true, containment, installerDeadlineMs: processLimits.installMs,
+      });
+      await measureInstalledResources(t, checkout, cwd, input.manifest,
+        (workspace, label) => launchMeasuredStudio(cleanup, previous, cwd, workspace, label), report);
+      assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
+      await previous.remove();
+      await closeRegistry();
+      assert.deepEqual({ installerConnections, installerRequests }, { installerConnections: 0, installerRequests: 0 });
+      assert.deepEqual(collectFiles(user), originalExamples);
+      report('integrity and cleanup', { installedExamplesUnchanged: true, userExamplesUnchanged: true,
+        installerConnections, installerRequests, installerRemoved: true });
+      return;
+    }
 
     const result = JSON.parse(cliProcess(previous, cwd, ['run', checkout, '--scenario', 'checkout-recovery']));
     assert.equal(result.status, 'passed');
@@ -404,6 +574,20 @@ test('verified internal package installs offline, runs outside the monorepo, and
     const checkoutFiles = originalExamples.filter(({ path }) => path.startsWith('checkout/'))
       .map((file) => ({ ...file, path: file.path.slice('checkout/'.length) }));
     await studioJourney(cleanup, previous, cwd, checkout, checkoutFiles);
+    if (process.env.STUDIO_PACKAGING_BROWSER === '1') {
+      const browserCheckout = join(cwd, 'browser checkout');
+      cpSync(checkout, browserCheckout, { recursive: true, errorOnExist: true });
+      // Reproduce the accepted M4.2 replay inputs without changing either maintained example.
+      const paymentsPath = join(browserCheckout, 'services/payments.json');
+      const payments = JSON.parse(readFileSync(paymentsPath, 'utf8'));
+      payments.rules[0].response.delayMs = 900;
+      writeFileSync(paymentsPath, JSON.stringify(payments));
+      await browserJourney(t, cleanup, previous, cwd, browserCheckout, 'browser', exerciseInstalledBrowser);
+      const recoveryCheckout = join(cwd, 'recovery checkout');
+      cpSync(checkout, recoveryCheckout, { recursive: true, errorOnExist: true });
+      await browserJourney(t, cleanup, previous, cwd, recoveryCheckout, 'recovery', installedRecovery);
+      assert.deepEqual(collectFiles(join(previous.pkg, 'examples')), originalExamples);
+    }
 
     const fail = setup('failed-sibling', join(cwd, 'missing.tgz'));
     await assert.rejects(fail.install, (error) => Number.isInteger(error.status) && error.status !== 0 && /ENOENT/u.test(error.stderr));

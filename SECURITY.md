@@ -1,6 +1,6 @@
 # Security policy
 
-API Scenario Studio is developing its Workspace v1 storage layer. On 2026-12-01, the M0.07b check of the GitHub repository API confirmed that private vulnerability reporting is enabled.
+API Scenario Studio runs its core features offline against trusted local workspaces. Control and mock traffic use separate IPv4 loopback listeners. Treat Studio's one-time launch link and session tokens as secrets. The 0.1.0 packaging evidence covers restricted internal use. [Internal installation scope](docs/release/installation.md)
 
 Open the repository's [Security Advisories page](https://github.com/joghyrt/api-scenario-studio/security/advisories) and choose **Report a vulnerability** to submit a private report. Keep vulnerability details, credentials, private payloads and personal data out of public issues.
 

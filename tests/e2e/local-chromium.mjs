@@ -21,3 +21,33 @@ export async function launchLocalChromium() {
   }
   return browser;
 }
+
+export async function openBrowser(t, origin, own = (browser) => t.after(() => browser.close())) {
+  const browser = await launchLocalChromium();
+  own(browser);
+  const context = await browser.newContext({
+    serviceWorkers: 'block',
+    viewport: { width: 1440, height: 900 },
+    colorScheme: 'dark',
+  });
+  const errors = [];
+  const unexpected = [];
+  const seen = [];
+  await context.route('**/*', async (route) => {
+    if (new URL(route.request().url()).origin === origin) await route.continue();
+    else {
+      unexpected.push('Unexpected browser HTTP origin');
+      await route.abort();
+    }
+  });
+  await context.routeWebSocket('**/*', async (socket) => {
+    unexpected.push('Unexpected browser WebSocket');
+    await socket.close();
+  });
+  const page = await context.newPage();
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.type()); });
+  page.on('pageerror', () => { errors.push('pageerror'); });
+  page.on('request', (request) => { seen.push(request); });
+  page.setDefaultTimeout(7_500);
+  return { browser, page, context, seen, errors, unexpected };
+}
