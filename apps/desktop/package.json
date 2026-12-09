@@ -1,0 +1,17 @@
+{
+  "name": "@api-scenario-studio/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.21.0 <23.0.0"
+  },
+  "devDependencies": {
+    "@api-scenario-studio/control-server": "0.1.0",
+    "@api-scenario-studio/storage": "0.1.0",
+    "@api-scenario-studio/validation": "0.1.0",
+    "@types/node": "22.20.7",
+    "electron": "45.6.1"
+  }
+}

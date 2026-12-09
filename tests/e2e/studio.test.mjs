@@ -580,6 +580,58 @@ test('Studio activates editing, keeps exact admitted values and reconciles a los
   assert.deepEqual(unexpected, []);
 });
 
+test('desktop departure reads the latest draft and blocks an in-flight save', { timeout: 25_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-departure-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(checkout, directory, { recursive: true });
+  const { page, server } = await openFixture(t, directory);
+  await page.addInitScript(() => {
+    globalThis.studioDesktop = {
+      theme: async () => 'system',
+      onSettings: () => () => {},
+      onDeparture(read) {
+        globalThis.readDeparture = read;
+        return () => { delete globalThis.readDeparture; };
+      },
+    };
+  });
+  const departure = () => page.evaluate(() => globalThis.readDeparture());
+  await page.goto(server.launchUrl);
+  await page.getByRole('navigation').getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('button', { name: 'Edit definition' }).click();
+  await page.getByRole('button', { name: 'Activate editing' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Activate editing' }).click();
+  const body = page.getByRole('textbox', { name: 'Body JSON', exact: true });
+  const original = JSON.parse(await body.inputValue());
+  assert.equal(await departure(), 'clean');
+  // Preparation leaves the editor live. Only the final departure requests its state.
+  await body.fill(JSON.stringify({ ...original, priceMinor: 1399 }));
+  assert.equal(await departure(), 'draft');
+  await body.fill(JSON.stringify({ ...original, priceMinor: 1499 }));
+  assert.equal(await departure(), 'draft');
+  assert.equal(JSON.parse(await body.inputValue()).priceMinor, 1499);
+
+  const savePath = server.origin + '/api/v1/services/catalog/definition';
+  const admitted = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route(savePath, async (route) => {
+    if (route.request().method() !== 'PUT') { await route.continue(); return; }
+    admitted.resolve();
+    await release.promise;
+    await route.abort();
+  });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await admitted.promise;
+  assert.equal(await departure(), 'saving');
+  release.resolve();
+  await page.getByText('Save outcome unknown. Check the attempt receipt or refresh and review the current definition.').waitFor();
+  await page.waitForFunction(() => globalThis.readDeparture() === 'uncertain', undefined, { timeout: 5_000 });
+  assert.equal(await departure(), 'uncertain');
+  assert.equal(JSON.parse(await body.inputValue()).priceMinor, 1499);
+});
+
 test('Studio keeps incomplete form input, confirms data loss, and links diagnostics to fields or exact JSON', { timeout: 55_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'studio-editor-input-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

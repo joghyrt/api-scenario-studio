@@ -8,6 +8,7 @@
 *.avif binary
 *.gif binary
 *.ico binary
+*.icns binary
 *.jpg binary
 *.jpeg binary
 *.pdf binary

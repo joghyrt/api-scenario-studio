@@ -33,7 +33,7 @@ const vendorDevelopmentDir = /^(?:\.github|\.vscode|__tests__|test|tests|spec|be
 const vendorDevelopmentFile = /^(?:\.eslintrc(?:\..*)?|\.taprc|\.gitignore|\.npmignore|\.npmrc|(?:bench(?:mark)?|test)\.[cm]?js)$/i;
 const installScripts = ['preinstall', 'install', 'postinstall'];
 const licenses = ['MIT', 'BSD-3-Clause', 'ISC'];
-const reviewedLockSha256 = '9dff4ef5fd2a39f24486fb6202d7ed8156d8689c7f0f9c64462e5370323de3a1';
+const reviewedRuntimeEntriesSha256 = 'a6eb482fc998cb09be564630730425e769851ff8e3912a82fe7c6b89d90b23e1';
 
 function copyOrdinary(from, to, mode = 0o644) {
   const stat = lstatSync(from);
@@ -54,16 +54,21 @@ function vendorDestination(path) {
 }
 
 export function productionPlan(source) {
-  const sourceLock = join(source, 'package-lock.json');
-  assert.equal(sha256(readFileSync(sourceLock)), reviewedLockSha256, 'The root lockfile differs from the M6.1a reviewed lockfile');
-  const lock = readJson(sourceLock);
+  const lockBytes = readFileSync(join(source, 'package-lock.json'));
+  const lock = JSON.parse(lockBytes.toString('utf8'));
+  const runtimeEntries = Object.entries(lock.packages).filter(([, entry]) => entry.integrity && !entry.dev);
+  assert.equal(sha256(JSON.stringify(runtimeEntries)), reviewedRuntimeEntriesSha256,
+    'The production lock entries differ from the M6.1a reviewed closure');
   const root = readJson(join(source, 'package.json'));
   const cli = readJson(join(source, 'apps/cli/package.json'));
   assert.equal(root.name, 'api-scenario-studio');
   assert.equal(root.version, cli.version);
   assert.equal(root.engines.node, cli.engines.node);
   assert.deepEqual(cli.bin, { studio: './bin/studio.mjs' });
-  assert.deepEqual(root.overrides, { 'fast-json-stringify': '7.3.11' });
+  assert.deepEqual(root.overrides, {
+    'fast-json-stringify': '7.3.11',
+    'node-gyp@12.4.0': { tar: '8.1.5' },
+  });
 
   const dependencies = {};
   const components = new Map();
@@ -80,8 +85,7 @@ export function productionPlan(source) {
     const packageJson = { name, version, private: true, type, license, engines, exports, types, dependencies: runtime };
     components.set(path, { name, version, license, path, sourcePath, packageJson, kind: 'private' });
   }
-  for (const [sourcePath, entry] of Object.entries(lock.packages)) {
-    if (!entry.integrity || entry.dev) continue;
+  for (const [sourcePath, entry] of runtimeEntries) {
     const name = sourcePath.split('node_modules/').at(-1);
     const path = vendorDestination(sourcePath);
     checkPath(path);
@@ -105,7 +109,7 @@ export function productionPlan(source) {
     engines: { node: root.engines.node }, bin: cli.bin, dependencies, bundleDependencies: Object.keys(dependencies),
     files: ['bin/', 'dist/', 'examples/', ...releaseDocs, 'README.md', 'SECURITY.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
   };
-  return { components, packageJson, lockSha256: reviewedLockSha256, cliDependencies: cli.dependencies };
+  return { components, packageJson, lockSha256: sha256(lockBytes), cliDependencies: cli.dependencies };
 }
 
 function copyCompiled(source, target, declarations) {

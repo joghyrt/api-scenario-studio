@@ -28,6 +28,14 @@ test('normalizes duplicate npm distribution references only when their evidence 
   ]);
   assert.equal(raw.components.length, 2);
 
+  const distinctScopes = structuredClone(raw);
+  distinctScopes.components[0].scope = 'optional';
+  distinctScopes.components[0].properties.push({ name: 'cdx:npm:package:development', value: 'true' });
+  distinctScopes.components[1].scope = 'required';
+  assert.deepEqual(normalizeNpmSbom(distinctScopes).components, [{ ...result.components[0], scope: 'required' }]);
+  distinctScopes.components[0].scope = 'excluded';
+  assert.throws(() => normalizeNpmSbom(distinctScopes), /Conflicting component scopes/u);
+
   const conflicting = structuredClone(raw);
   conflicting.dependencies[2].dependsOn = ['app@1.0.0'];
   assert.throws(() => normalizeNpmSbom(conflicting), /Conflicting dependency edges/u);

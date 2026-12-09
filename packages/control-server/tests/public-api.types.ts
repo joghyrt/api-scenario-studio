@@ -14,6 +14,8 @@ const assets: StudioAssets = { html: '', javascript: '', stylesheet: '', license
 const server = await startControlServer('synthetic-checkout', assets);
 const origin: string = server.origin;
 const closed: Promise<void> = server.close();
+const desktopServer = await startControlServer('synthetic-checkout', assets, { requireCanonicalRoot: true });
+const initialWorkspaceName: string | undefined = desktopServer.initialWorkspaceName;
 
 function listenerAddress(listener: ListenerStatus): string | undefined {
   if (listener.state === 'running') return listener.url;
@@ -32,6 +34,10 @@ const staleAddress: ListenerStatus = { state: 'stopped', url: 'http://127.0.0.1:
 const missingCsrf: ControlSession = { sessionToken: 'synthetic' };
 // @ts-expect-error The control listener accepts a selected workspace path and owns its port.
 await startControlServer({ workspace: 'synthetic-checkout', port: 0 });
+// @ts-expect-error Canonical root selection is an explicit boolean option.
+await startControlServer('synthetic-checkout', assets, { requireCanonicalRoot: 'selected' });
+// @ts-expect-error The initial workspace name is a read-only observation and may be absent.
+desktopServer.initialWorkspaceName = 'replacement';
 
 function savedRevision(receipt: SaveReceipt): string | undefined {
   return receipt.status === 'saved' || receipt.status === 'unchanged' ? receipt.revision : undefined;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { EditingOverview, ServiceSummary, WorkspaceOverview } from '@api-scenario-studio/control-server';
 import { connect, describe, launchToken } from './client.js';
@@ -11,6 +11,7 @@ import { describeRun, RunForm, RunsView, SavedSteps } from './run-view.js';
 import { runText } from './run-text.js';
 import { ServiceView } from './service.js';
 import { text } from './text.js';
+import { desktop, DesktopLauncher, DesktopLicenses, useDesktopSettings } from './desktop.js';
 import './studio.css';
 
 type View = { kind: 'overview' | 'services' | 'scenarios' | 'runs' } | { kind: 'service' | 'scenario'; id: string }
@@ -79,8 +80,19 @@ function App() {
   const main = useRef<HTMLElement>(null);
   const editor = useEditor(client, setWorkspace);
   const runs = useRuns(client);
+  const settings = useDesktopSettings();
+  const appearance = desktop === undefined || settings.theme === 'system' ? theme : settings.theme;
+  const desktopHome = desktop !== undefined && token === null;
 
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => { document.documentElement.dataset.theme = appearance; }, [appearance]);
+  useLayoutEffect(() => desktop?.onDeparture(editor.departure), [editor.departure]);
+  useEffect(() => {
+    if (desktop === undefined) return;
+    const preference = window.matchMedia('(prefers-color-scheme: light)');
+    const update = () => setTheme(preference.matches ? 'light' : 'dark');
+    preference.addEventListener('change', update);
+    return () => preference.removeEventListener('change', update);
+  }, []);
   useEffect(() => {
     if (leaveFor !== undefined && leaveDialog.current?.open === false) leaveDialog.current.showModal();
   }, [leaveFor]);
@@ -147,13 +159,15 @@ function App() {
     <header className="topbar">
       <div className="brand"><BrandMark /><span>{text.title}</span></div>
       {workspace !== undefined && <span className="breadcrumbs">{workspace.manifest.name}</span>}
-      <span className={`pill local ${session === text.local ? 'success' : ''}`} role="status">{session}</span>
-      <button className="button theme" type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-        <span aria-hidden="true">{theme === 'dark' ? '☼' : '◐'}</span> {theme === 'dark' ? text.light : text.dark}
-      </button>
+      {!desktopHome && <span className={`pill local ${session === text.local ? 'success' : ''}`} role="status">{session}</span>}
+      {desktop === undefined
+        ? <button className="button theme" type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          <span aria-hidden="true">{theme === 'dark' ? '☼' : '◐'}</span> {theme === 'dark' ? text.light : text.dark}
+        </button>
+        : <button className="button theme" type="button" onClick={() => settings.settings.current?.showModal()}>{text.desktop.settings}</button>}
     </header>
-    <div className="shell">
-      <aside className="sidebar">
+    <div className={desktopHome ? 'shell desktop-home' : 'shell'}>
+      {!desktopHome && <aside className="sidebar">
         <div className="sidebar-workspace">
           <p className="eyebrow">{text.workspace}</p>
           <strong>{workspace?.manifest.name ?? text.title}</strong>
@@ -178,9 +192,26 @@ function App() {
         </nav>
         <button type="button" className="button quiet workspace-refresh" disabled={client === undefined || refreshing}
           onClick={() => { if (client !== undefined) refreshWorkspace(client, true); }}>{editText.refresh}</button>
-        <a className="licenses muted" href="/third-party-licenses.txt" target="_blank" rel="noopener noreferrer">{text.licenses}</a>
-      </aside>
+        {desktop === undefined
+          ? <a className="licenses muted" href="/third-party-licenses.txt" target="_blank" rel="noopener noreferrer">{text.licenses}</a>
+          : <DesktopLicenses />}
+      </aside>}
       <main id="workspace-main" tabIndex={-1} ref={main}>
+        {desktop !== undefined && <dialog ref={settings.settings} className="edit-dialog" aria-label={text.desktop.settings}>
+          <h2>{text.desktop.settings}</h2>
+          <label>
+            {text.desktop.appearance}
+            <select value={settings.theme} onChange={(event) => {
+              const { value } = event.currentTarget;
+              if (value === 'system' || value === 'light' || value === 'dark') settings.choose(value);
+            }}>
+              <option value="system">{text.desktop.system}</option>
+              <option value="light">{text.light}</option>
+              <option value="dark">{text.dark}</option>
+            </select>
+          </label>
+          <button className="button" type="button" onClick={() => settings.settings.current?.close()}>{text.desktop.done}</button>
+        </dialog>}
         {runs.error !== undefined && <p className="state-card" role="alert">{runs.error}</p>}
         {runs.unavailable !== undefined && <p className="state-card" role="status">{runs.unavailable}</p>}
         {runs.unknown && <div className="state-card" role="alert"><p>{runText.unknown}</p>
@@ -200,7 +231,9 @@ function App() {
             <button type="button" className="button" onClick={() => leaveDialog.current?.close()}>{editText.stay}</button>
           </div>
         </dialog>}
-        {token === null ? <div className="state-card"><h1>{text.disconnected}</h1><p>{text.launch}</p></div>
+        {token === null ? (desktop === undefined
+          ? <div className="state-card"><h1>{text.disconnected}</h1><p>{text.launch}</p></div>
+          : <DesktopLauncher />)
           : problem !== undefined ? <div className="state-card" role="alert">
             <h1>{problem.message === text.disconnected ? text.disconnected : text.unavailable}</h1>
             {problem.message !== text.disconnected && <p>{problem.message}</p>}

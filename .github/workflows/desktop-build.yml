@@ -1,0 +1,90 @@
+name: Desktop packaging
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-build-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    name: Package (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, target: win32-x64 }
+          - { os: macos-15, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+          - { os: ubuntu-24.04, target: linux-x64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify the checked-out revision and target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(node -p 'process.platform + "-" + process.arch')" = "$TARGET"
+      - name: Install the locked graph
+        run: |
+          node --version
+          npm --version
+          npm run check:runtime
+          npm run check:toolchain
+          npm ci --ignore-scripts --no-audit
+      - name: Verify the project and build unsigned installers
+        id: unsigned
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm run verify
+          node scripts/release/desktop/build.mjs
+          git diff --exit-code HEAD --
+      - name: Prepare the sandboxed Linux GUI smoke environment
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox dbus-x11 at-spi2-core python3-pyatspi xdg-desktop-portal-gtk
+      - name: Exercise the generated Linux DEB
+        if: runner.os == 'Linux'
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: bash scripts/release/desktop/smoke-linux.sh
+      - name: Investigate optional Linux formats
+        if: runner.os == 'Linux' && !cancelled() && steps.unsigned.outcome == 'success'
+        continue-on-error: true
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: bash scripts/release/desktop/smoke-linux.sh --optional-linux
+      - name: Investigate direct AppImage execution
+        if: runner.os == 'Linux' && !cancelled() && steps.unsigned.outcome == 'success'
+        continue-on-error: true
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: bash scripts/release/desktop/smoke-linux.sh --direct-appimage
+      - name: Exercise the generated Windows installer or macOS disk image
+        if: runner.os != 'Linux'
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: node scripts/release/desktop/smoke.mjs

@@ -71,9 +71,12 @@ export function projectDiagnostics(entries: readonly (StorageDiagnostic | SafeSt
   return { diagnostics, truncated };
 }
 
-export async function createWorkspace(path: string): Promise<ControlWorkspace> {
+export async function createWorkspace(path: string, requireCanonicalRoot = false): Promise<ControlWorkspace> {
   let canonicalRoot: string | undefined;
-  const root = await authorizeWorkspaceRoot(path, (canonical) => { canonicalRoot = canonical; return true; });
+  const root = await authorizeWorkspaceRoot(path, (canonical) => {
+    canonicalRoot = canonical;
+    return !requireCanonicalRoot || canonical === path;
+  });
   let manager: EditingWorkspace | undefined;
   let current: Published | undefined;
   let retiring: Published | undefined;
