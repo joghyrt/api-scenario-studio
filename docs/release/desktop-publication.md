@@ -25,7 +25,7 @@ gh run download "$run" --repo "$repo" --name "desktop-release-$attempt" --dir ve
 (cd verified-desktop && sha256sum --strict --check SHA256SUMS)
 ```
 
-Inspect `release-manifest.json` for repository, maintainer, source commit/tree, mode, run and attempt, four installed results, signatures, installer hashes and sizes, SBOM hashes and notice inventory. Compare those values with the approved invocation and bytes before creating a tag. Preserve the target manifests and notice contents in `desktop-notices.tar.gz`.
+Inspect `release-manifest.json` for repository, maintainer, source commit/tree, mode, run and attempt, four installed results, signatures, installer hashes and sizes, SBOM hashes and notice inventory. Compare those values with the approved invocation and bytes before creating a tag. Preserve the target manifests and notice contents in `desktop-notices.tar.gz`. Keep that archive available alongside the installers so recipients can obtain the corresponding FFmpeg and StdUtils source and license texts. [Redistribution guide](desktop-third-party.md)
 
 ## Prepare and publish the pre-release
 

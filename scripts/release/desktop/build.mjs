@@ -10,8 +10,9 @@ import { collectFiles, jsonBytes, readJson } from '../files.mjs';
 import { run } from '../process.mjs';
 import { productionPlan, stageProduction } from '../production.mjs';
 import { application, builderConfig, selectedInstallers, targets } from './config.mjs';
-import { appImageNotice, collectAppImageNotice, distributions, download, extract, nsis, versions } from './distributions.mjs';
+import { appImageNotice, collectAppImageNotice, distributions, download, extract, identity, nsis, versions } from './distributions.mjs';
 import { assembleRelease, releaseContext, writeDesktopEvidence } from './evidence.mjs';
+import { replaceDesktopLibraries, stageFFmpeg, stageRedistribution } from './redistribution.mjs';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const cache = join(root, '.cache', 'desktop');
@@ -162,13 +163,21 @@ async function packageDesktop() {
   await mkdir(staging);
   try {
     const staged = await stageDesktop(upstream, staging);
+    const upstreamDirectory = join(cache, 'upstream');
+    const verifiedLibrary = await stageFFmpeg(upstreamDirectory, target.platform, upstream.ffmpeg, join(staging, 'ffmpeg'));
+    await stageRedistribution(upstreamDirectory, staging, target.platform);
     if (target.platform === 'win32' && !directoryOnly) {
-      const archive = await download(join(cache, 'upstream'), nsis);
+      const archive = await download(upstreamDirectory, nsis);
       const nsisDirectory = join(staging, 'nsis');
       await mkdir(nsisDirectory);
       extract(archive, nsisDirectory, ['nsis-bundle/LICENSE', 'nsis-bundle/LICENSES']);
+      const plugin = 'nsis-bundle/windows/Plugins/x86-unicode/StdUtils.dll';
+      extract(archive, nsisDirectory, [plugin]);
+      assert.equal((await identity(join(nsisDirectory, plugin))).sha256,
+        'b72e9013a6204e9f01076dc38dabbf30870d44dfc66962adbf73619d4331601e',
+        'StdUtils binary must match the unmodified upstream Unicode DLL');
       const bundle = join(nsisDirectory, 'nsis-bundle');
-      const notice = await Promise.all(collectFiles(bundle).map(async ({ path }) =>
+      const notice = await Promise.all(collectFiles(bundle, { skip: (path) => path === 'windows' }).map(async ({ path }) =>
         Buffer.concat([Buffer.from('\n----- ' + path + ' -----\n'), await readFile(join(bundle, path))])));
       await writeFile(join(staging, 'notices', 'LICENSE.nsis.txt'), Buffer.concat(notice));
     }
@@ -180,6 +189,7 @@ async function packageDesktop() {
       config: {
         ...builderConfig({ staging, output, electronArchive: staged.electronArchive,
           icons: join(root, 'apps', 'desktop', 'assets'), release }),
+        afterExtract: ({ appOutDir }) => replaceDesktopLibraries(target.platform, appOutDir, verifiedLibrary),
         afterPack: ({ packager, appOutDir }) => verifyPackagedBackend(packager.getResourcesDir(appOutDir), staged.files),
       },
     });
@@ -188,7 +198,7 @@ async function packageDesktop() {
       const signature = await verifySigning(output, installers);
       const artifacts = await writeDesktopEvidence({ output: join(work, 'evidence'), project: output, staging,
         installers, files: staged.files, source,
-        target, upstream: { electron: upstream.electron, node: upstream.node }, runtime: staged.inventory,
+        target, upstream: { electron: upstream.electron, node: upstream.node, ffmpeg: upstream.ffmpeg }, runtime: staged.inventory,
         lockfileSha256: staged.plan.lockSha256, mode, signature, authorization,
         runner: { os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH,
           image: process.env.ImageOS, imageVersion: process.env.ImageVersion },

@@ -73,6 +73,9 @@ async function installed(file, directory, cleanup) {
       await retry(() => absent(executable), 'NSIS uninstaller left the executable installed');
     });
     await installer(file, ['/S', '/D=' + folder]);
+    assert.ok(await absent(join(folder, 'd3dcompiler_47.dll')), 'The SDK copy of D3DCompiler was installed');
+    assert.ok((await stat(join(process.env.SystemRoot, 'System32', 'd3dcompiler_47.dll'))).isFile(),
+      'The supported Windows host did not provide D3DCompiler');
     const shortcut = join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', application.productName + '.lnk');
     assert.ok((await stat(shortcut)).isFile(), 'NSIS did not install the per-user Start Menu shortcut');
     return executable;
@@ -299,7 +302,8 @@ async function smoke(executable, directory, { reopen = false, requireAppArmor = 
     const port = await retry(async () => {
       if (child.exitCode !== null || child.signalCode !== null) throw new Error('Desktop exited during startup');
       const bytes = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
+        // Windows can briefly lock the port file while Chromium publishes it.
+        if (error.code !== 'ENOENT' && !(platform === 'win32' && error.code === 'EBUSY')) throw error;
       });
       return bytes?.match(/^([1-9]\d{0,4})\r?\n/u)?.[1];
     }, 'Desktop did not expose a loopback test connection');

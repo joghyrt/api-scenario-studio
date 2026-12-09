@@ -7,6 +7,7 @@ import { run } from '../process.mjs';
 import { verifyCycloneDx15 } from '../../verify-runtime-sbom.mjs';
 import { application, selectedInstallers } from './config.mjs';
 import { appImageNotice, appImageRuntime, distributions, identity, nsis, versions } from './distributions.mjs';
+import { redistributionFiles } from './redistribution.mjs';
 
 const targets = [['win32', 'x64'], ['darwin', 'arm64'], ['darwin', 'x64'], ['linux', 'x64']];
 const schema = join(import.meta.dirname, '..', 'schemas', 'cyclonedx-1.5');
@@ -42,7 +43,9 @@ function noticeFiles(platform, installers) {
     electron: 'LICENSE.electron.txt', chromium: 'LICENSES.chromium.html',
     node: 'LICENSE.node.txt', backend: 'THIRD_PARTY_NOTICES.md', project: 'NOTICE', license: 'LICENSE',
     bundled: 'backend-licenses.tar.gz',
-    ...(platform === 'win32' && { nsis: 'LICENSE.nsis.txt' }),
+    guide: redistributionFiles.guide, ffmpeg: redistributionFiles.ffmpeg, ffmpegSource: redistributionFiles.ffmpegSource,
+    ...(platform === 'win32' && { nsis: 'LICENSE.nsis.txt', stdUtilsSource: redistributionFiles.stdUtilsSource,
+      dxc: redistributionFiles.dxc }),
     ...(installers.some((file) => file.endsWith('.AppImage')) && { appImage: appImageNotice.file }),
   };
 }
@@ -72,6 +75,8 @@ function platformSbom(sbom, upstream, notices, file) {
       license: 'MIT', notice: notices.electron, archive: upstream.electron }),
     component({ ref: 'desktop:chromium', type: 'application', name: 'Chromium', version: versions.chromium,
       notice: notices.chromium }),
+    component({ ref: 'desktop:ffmpeg', type: 'library', name: 'FFmpeg (Electron Chromium variant)', version: versions.ffmpeg,
+      license: 'LGPL-2.1-or-later', notice: notices.ffmpeg, archive: upstream.ffmpeg }),
     component({ ref: 'desktop:electron-node', type: 'framework', name: 'Node.js (Electron)',
       version: versions.electronNode, license: 'MIT', notice: notices.chromium }),
     component({ ref: 'desktop:backend-node', type: 'framework', name: 'Node.js (backend)',
@@ -80,7 +85,8 @@ function platformSbom(sbom, upstream, notices, file) {
   sbom.dependencies[0].dependsOn.push('desktop:backend-node', 'desktop:electron');
   sbom.dependencies.push(
     { ref: 'desktop:electron', dependsOn: ['desktop:chromium', 'desktop:electron-node'] },
-    ...['desktop:chromium', 'desktop:electron-node', 'desktop:backend-node'].map((ref) => ({ ref, dependsOn: [] })),
+    { ref: 'desktop:chromium', dependsOn: ['desktop:ffmpeg'] },
+    ...['desktop:ffmpeg', 'desktop:electron-node', 'desktop:backend-node'].map((ref) => ({ ref, dependsOn: [] })),
   );
   const installerRuntime = file.endsWith('.AppImage') ? {
     ref: 'desktop:appimage', type: 'framework', name: 'AppImage type 2 runtime', version: '20251108',
@@ -106,7 +112,10 @@ export async function writeDesktopEvidence({ output, installers, staging, projec
   const notices = noticeFiles(target.platform, installers);
   for (const [file, from] of [[notices.electron, 'notices'], [notices.chromium, 'notices'], [notices.node, 'runtime'],
     [notices.backend, 'backend'], [notices.project, 'backend'], [notices.license, 'backend'],
-    ...[notices.nsis, notices.appImage].filter((file) => file !== undefined).map((file) => [file, 'notices'])]) {
+    ...[notices.guide, notices.ffmpeg, notices.dxc, notices.nsis, notices.appImage]
+      .filter((file) => file !== undefined).map((file) => [file, 'notices']),
+    ...[notices.ffmpegSource, notices.stdUtilsSource].filter((file) => file !== undefined)
+      .map((file) => [file, 'redistribution'])]) {
     await copyFile(join(staging, from, file), join(output, file));
   }
   const licensePaths = new Set([
@@ -168,8 +177,8 @@ export async function assembleRelease(input, output, source, version, authorizat
     assert.deepEqual(manifest.authorization, authorization, 'Release run or attempt mismatch: ' + target);
     assert.equal(manifest.signingRequested, mode === 'signed');
     assert.deepEqual(manifest.signature, expectedSignature(platform, mode));
-    const { electron, node } = distributions(platform, arch);
-    assert.deepEqual(manifest.upstream, { electron, node });
+    const { electron, node, ffmpeg } = distributions(platform, arch);
+    assert.deepEqual(manifest.upstream, { electron, node, ffmpeg });
     assert.deepEqual(manifest.versions, versions);
     assert.deepEqual(manifest.toolchain, { node: '22.21.0', npm: '10.9.4' });
     assert.equal(manifest.lockfileSha256, lockfileSha256);

@@ -9,12 +9,17 @@ import { pipeline } from 'node:stream/promises';
 import { run } from '../process.mjs';
 
 export const versions = { electron: '45.6.2', chromium: '156.0.8078.129', electronNode: '24.23.0', node: '22.24.0',
-  builder: '27.0.0-alpha.17' };
+  builder: '27.0.0-alpha.17', ffmpeg: '9db86ce5b5b454dfc96c435f9f0723012980c37f' };
 export const nsis = {
   version: '3.13',
   file: 'nsis-bundle-3.13.tar.gz',
   url: 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis%402.0.4/nsis-bundle-3.13.tar.gz',
   sha256: 'c18e9ad9684cf4c5bbd7b768cbf1b056d40771d7bd9ae1b513346452decf89d2',
+};
+export const stdUtils = {
+  file: 'StdUtils.2018-10-27.sources.tbz2',
+  url: 'https://github.com/lordmulder/stdutils/releases/download/1.14/StdUtils.2018-10-27.sources.tbz2',
+  sha256: 'c5e3b1a66219bc9564c2ccc1702691327eecf044ad33404ac268d725d22dca49',
 };
 export const appImageRuntime = {
   file: 'appimage-tools-runtime-20251108.tar.gz',
@@ -51,18 +56,22 @@ const checksums = {
   'win32-x64': [
     '0aa6bf239dec143cff672ff7e86ff8c1d4ff27b6539f604758d0607403905290',
     '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366',
+    '8dde8a3897a1fb7b4772043a31ab66426c0b305383882af7c4edfd36c9856099',
   ],
   'darwin-arm64': [
     '6b09fcc666a880fa5431730b71c7cf4c8149b02603c025c2e827bc6f8a54f50d',
     '3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b',
+    'cefd00eca1d9e8bc715c1771fed2ca7c2e2e951324e29004c807f2fb03751794',
   ],
   'darwin-x64': [
     '04d851fe0c3f832c18ea36088b490e9a61684b0f3e5af38fa6e01ba664fccc0a',
     'c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741',
+    '820ea4fffdf6ef1c239e2413c6d99ae0953f7b97f6df3cca3f8c8f4d75283748',
   ],
   'linux-x64': [
     '4beccc1630912fadb849df005f950a19c521d2f4bac5be0627e3c70d665d0203',
     '041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463',
+    '5d6972eaec97c017a0dde4cb37a88b0ef73b817f7b593423f8628191b07cf44e',
   ],
 };
 
@@ -71,12 +80,14 @@ export function distributions(platform, arch) {
   assert.ok(hashes, 'Unsupported desktop target: ' + platform + '-' + arch);
   const windows = platform === 'win32';
   const electronFile = 'electron-v' + versions.electron + '-' + platform + '-' + arch + '.zip';
+  const ffmpegFile = electronFile.replace(/^electron-/u, 'ffmpeg-');
+  const electronRelease = 'https://github.com/electron/electron/releases/download/v' + versions.electron + '/';
   const nodeRoot = 'node-v' + versions.node + '-' + (windows ? 'win' : platform) + '-' + arch;
   const nodeFile = nodeRoot + (windows ? '.zip' : '.tar.gz');
   return {
-    electron: { file: electronFile, sha256: hashes[0],
-      url: 'https://github.com/electron/electron/releases/download/v' + versions.electron + '/' + electronFile },
+    electron: { file: electronFile, sha256: hashes[0], url: electronRelease + electronFile },
     node: { file: nodeFile, sha256: hashes[1], url: 'https://nodejs.org/dist/v' + versions.node + '/' + nodeFile },
+    ffmpeg: { file: ffmpegFile, sha256: hashes[2], url: electronRelease + ffmpegFile },
     nodeRoot, nodeBinary: windows ? 'node.exe' : 'bin/node',
   };
 }
