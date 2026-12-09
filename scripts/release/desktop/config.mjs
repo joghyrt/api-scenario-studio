@@ -24,19 +24,21 @@ export function builderConfig({ staging, output, electronArchive, icons, release
     electronVersion: versions.electron,
     electronDist: electronArchive,
     directories: { app: join(staging, 'application'), output, buildResources: icons },
-    files: ['package.json', '*.js', 'preload.cjs'],
     asar: true,
-    npmRebuild: false,
+    nativeModules: { npmRebuild: false },
     publish: null,
     forceCodeSigning: release && process.platform !== 'linux',
-    extraResources: [
-      { from: join(staging, 'backend'), to: 'backend' },
-      // Builder excludes a node_modules directory at the root of a file matcher.
-      { from: join(staging, 'backend', 'node_modules'), to: 'backend/node_modules' },
-      { from: join(staging, 'runtime'), to: 'runtime' },
-      { from: join(staging, 'notices'), to: 'notices' },
-      { from: join(icons, 'icon.png'), to: 'icon.png' },
-    ],
+    fileOptions: {
+      files: ['package.json', '*.js', 'preload.cjs'],
+      extraResources: [
+        { from: join(staging, 'backend'), to: 'backend' },
+        // Builder excludes a node_modules directory at the root of a file matcher.
+        { from: join(staging, 'backend', 'node_modules'), to: 'backend/node_modules' },
+        { from: join(staging, 'runtime'), to: 'runtime' },
+        { from: join(staging, 'notices'), to: 'notices' },
+        { from: join(icons, 'icon.png'), to: 'icon.png' },
+      ],
+    },
     electronFuses: {
       runAsNode: false,
       enableNodeOptionsEnvironmentVariable: false,
@@ -46,8 +48,8 @@ export function builderConfig({ staging, output, electronArchive, icons, release
       grantFileProtocolExtraPrivileges: false,
       resetAdHocDarwinSignature: process.platform === 'darwin' && !release,
     },
-    toolsets: { nsis: '1.2.1', appimage: '1.0.3', winCodeSign: '1.1.0' },
-    win: { icon: join(icons, 'icon.ico'), signExecutable: release, signExts: ['.exe'] },
+    toolsets: { nsis: '2.0.4', appimage: '1.0.3', winCodeSign: '1.1.0', fpm: '2.2.1', sevenZip: '1.1.0' },
+    win: { icon: join(icons, 'icon.ico'), ...(!release && { sign: false }), signExts: ['.exe'] },
     nsis: {
       artifactName: artifactName + '-Setup.exe',
       oneClick: false,
@@ -63,12 +65,11 @@ export function builderConfig({ staging, output, electronArchive, icons, release
     mac: {
       icon: join(icons, 'icon.icns'), category: 'public.app-category.developer-tools',
       executableName: application.productName,
-      identity: release ? undefined : '-', hardenedRuntime: release, notarize: release,
+      sign: { identity: release ? undefined : '-', hardenedRuntime: release }, notarize: release,
     },
     dmg: { artifactName: artifactName + '.dmg', sign: release },
     linux: {
       category: 'Development', icon: join(icons, 'icon.png'), maintainer: 'API Scenario Studio contributors',
-      syncDesktopName: true,
     },
     appImage: { artifactName: artifactName + '.AppImage' },
     deb: { artifactName: artifactName + '.deb' },

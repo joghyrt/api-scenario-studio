@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { EditingOverview, ServiceSummary, WorkspaceOverview } from '@api-scenario-studio/control-server';
 import { connect, describe, launchToken } from './client.js';
@@ -85,7 +85,7 @@ function App() {
   const desktopHome = desktop !== undefined && token === null;
 
   useEffect(() => { document.documentElement.dataset.theme = appearance; }, [appearance]);
-  useEffect(() => { desktop?.dirty(editor.dirty); }, [editor.dirty]);
+  useLayoutEffect(() => desktop?.onDeparture(editor.departure), [editor.departure]);
   useEffect(() => {
     if (desktop === undefined) return;
     const preference = window.matchMedia('(prefers-color-scheme: light)');

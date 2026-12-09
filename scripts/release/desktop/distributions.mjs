@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, mkdir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { run } from '../process.mjs';
 
-export const versions = { electron: '45.6.2', chromium: '156.0.8078.129', electronNode: '24.23.0', node: '22.23.5',
-  builder: '26.18.1' };
+export const versions = { electron: '45.6.2', chromium: '156.0.8078.129', electronNode: '24.23.0', node: '22.24.0',
+  builder: '27.0.0-alpha.17' };
 export const nsis = {
-  file: 'nsis-bundle-3.12.tar.gz',
-  url: 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis%401.2.1/nsis-bundle-3.12.tar.gz',
-  sha256: '56997fdefe25e7928a1a68b4583d08b240b66cf660234053b20131a74cc082f4',
+  version: '3.13',
+  file: 'nsis-bundle-3.13.tar.gz',
+  url: 'https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis%402.0.4/nsis-bundle-3.13.tar.gz',
+  sha256: 'c18e9ad9684cf4c5bbd7b768cbf1b056d40771d7bd9ae1b513346452decf89d2',
 };
 export const appImageRuntime = {
   file: 'appimage-tools-runtime-20251108.tar.gz',
@@ -25,23 +26,43 @@ export const appImageNotice = {
   url: 'https://raw.githubusercontent.com/AppImage/type2-runtime/dd6cebedcbddde9c82f89b011e8e1d40b6e43868/LICENSE',
   sha256: 'aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1',
 };
+const appImageLicenseSources = [
+  ['musl', 'ifduyue/musl/v1.2.5/COPYRIGHT', 'f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af'],
+  ['libfuse', 'libfuse/libfuse/fuse-3.15.0/LGPL2.txt', 'dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551'],
+  ['squashfuse', 'vasi/squashfuse/0.5.2/LICENSE', '9e909cc8a8ba27b1a649c964cf9eda37de911f3138c2b64e6d2f01703904ac13'],
+  ['zstd', 'facebook/zstd/v1.5.6/LICENSE', '7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8'],
+  ['zlib', 'madler/zlib/v1.3.1/LICENSE', '845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243'],
+  ['mimalloc', 'microsoft/mimalloc/v2.1.7/LICENSE', '19c99805e7a44a34b297a75d1edea9985e300066dfc024d5c99d4236d4573b5d'],
+];
+
+export async function collectAppImageNotice(directory) {
+  const licenses = appImageLicenseSources.map(([name, path, sha256]) => ({
+    file: 'LICENSE.' + name + '.txt', url: 'https://raw.githubusercontent.com/' + path, sha256,
+  }));
+  const parts = await Promise.all([appImageNotice, ...licenses].map(async (license) =>
+    Buffer.concat([Buffer.from('\n----- ' + license.file + ' -----\n'), await readFile(await download(directory, license))])));
+  const source = 'Runtime source, build instructions and libfuse patch:\n' +
+    'https://github.com/AppImage/type2-runtime/tree/dd6cebedcbddde9c82f89b011e8e1d40b6e43868\n' +
+    'Original libfuse 3.15.0 source:\nhttps://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0\n';
+  return Buffer.concat([Buffer.from(source), ...parts]);
+}
 
 const checksums = {
   'win32-x64': [
     '0aa6bf239dec143cff672ff7e86ff8c1d4ff27b6539f604758d0607403905290',
-    '4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3',
+    '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366',
   ],
   'darwin-arm64': [
     '6b09fcc666a880fa5431730b71c7cf4c8149b02603c025c2e827bc6f8a54f50d',
-    'e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d',
+    '3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b',
   ],
   'darwin-x64': [
     '04d851fe0c3f832c18ea36088b490e9a61684b0f3e5af38fa6e01ba664fccc0a',
-    'c53383238206b9ae4db23c5d8a63645e2e753bec8ab51a49cc81939aa64e9422',
+    'c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741',
   ],
   'linux-x64': [
     '4beccc1630912fadb849df005f950a19c521d2f4bac5be0627e3c70d665d0203',
-    'c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1',
+    '041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463',
   ],
 };
 

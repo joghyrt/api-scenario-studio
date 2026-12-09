@@ -54,9 +54,25 @@ jobs:
           npm run check:toolchain
           npm ci --ignore-scripts --no-audit
       - name: Verify the project and build unsigned installers
+        id: unsigned
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm run verify
           node scripts/release/desktop/build.mjs
           git diff --exit-code HEAD --
+      - name: Prepare the sandboxed Linux GUI smoke environment
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool openbox
+      - name: Exercise the generated Linux packages
+        if: runner.os == 'Linux'
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: xvfb-run -a node scripts/release/desktop/smoke.mjs
+      - name: Exercise the generated Windows installer or macOS disk image
+        if: runner.os != 'Linux'
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: node scripts/release/desktop/smoke.mjs

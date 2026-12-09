@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { copyFile, cp, mkdir, mkdtemp, readdir, realpath, rm, chmod, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, chmod, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
-import builder from 'electron-builder';
+import * as builder from 'electron-builder';
 import { runtimeInventory } from '../evidence.mjs';
 import { collectFiles, jsonBytes, readJson } from '../files.mjs';
 import { run } from '../process.mjs';
 import { productionPlan, stageProduction } from '../production.mjs';
 import { application, artifactNames, builderConfig, targets } from './config.mjs';
-import { appImageNotice, distributions, download, extract, nsis, versions } from './distributions.mjs';
+import { appImageNotice, collectAppImageNotice, distributions, download, extract, nsis, versions } from './distributions.mjs';
 import { assembleRelease, writeDesktopEvidence } from './evidence.mjs';
 
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -125,20 +125,18 @@ async function packageDesktop() {
   try {
     const staged = await stageDesktop(upstream, staging);
     if (target.platform === 'win32' && !directoryOnly) {
-      // Builder 26.18.1 can incorrectly quote NSIS arguments through makensis.cmd.
-      // Point its supported directory overrides at the pinned bundle's native executable.
       const archive = await download(join(cache, 'upstream'), nsis);
       const nsisDirectory = join(staging, 'nsis');
       await mkdir(nsisDirectory);
-      extract(archive, nsisDirectory, ['nsis-bundle/windows', 'nsis-bundle/LICENSE']);
+      extract(archive, nsisDirectory, ['nsis-bundle/LICENSE', 'nsis-bundle/LICENSES']);
       const bundle = join(nsisDirectory, 'nsis-bundle');
-      process.env.ELECTRON_BUILDER_NSIS_DIR = join(bundle, 'windows');
-      process.env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR = bundle;
-      await copyFile(join(bundle, 'LICENSE'), join(staging, 'notices', 'LICENSE.nsis.txt'));
+      const notice = await Promise.all(collectFiles(bundle).map(async ({ path }) =>
+        Buffer.concat([Buffer.from('\n----- ' + path + ' -----\n'), await readFile(join(bundle, path))])));
+      await writeFile(join(staging, 'notices', 'LICENSE.nsis.txt'), Buffer.concat(notice));
     }
     if (target.platform === 'linux' && !directoryOnly) {
-      const notice = await download(join(cache, 'upstream'), appImageNotice);
-      await copyFile(notice, join(staging, 'notices', appImageNotice.file));
+      const notice = await collectAppImageNotice(join(cache, 'upstream'));
+      await writeFile(join(staging, 'notices', appImageNotice.file), notice);
     }
     await builder.build({ projectDir: root, publish: 'never', targets: targets(builder.Platform, builder.Arch, directoryOnly),
       config: {
@@ -159,7 +157,7 @@ async function packageDesktop() {
     } else {
       console.log(JSON.stringify({ work, target, output }));
     }
-    if (release && process.env.GITHUB_OUTPUT) {
+    if (!directoryOnly && process.env.GITHUB_OUTPUT) {
       await writeFile(process.env.GITHUB_OUTPUT, 'evidence=' + join(work, 'evidence') + '\n', { flag: 'a' });
     }
   } finally {

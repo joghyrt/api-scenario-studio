@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DraftCheck, EditingOverview, EditorOpening, SaveReceipt } from '@api-scenario-studio/control-server';
 import { describe, opaqueId } from './client.js';
 import type { DefinitionTarget, StudioClient } from './client.js';
+import type { DesktopDeparture } from './desktop.js';
 import type { DraftSource } from './draft-source.js';
 import { editText } from './edit-text.js';
 
@@ -14,6 +15,7 @@ type EditorState = EditorOpening & DraftSource & {
   readonly notice?: string | undefined;
   readonly operation?: 'validating' | 'saving' | 'reviewing' | undefined;
   readonly submission?: Submission | undefined;
+  readonly saveUncertain?: boolean | undefined;
   readonly conflict?: boolean | undefined;
   readonly current?: { readonly revision: string; readonly text: string; readonly opened: boolean } | undefined;
   readonly previous?: DraftSource | undefined;
@@ -32,13 +34,17 @@ const reviewCodes = new Set([
   'ATTEMPT_CAPACITY',
 ]);
 
+function hasDraft(draft: EditorState | undefined) {
+  return draft !== undefined && (draft.text !== draft.saved || draft.previous !== undefined || draft.submission !== undefined);
+}
+
 export function useEditor(client: StudioClient | undefined, updateWorkspace: (workspace: EditingOverview) => void) {
   const [draft, setDraft] = useState<EditorState>();
   const latest = useRef<EditorState>(undefined);
   const [kernel, setKernel] = useState<{ busy: boolean; issue?: string; readOnly?: boolean }>({ busy: false });
   const opening = useRef(false);
   const [activated, setActivated] = useState(false);
-  const dirty = draft !== undefined && (draft.text !== draft.saved || draft.previous !== undefined || draft.submission !== undefined);
+  const dirty = hasDraft(draft);
   useEffect(() => {
     if (!dirty) return;
     function beforeUnload(event: BeforeUnloadEvent) {
@@ -48,6 +54,13 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [dirty]);
+
+  const departure = useCallback((): DesktopDeparture => {
+    const active = latest.current;
+    if (active?.operation === 'saving' || (active?.operation === 'reviewing' && active.submission !== undefined)) return 'saving';
+    if (active?.submission !== undefined || active?.saveUncertain === true) return 'uncertain';
+    return hasDraft(active) ? 'draft' : 'clean';
+  }, []);
 
   function apply(next: EditorState | undefined) {
     latest.current = next;
@@ -116,6 +129,7 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
     if (result.status === 'saved' || result.status === 'unchanged') {
       revise(active.editorId, {
         submission: undefined,
+        saveUncertain: undefined,
         ...(!active.conflict && {
           saved: sent.text,
           revision: result.revision,
@@ -130,6 +144,7 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
     else if (result.status === 'rejected' || result.status === 'uncertain') {
       revise(active.editorId, {
         submission: undefined,
+        saveUncertain: result.status === 'uncertain',
         conflict: result.status === 'uncertain' || reviewCodes.has(result.error.code),
         current: undefined,
         notice: result.error.message,
@@ -224,6 +239,7 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
         text: local.text,
         fieldRanges: local.fieldRanges,
         selectedChild: local.selectedChild,
+        saveUncertain: local.saveUncertain === true || local.submission !== undefined,
         generation: local.generation + 1,
         conflict: true,
         current: { text: base.text, revision: base.revision, opened: true },
@@ -244,6 +260,7 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
     apply({
       ...active,
       conflict: false,
+      saveUncertain: undefined,
       check: undefined,
       generation: active.generation + 1,
       ...(retainDraft ? { current: undefined, notice: editText.retained } : {
@@ -256,7 +273,7 @@ export function useEditor(client: StudioClient | undefined, updateWorkspace: (wo
     });
   }
 
-  return { draft, dirty, kernel, activated, begin, change, selectChild, discard, validate, save, receipt, review, reopen, acceptBase };
+  return { draft, dirty, departure, kernel, activated, begin, change, selectChild, discard, validate, save, receipt, review, reopen, acceptBase };
 }
 
 export type StudioEditor = ReturnType<typeof useEditor>;

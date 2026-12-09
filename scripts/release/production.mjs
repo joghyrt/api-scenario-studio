@@ -65,7 +65,10 @@ export function productionPlan(source) {
   assert.equal(root.version, cli.version);
   assert.equal(root.engines.node, cli.engines.node);
   assert.deepEqual(cli.bin, { studio: './bin/studio.mjs' });
-  assert.deepEqual(root.overrides, { 'fast-json-stringify': '7.3.11' });
+  assert.deepEqual(root.overrides, {
+    'fast-json-stringify': '7.3.11',
+    'node-gyp@12.4.0': { tar: '8.1.5' },
+  });
 
   const dependencies = {};
   const components = new Map();

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { startBackend } from '../../apps/desktop/dist/backend.js';
+import { ownBackends, startBackend, superviseBackend } from '../../apps/desktop/dist/backend.js';
 import { readState, saveState } from '../../apps/desktop/dist/state.js';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -75,8 +77,8 @@ test('desktop creates a real Workspace v1, reopens it, and refuses to replace an
   assert.deepEqual([created.schemaVersion, created.name, created.services, created.scenarios], [1, 'Desktop space', [], []]);
   const send = await session(ready);
   assert.equal((await (await send('/workspace')).json()).manifest.id, created.id);
-  await started.stop();
-  assert.equal(await started.exited, 0);
+  assert.equal(await started.stop(), 'graceful');
+  assert.deepEqual(await started.exited, { code: 0, signal: null });
   await assert.rejects(request(ready.origin), refused);
 
   const duplicate = start('create', path);
@@ -84,8 +86,8 @@ test('desktop creates a real Workspace v1, reopens it, and refuses to replace an
   assert.equal(await readFile(manifest, 'utf8'), bytes);
   const reopened = start('open', path);
   assert.equal((await reopened.ready).name, created.name);
-  await reopened.stop();
-  assert.equal(await reopened.exited, 0);
+  assert.equal(await reopened.stop(), 'graceful');
+  assert.deepEqual(await reopened.exited, { code: 0, signal: null });
 });
 
 test('desktop checkout copy uses authenticated Studio, the real runner and owned listener shutdown', { timeout: 30_000 }, async (t) => {
@@ -123,8 +125,8 @@ test('desktop checkout copy uses authenticated Studio, the real runner and owned
   assert.equal(detail.phase, 'settled');
   assert.equal(detail.outcome.status, 'passed');
   const restarted = await (await send(catalog + '/start', 'POST')).json();
-  await started.stop();
-  assert.equal(await started.exited, 0);
+  assert.equal(await started.stop(), 'graceful');
+  assert.deepEqual(await started.exited, { code: 0, signal: null });
   await assert.rejects(request(restarted.url), refused);
   await assert.rejects(request(ready.origin), refused);
   assert.deepEqual(await readFile(join(path, 'studio.json')), bytes);
@@ -141,4 +143,71 @@ test('desktop settings persist validated preferences, bounds and native recent s
   assert.deepEqual(readState(file), state);
   saveState(file, { ...state, recent: [{ name: 'Invalid', path: 'relative/path' }], theme: 'light' });
   assert.deepEqual(readState(file), { ...state, recent: [], theme: 'light' });
+});
+
+test('quit waits for starting, active, failed and retiring backends', { timeout: 5_000 }, async () => {
+  const exits = new Map();
+  const owned = ownBackends((_runtime, _backend, _action, path) => {
+    const child = new EventEmitter();
+    child.pid = 1;
+    child.connected = true;
+    child.disconnect = () => { child.connected = false; };
+    child.kill = () => false;
+    const lifecycle = superviseBackend(child);
+    exits.set(path, (code) => child.emit('exit', code, null));
+    const ready = path === 'failed' ? Promise.reject(new Error('Preparation failed')) : new Promise(() => {});
+    return { ready, exited: lifecycle.exited, stop: lifecycle.stop };
+  });
+  const retiringStop = owned.start('', '', 'open', 'retiring').stop();
+  owned.start('', '', 'open', 'active');
+  owned.start('', '', 'open', 'starting');
+  const failed = owned.start('', '', 'open', 'failed');
+  await assert.rejects(failed.ready, /Preparation failed/u);
+  void failed.stop();
+  let settled = false;
+  const quitting = owned.stopAll().then((outcomes) => { settled = true; return outcomes; });
+  assert.throws(() => owned.start('', '', 'open', 'late'));
+  exits.get('active')(0);
+  exits.get('starting')(0);
+  exits.get('failed')(1);
+  await delay(20);
+  assert.equal(settled, false, 'Quit still owns the retiring backend');
+  exits.get('retiring')(0);
+  assert.equal(await retiringStop, 'graceful');
+  assert.deepEqual(await quitting, ['graceful', 'graceful', 'graceful', 'failed']);
+  assert.deepEqual(await owned.stopAll(), []);
+});
+
+test('a stalled backend is classified as forced only after its real exit', { timeout: 8_000 }, async (t) => {
+  const child = spawn(process.execPath, ['-e',
+    "process.on('disconnect', () => {}); setInterval(() => {}, 100); process.send('ready');"], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true,
+  });
+  const lifecycle = superviseBackend(child, 100, 3_000);
+  t.after(async () => { if (!lifecycle.confirmed) await lifecycle.stop(); });
+  await once(child, 'message', { signal: AbortSignal.timeout(4_000) });
+  const stop = lifecycle.stop();
+  assert.equal(lifecycle.stop(), stop);
+  assert.equal(await stop, 'forced');
+  assert.equal(lifecycle.confirmed, true);
+  assert.deepEqual(await lifecycle.exited, { code: null, signal: 'SIGKILL' });
+});
+
+test('a missing exit stays unresolved after both deadlines and remains tracked until exit', { timeout: 3_000 }, async () => {
+  const child = new EventEmitter();
+  child.pid = 1;
+  child.connected = true;
+  let signals = 0;
+  child.disconnect = () => { child.connected = false; };
+  child.kill = (signal) => { assert.equal(signal, 'SIGKILL'); signals++; return true; };
+  const lifecycle = superviseBackend(child, 25, 25);
+  const owned = ownBackends(() => lifecycle);
+  owned.start('', '', 'open', 'fixture');
+  assert.deepEqual(await owned.stopAll(), ['unresolved']);
+  assert.deepEqual(await owned.stopAll(), ['unresolved']);
+  assert.equal(signals, 1);
+  assert.equal(lifecycle.confirmed, false);
+  child.emit('exit', null, 'SIGKILL');
+  await lifecycle.exited;
+  assert.deepEqual(await owned.stopAll(), []);
 });

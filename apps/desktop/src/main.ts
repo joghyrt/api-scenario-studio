@@ -1,10 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session } from 'electron';
-import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, WebFrameMain } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, readFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import process from 'node:process';
-import { startBackend } from './backend.js';
-import type { WorkspaceAction } from './backend.js';
+import { ownBackends, startBackend } from './backend.js';
+import type { Shutdown, WorkspaceAction } from './backend.js';
 import { isTheme, readState, saveState } from './state.js';
 import { text } from './text.js';
 
@@ -30,10 +31,7 @@ function isWithin(parent: string, child: string): boolean {
   return path === '' || (path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path));
 }
 
-function launchBackend(action: WorkspaceAction, path: string): ReturnType<typeof startBackend> {
-  try { return startBackend(runtime, backend, action, path); }
-  catch { throw new Error(text.backendError); }
-}
+type Departure = 'clean' | 'draft' | 'saving' | 'uncertain';
 
 async function desktop() {
   await mkdir(app.getPath('userData'), { recursive: true, mode: 0o700 });
@@ -43,13 +41,16 @@ async function desktop() {
   const stateFile = join(profile, 'desktop-v1.json');
   const state = readState(stateFile);
   const partition = session.fromPartition('studio-desktop');
+  const backends = ownBackends(startBackend);
   let active: ReturnType<typeof startBackend> | undefined;
-  let pending: ReturnType<typeof startBackend> | undefined;
   let origin: string | undefined;
-  let dirty = false;
   let busy = false;
+  let switching = false;
+  let quitting = false;
+  let quitAfterSwitch = false;
   let ending = false;
   let finished = false;
+  let editorRequest: { frame: WebFrameMain; id: string; resolve(state: Departure): void } | undefined;
 
   function isHome(url: URL) {
     return url.protocol === scheme + ':' && url.host === 'app' && url.username === '' && url.password === '';
@@ -100,7 +101,9 @@ async function desktop() {
   window.webContents.on('will-frame-navigate', (event) => event.preventDefault());
   window.webContents.on('will-redirect', (event) => event.preventDefault());
   window.webContents.on('will-attach-webview', (event) => event.preventDefault());
-  window.webContents.on('will-prevent-unload', (event) => event.preventDefault());
+  window.webContents.on('will-prevent-unload', (event) => {
+    if (switching || ending) event.preventDefault();
+  });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   function trusted(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
@@ -117,11 +120,50 @@ async function desktop() {
     catch { dialog.showErrorBox(text.title, text.settingsError); }
   }
 
-  function canDiscard() {
-    return !dirty || dialog.showMessageBoxSync(window, {
-      type: 'warning', message: text.switchTitle, detail: text.switchDetail,
+  function reportShutdown(result: Shutdown) {
+    if (result === 'unresolved' || result === 'failed') {
+      dialog.showErrorBox(text.title, result === 'unresolved' ? text.backendUnresolved : text.backendShutdownFailed);
+    }
+  }
+
+  async function holdDeparture(): Promise<(() => void) | undefined> {
+    if (active === undefined) return () => {};
+    const frame = window.webContents.mainFrame;
+    const id = randomUUID();
+    const release = () => {
+      try { if (!frame.detached) frame.send('desktop:release-departure', id); }
+      catch { /* The departing frame has already been disposed of. */ }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let departure: Departure | undefined;
+    try {
+      departure = await new Promise<Departure | undefined>((resolve) => {
+        editorRequest = { frame, id, resolve };
+        timer = setTimeout(() => resolve(undefined), 3_000);
+        frame.send('desktop:hold-departure', id);
+      });
+    } catch {
+      release();
+      throw new Error(text.departureUnavailable);
+    } finally {
+      clearTimeout(timer);
+      editorRequest = undefined;
+    }
+    if (departure === 'clean') return release;
+    if (departure === undefined || departure === 'saving') {
+      release();
+      dialog.showErrorBox(text.title, departure === 'saving' ? text.saveInProgress : text.departureUnavailable);
+      return undefined;
+    }
+    const uncertain = departure === 'uncertain';
+    const discard = dialog.showMessageBoxSync(window, {
+      type: 'warning', message: uncertain ? text.saveUncertainTitle : text.switchTitle,
+      detail: uncertain ? text.saveUncertainDetail : text.switchDetail,
       buttons: [text.stay, text.discard], defaultId: 0, cancelId: 0,
     }) === 1;
+    if (discard) return release;
+    release();
+    return undefined;
   }
 
   function menu() {
@@ -162,12 +204,13 @@ async function desktop() {
   }
 
   async function selectWorkspace(action: WorkspaceAction, recent?: string) {
-    if (busy || ending) return;
+    if (busy || quitting || ending) return;
     busy = true;
+    let started: ReturnType<typeof startBackend> | undefined;
+    let release: (() => void) | undefined;
     try {
       const selection = recent ?? await choose(action);
-      if (selection === undefined || ending || !canDiscard()) return;
-      const discardConfirmed = dirty;
+      if (selection === undefined || quitting || ending) return;
       let path: string;
       try {
         path = action === 'open' ? await realpath(selection)
@@ -178,39 +221,42 @@ async function desktop() {
       if (isWithin(profile, path) || isWithin(installed, path) || isWithin(resources, path)) {
         throw new Error(text.privateFolder);
       }
-      if (ending) return;
-      const started = launchBackend(action, path);
-      pending = started;
-      const ready = await started.ready;
-      if (ending || (!discardConfirmed && !canDiscard())) {
-        await started.stop();
-        return;
-      }
+      if (quitting || ending) return;
+      const candidate = backends.start(runtime, backend, action, path);
+      started = candidate;
+      const ready = await candidate.ready;
+      if (quitting || ending) return;
+      switching = true;
+      release = await holdDeparture();
+      if (release === undefined) return;
+      if (candidate.hasExited()) throw new Error(text.backendError);
       const retiring = active;
-      active = started;
-      pending = undefined;
-      dirty = false;
+      const retiringOrigin = origin;
+      active = candidate;
       origin = ready.origin;
-      started.exited.then(async () => {
-        if (ending || active !== started) return;
-        active = undefined;
-        origin = undefined;
-        dirty = false;
-        await window.loadURL(home);
-        dialog.showErrorBox(text.title, text.backendExited);
-      }).catch(() => { if (!ending) dialog.showErrorBox(text.title, text.startupError); });
-      await retiring?.stop();
-      if (ending || active !== started) return;
+      const navigationDeadline = setTimeout(() => window.webContents.stop(), 10_000);
       try {
         await window.loadURL(ready.launchUrl);
       } catch {
-        if (ending || active !== started) return;
-        origin = undefined;
-        active = undefined;
-        await started.stop();
-        await window.loadURL(home);
+        // Keep the original document if navigation failed before replacing it.
+        if (retiring !== undefined && URL.canParse(window.webContents.getURL()) &&
+            new URL(window.webContents.getURL()).origin === retiringOrigin) {
+          active = retiring;
+          origin = retiringOrigin;
+        } else {
+          origin = undefined;
+          active = undefined;
+          await window.loadURL(home);
+        }
         throw new Error(text.backendError);
+      } finally {
+        clearTimeout(navigationDeadline);
+        if (retiring !== undefined && active !== retiring) stopRetiring(retiring);
       }
+      candidate.exited.then(() => {
+        // Keep the document and its draft available after a backend failure.
+        if (!ending && active === candidate) dialog.showErrorBox(text.title, text.backendExited);
+      }).catch(() => {});
       window.setTitle(ready.name === undefined ? text.title : ready.name + ' — ' + text.title);
       if (ready.name !== undefined) {
         state.recent = [{ path, name: ready.name }, ...state.recent.filter((entry) => entry.path !== path)].slice(0, 8);
@@ -220,9 +266,20 @@ async function desktop() {
     } catch (error) {
       if (!ending) dialog.showErrorBox(text.workspaceError, error instanceof Error ? error.message : text.backendError);
     } finally {
+      release?.();
+      switching = false;
       busy = false;
-      pending = undefined;
+      if (started !== undefined && active !== started) stopRetiring(started);
+      if (quitAfterSwitch) {
+        quitAfterSwitch = false;
+        app.quit();
+      }
     }
+  }
+
+  function stopRetiring(child: ReturnType<typeof startBackend>) {
+    child.stop().then((result) => { if (!ending) reportShutdown(result); })
+      .catch(() => { if (!ending) dialog.showErrorBox(text.title, text.backendUnresolved); });
   }
 
   ipcMain.on('desktop:workspace', (event, action: unknown) => {
@@ -234,8 +291,11 @@ async function desktop() {
   ipcMain.on('desktop:theme', (event, theme: unknown) => {
     if (trusted(event) && isTheme(theme)) { state.theme = theme; save(); }
   });
-  ipcMain.on('desktop:dirty', (event, value: unknown) => {
-    if (trusted(event) && typeof value === 'boolean') dirty = value;
+  ipcMain.on('desktop:departure-state', (event, id: unknown, value: unknown) => {
+    if (editorRequest !== undefined && trusted(event) && editorRequest.frame === event.senderFrame &&
+        editorRequest.id === id && (value === 'clean' || value === 'draft' || value === 'saving' || value === 'uncertain')) {
+      editorRequest.resolve(value);
+    }
   });
 
   window.on('close', (event) => {
@@ -246,15 +306,31 @@ async function desktop() {
   app.on('before-quit', (event) => {
     if (finished) return;
     event.preventDefault();
-    if (ending || !canDiscard()) return;
-    ending = true;
-    state.bounds = window.getNormalBounds();
-    state.maximized = window.isMaximized();
-    save();
-    Promise.all([pending?.stop(), active?.stop()]).then(() => {
+    if (ending || quitting) return;
+    if (switching) {
+      quitAfterSwitch = true;
+      return;
+    }
+    quitting = true;
+    void (async () => {
+      const release = await holdDeparture();
+      if (release === undefined) return;
+      ending = true;
+      state.bounds = window.getNormalBounds();
+      state.maximized = window.isMaximized();
+      save();
+      const results = await backends.stopAll();
+      if (results.includes('unresolved') || results.includes('failed')) {
+        process.stderr.write((results.includes('unresolved') ? text.backendUnresolved : text.backendShutdownFailed) + '\n');
+        app.exit(1);
+        return;
+      }
       finished = true;
       app.quit();
-    }).catch(() => { app.exit(1); });
+    })().finally(() => { quitting = false; }).catch(() => {
+      if (ending) app.exit(1);
+      else dialog.showErrorBox(text.title, text.departureUnavailable);
+    });
   });
   app.on('second-instance', () => {
     if (window.isMinimized()) window.restore();

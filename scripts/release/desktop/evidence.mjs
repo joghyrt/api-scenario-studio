@@ -38,7 +38,7 @@ function platformSbom(sbom, upstream, notices, file) {
     ref: 'desktop:appimage', type: 'framework', name: 'AppImage type 2 runtime', version: '20251108',
     license: 'MIT', notice: notices.appImage, archive: appImageRuntime,
   } : file.endsWith('-Setup.exe') ? {
-    ref: 'desktop:nsis', type: 'framework', name: 'NSIS installer runtime', version: '3.12',
+    ref: 'desktop:nsis', type: 'framework', name: 'NSIS installer runtime', version: nsis.version,
     notice: notices.nsis, archive: nsis,
   } : undefined;
   if (installerRuntime !== undefined) {

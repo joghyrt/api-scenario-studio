@@ -3,12 +3,13 @@ import { text } from './text.js';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 type WorkspaceAction = 'open' | 'create' | 'checkout' | 'replay';
+export type DesktopDeparture = 'clean' | 'draft' | 'saving' | 'uncertain';
 
 interface DesktopBridge {
   workspace(action: WorkspaceAction): void;
   theme(): Promise<unknown>;
   setTheme(theme: ThemePreference): void;
-  dirty(value: boolean): void;
+  onDeparture(status: () => DesktopDeparture): () => void;
   onSettings(callback: () => void): () => void;
 }
 
