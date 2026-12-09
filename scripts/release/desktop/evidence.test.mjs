@@ -6,7 +6,7 @@ import test from 'node:test';
 import { jsonBytes, readJson, sha256 } from '../files.mjs';
 import { application, selectedInstallers } from './config.mjs';
 import { distributions, identity, versions } from './distributions.mjs';
-import { assembleRelease, releaseContext } from './evidence.mjs';
+import { assembleRelease, releaseContext, verifyReleaseEnvironment } from './evidence.mjs';
 
 const source = { commit: 'a'.repeat(40), tree: 'b'.repeat(40), dirty: false };
 const lockfile = 'c'.repeat(64);
@@ -28,6 +28,15 @@ test('desktop release context binds the protected source and maintainer-approved
   }
   assert.throws(() => releaseContext(env, 'signed'));
   assert.equal(releaseContext({ ...env, DESKTOP_RELEASE_MODE: 'signed' }, 'signed').mode, 'signed');
+});
+
+test('release preflight refuses a missing or unprotected deployment environment', () => {
+  const protectedEnvironment = { name: 'desktop-release', deployment_branch_policy: { protected_branches: true },
+    protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: 123 } }] }] };
+  verifyReleaseEnvironment(protectedEnvironment);
+  assert.throws(() => verifyReleaseEnvironment({}));
+  assert.throws(() => verifyReleaseEnvironment({ ...protectedEnvironment, deployment_branch_policy: null }));
+  assert.throws(() => verifyReleaseEnvironment({ ...protectedEnvironment, protection_rules: [] }));
 });
 
 async function targetBundle(input, platform, arch) {
@@ -61,7 +70,7 @@ async function targetBundle(input, platform, arch) {
     notices, noticeInventory, fileInventory: { file: 'backend-inventory.json', sha256: sha256(inventory) }, artifacts: [artifact],
   };
   const artifactReceipt = { file: artifactFile, sha256: artifact.sha256, result: 'passed',
-    reinstall: platform !== 'darwin', launch: 'installed' };
+    reinstall: platform !== 'darwin', launch: 'installed', ...(platform === 'linux' && { appArmor: 'verified' }) };
   const smoke = { target, operatingSystem: 'Synthetic operating system', kernel: 'test', artifacts: [artifactReceipt] };
   await writeFile(join(directory, 'target-manifest.json'), jsonBytes(manifest));
   await writeFile(join(directory, 'installed-smoke.json'), jsonBytes(smoke));
@@ -94,9 +103,31 @@ test('preview assembly verifies the four installed artifacts and rejects mismatc
   }
 
   await assert.rejects(assemble('signed', { ...releaseContext(env), mode: 'signed' }));
+  const manifestPath = join(linux.directory, 'target-manifest.json');
+  const [artifact] = linux.manifest.artifacts;
+  const installerPath = join(linux.directory, artifact.file);
+  const installer = await readFile(installerPath);
+  await writeFile(installerPath, Buffer.alloc(installer.length));
+  await assert.rejects(assemble('changed-installer'));
+  await writeFile(installerPath, installer);
+
+  const sbomPath = join(linux.directory, artifact.sbom.file);
+  const sbom = await readFile(sbomPath);
+  const invalidSbom = jsonBytes({ bomFormat: 'CycloneDX' });
+  await writeFile(sbomPath, invalidSbom);
+  await writeFile(manifestPath, jsonBytes({ ...linux.manifest,
+    artifacts: [{ ...artifact, sbom: { ...artifact.sbom, sha256: sha256(invalidSbom) } }] }));
+  await assert.rejects(assemble('invalid-sbom'));
+  await writeFile(sbomPath, sbom);
+  await writeFile(manifestPath, jsonBytes(linux.manifest));
+
   const receipt = join(linux.directory, 'installed-smoke.json');
   await writeFile(receipt, jsonBytes({ ...linux.smoke, artifacts: [] }));
   await assert.rejects(assemble('missing-installed-pass'));
+  const { appArmor, ...unqualifiedDeb } = linux.smoke.artifacts[0];
+  assert.equal(appArmor, 'verified');
+  await writeFile(receipt, jsonBytes({ ...linux.smoke, artifacts: [unqualifiedDeb] }));
+  await assert.rejects(assemble('missing-apparmor-observation'));
   await writeFile(receipt, jsonBytes(linux.smoke));
   await writeFile(join(linux.directory, 'LICENSE.node.txt'), 'Changed bytes');
   await assert.rejects(assemble('changed-notice'));

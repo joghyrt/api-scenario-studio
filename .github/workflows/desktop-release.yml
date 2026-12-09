@@ -69,6 +69,19 @@ jobs:
           npm run check:toolchain
           npm ci --ignore-scripts --no-audit
           node scripts/release/desktop/build.mjs --admit
+      - name: Require a protected desktop release environment
+        run: |
+          node --input-type=module -e '
+            import { verifyReleaseEnvironment } from "./scripts/release/desktop/evidence.mjs";
+            const response = await fetch(process.env.GITHUB_API_URL + "/repos/" + process.env.GITHUB_REPOSITORY + "/environments/desktop-release", {
+              headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!response.ok) throw new Error("desktop-release environment lookup failed (HTTP " + response.status + ")");
+            verifyReleaseEnvironment(await response.json());
+          '
+      - name: Verify the project
+        run: |
           npm run verify
       - name: Run Studio browser acceptance
         run: |

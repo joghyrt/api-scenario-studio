@@ -1,6 +1,6 @@
 # Publish desktop Experimental Preview 0.1.0
 
-The target is GitHub pre-release `v0.1.0`, titled **API Scenario Studio v0.1.0**. Public release follows independent acceptance of PR #26, a protected merge, exact-binary security and redistribution clearance, maintainer authorization to expose the selected installers, and separate authorization to publish them. Verify that the `desktop-release` environment still requires its reviewers and limits deployments to protected `main`.
+The target is GitHub pre-release `v0.1.0`, titled **API Scenario Studio v0.1.0**. Public release follows independent acceptance of PR #26, a protected merge, exact-binary security and redistribution clearance, maintainer authorization to expose the selected installers, and separate authorization to publish them. In repository settings, configure `desktop-release` with required reviewers and **Protected branches only**. The admission job checks that configuration and independently requires the dispatch to target protected `main`. Artifacts in this public repository are accessible to signed-in GitHub users during retention, so authorize exposure only after clearance.
 
 ## Build from the approved protected-main source
 

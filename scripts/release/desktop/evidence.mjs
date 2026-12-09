@@ -28,6 +28,15 @@ export function releaseContext(env, mode = env.DESKTOP_RELEASE_MODE) {
   return { mode, repository, maintainer, maintainerId, workflow, run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT };
 }
 
+export function verifyReleaseEnvironment(environment) {
+  assert.equal(environment.name, 'desktop-release');
+  assert.equal(environment.deployment_branch_policy?.protected_branches, true,
+    'Configure desktop-release to allow deployments from protected branches');
+  assert.ok(environment.protection_rules?.some(({ type, reviewers }) =>
+    type === 'required_reviewers' && Array.isArray(reviewers) && reviewers.length > 0),
+  'Configure at least one required reviewer for desktop-release');
+}
+
 function noticeFiles(platform, installers) {
   return {
     electron: 'LICENSE.electron.txt', chromium: 'LICENSES.chromium.html',
@@ -105,8 +114,8 @@ export async function writeDesktopEvidence({ output, installers, staging, projec
     ...runtime.embeddedBrowserComponents.map((component) => component.notices),
   ]);
   for (const file of licensePaths) assert.ok(files.some(({ path }) => path === file), 'Missing bundled notice: ' + file);
-  run('tar', ['-czf', join(output, notices.bundled), '-C', join(staging, 'backend'), ...[...licensePaths].sort()],
-    { cwd: project });
+  // Use a local archive name so GNU tar does not treat a Windows drive letter as a remote host.
+  run('tar', ['-czf', notices.bundled, '-C', join(staging, 'backend'), ...[...licensePaths].sort()], { cwd: output });
   const artifacts = [];
   for (const file of installers) {
     const built = join(project, file);
@@ -192,14 +201,15 @@ export async function assembleRelease(input, output, source, version, authorizat
     assert.ok(typeof smoke.kernel === 'string' && smoke.kernel.trim().length > 0);
     assert.deepEqual(smoke.artifacts, manifest.artifacts.filter(({ file }) =>
       selectedInstallers(platform, arch, version, 'unsigned-preview').includes(file)).map(({ file, sha256 }) =>
-      ({ file, sha256, result: 'passed', reinstall: platform !== 'darwin', launch: 'installed' })));
+      ({ file, sha256, result: 'passed', reinstall: platform !== 'darwin', launch: 'installed',
+        ...(platform === 'linux' && { appArmor: 'verified' }) })));
     supportingFiles.push(...['target-manifest.json', 'installed-smoke.json', manifest.fileInventory.file,
       ...Object.values(notices)].map((file) => bundle + '/' + file));
     manifests.push({ target, file: bundle + '/target-manifest.json', runner: manifest.runner, signature: manifest.signature,
       artifacts: manifest.artifacts, notices: manifest.noticeInventory, installedSmoke: smoke });
   }
   const noticeArchive = 'desktop-notices.tar.gz';
-  run('tar', ['-czf', join(output, noticeArchive), '-C', input, ...supportingFiles], { cwd: output });
+  run('tar', ['-czf', noticeArchive, '-C', input, ...supportingFiles], { cwd: output });
   const notesFile = 'release-notes.md';
   if (mode === 'unsigned-preview') {
     const template = await readFile(new URL('../../../docs/release/desktop-release-notes.md', import.meta.url), 'utf8');

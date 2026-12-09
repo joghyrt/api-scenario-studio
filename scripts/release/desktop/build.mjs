@@ -194,7 +194,7 @@ async function packageDesktop() {
           image: process.env.ImageOS, imageVersion: process.env.ImageVersion },
         toolchain: { node: process.versions.node, npm: '10.9.4' },
       });
-      console.log(JSON.stringify({ work, target, artifacts }));
+      console.log(JSON.stringify({ work, target, signature, artifacts }));
     } else {
       console.log(JSON.stringify({ work, target, output }));
     }

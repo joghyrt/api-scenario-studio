@@ -271,7 +271,7 @@ async function journey(page, child, workspace, origin) {
   return { origin, mock, path, bytes };
 }
 
-async function smoke(executable, directory, reopen = false) {
+async function smoke(executable, directory, { reopen = false, requireAppArmor = false } = {}) {
   const profile = join(directory, reopen ? 'reopened-profile' : 'profile');
   const workspace = join(directory, 'Checkout copy');
   // Launch the real executable with a fresh profile and no development Node on PATH.
@@ -309,7 +309,7 @@ async function smoke(executable, directory, reopen = false) {
     page.setDefaultTimeout(12_000);
     await page.getByRole('heading', { name: 'Open or create a workspace' }).waitFor();
     assert.deepEqual(await page.evaluate(() => [typeof globalThis.require, typeof globalThis.process]), ['undefined', 'undefined']);
-    if (platform === 'linux') await verifyLinuxSandbox(child.pid);
+    if (platform === 'linux') await verifyLinuxSandbox(child.pid, requireAppArmor);
     if (reopen && platform === 'win32') {
       await nativeAction(child.pid, 'quit');
       assert.deepEqual(await exited, [0, null]);
@@ -346,8 +346,16 @@ async function smoke(executable, directory, reopen = false) {
   }
 }
 
-async function verifyLinuxSandbox(browser) {
+async function verifyLinuxSandbox(browser, requireAppArmor) {
   assert.notEqual(process.getuid(), 0, 'Installed application must run as an ordinary user');
+  if (requireAppArmor) {
+    const restriction = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8');
+    assert.equal(restriction.trim(), '1', 'Ubuntu AppArmor must restrict unprivileged user namespaces');
+    const profile = await readFile('/proc/' + browser + '/attr/current', 'utf8');
+    assert.equal(profile.trim(), application.executableName + ' (unconfined)',
+      'The installed application did not enter the AppArmor user-namespace profile configured by APT');
+    console.log('AppArmor namespace restriction active; installed profile: ' + profile.trim());
+  }
   const { stdout } = await command('ps', ['-u', String(process.getuid()), '-o', 'pid=,ppid=,args=']);
   const rows = stdout.split('\n').map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/u)).filter(Boolean);
   const owned = new Set([String(browser)]);
@@ -384,12 +392,13 @@ try {
     const artifact = row.file;
     const file = join(evidence, artifact);
     assert.deepEqual(await identity(file), { bytes: row.bytes, sha256: row.sha256 });
+    const requireAppArmor = artifact.endsWith('.deb') && process.env.GITHUB_ACTIONS === 'true';
     const directory = await mkdtemp(join(await realpath(tmpdir()), 'studio-installed-'));
     const cleanup = [];
     try {
       const executable = await installed(file, directory, cleanup);
       const result = executable === undefined ? { blocked: 'RPM needs a native Fedora x64 GUI environment' }
-        : await smoke(executable, directory);
+        : await smoke(executable, directory, { requireAppArmor });
       const workspace = join(directory, 'Checkout copy');
       const inventory = 'blocked' in result ? undefined : collectFiles(workspace);
       while (cleanup.length > 0) await cleanup.pop()();
@@ -402,12 +411,13 @@ try {
         const reinstall = platform === 'win32' || artifact.endsWith('.deb');
         if (reinstall) {
           const reinstalled = await installed(file, directory, cleanup);
-          await smoke(reinstalled, directory, true);
+          await smoke(reinstalled, directory, { reopen: true, requireAppArmor });
           while (cleanup.length > 0) await cleanup.pop()();
           assert.deepEqual(collectFiles(workspace), inventory, 'Reinstall or reopen changed the selected workspace');
         }
         passed.push({ file: artifact, sha256: row.sha256, result: 'passed', reinstall,
-          launch: artifact.endsWith('.AppImage') ? (directAppImage ? 'direct' : 'extracted') : 'installed' });
+          launch: artifact.endsWith('.AppImage') ? (directAppImage ? 'direct' : 'extracted') : 'installed',
+          ...(requireAppArmor && { appArmor: 'verified' }) });
         console.log(artifact + ': passed ' + passed.at(-1).launch +
           ' startup, native selection, authenticated Studio, Checkout, save, shutdown, and removal' +
           (reinstall ? ', plus reinstall' : ''));
