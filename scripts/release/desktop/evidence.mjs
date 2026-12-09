@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { foundationCheckNames } from '../candidate-admission.mjs';
 import { makeRuntimeSbom } from '../evidence.mjs';
 import { jsonBytes, readJson, sha256 } from '../files.mjs';
 import { run } from '../process.mjs';
@@ -36,6 +37,53 @@ export function verifyReleaseEnvironment(environment) {
   assert.ok(environment.protection_rules?.some(({ type, reviewers }) =>
     type === 'required_reviewers' && Array.isArray(reviewers) && reviewers.length > 0),
   'Configure at least one required reviewer for desktop-release');
+}
+
+const studioSteps = [
+  'Exercise the Control API under the native loader guard',
+  'Check Studio CSS and HMR under the native loader guard',
+  'Run Studio browser acceptance',
+];
+
+export async function verifyDesktopQualification(get, commit) {
+  assert.match(commit, /^[a-f0-9]{40}$/u);
+  const required = [
+    ['ci.yml', new Map(foundationCheckNames.map((name) => [name, name.startsWith('Verify (') ? studioSteps : []]))],
+    ['desktop-build.yml', new Map(targets.map(([platform, arch]) => [
+      'Package (' + platform + '-' + arch + ')', [platform === 'linux'
+        ? 'Exercise the generated Linux DEB'
+        : 'Exercise the generated Windows installer or macOS disk image'],
+    ]))],
+  ];
+  return Promise.all(required.map(async ([workflow, checks]) => {
+    const query = new URLSearchParams({ branch: 'main', event: 'push', head_sha: commit, per_page: '2' });
+    const runs = await get('actions/workflows/' + workflow + '/runs?' + query);
+    assert.equal(runs.total_count, 1, 'Expected one protected-main push run for ' + workflow);
+    assert.equal(runs.workflow_runs.length, 1);
+    const [run] = runs.workflow_runs;
+    assert.deepEqual([run.path, run.head_sha, run.head_branch, run.event, run.status, run.conclusion],
+      ['.github/workflows/' + workflow, commit, 'main', 'push', 'completed', 'success'],
+      'Expected a successful push run on the approved source for ' + workflow);
+    assert.ok(Number.isSafeInteger(run.id) && run.id > 0 && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0);
+    const runPath = 'actions/runs/' + run.id;
+    const { total_count: count, jobs } = await get(runPath + '/jobs?filter=latest');
+    assert.equal(count, checks.size, 'Missing or unexpected jobs for ' + workflow);
+    assert.deepEqual(jobs.map(({ name }) => name).sort(), [...checks.keys()].sort(), 'Unexpected jobs for ' + workflow);
+    for (const job of jobs) {
+      assert.deepEqual([job.run_id, job.head_sha, job.status, job.conclusion], [run.id, commit, 'completed', 'success'],
+        'Required job did not pass on the approved source: ' + job.name);
+      for (const name of checks.get(job.name)) {
+        const steps = job.steps.filter((step) => step.name === name);
+        assert.equal(steps.length, 1, 'Missing or duplicate required step in ' + job.name + ': ' + name);
+        assert.deepEqual([steps[0].status, steps[0].conclusion], ['completed', 'success'],
+          'Required step did not pass in ' + job.name + ': ' + name);
+      }
+    }
+    const current = await get(runPath);
+    assert.deepEqual([current.id, current.run_attempt, current.head_sha, current.status, current.conclusion],
+      [run.id, run.run_attempt, commit, 'completed', 'success'], 'Qualification run changed during review: ' + workflow);
+    return { workflow, run: run.id, attempt: run.run_attempt };
+  }));
 }
 
 function noticeFiles(platform, installers) {

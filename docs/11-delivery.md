@@ -26,7 +26,13 @@ M0.07b requires maintainer approval of the exact publication set and authorizati
 | M5 Contract import | Deferred until after the core MVP. Limited documented OpenAPI 3.0/3.1 import, preview and diagnostics | Import known subset, reject malformed/oversize/ref escapes, no partial write, same results via CLI/UI |
 | M6 Release readiness | Docs, packages, CI, security and licenses, signed release process where possible | Quality matrix P0 complete, test evidence, reproducible artifact, known limitations documented |
 
-M6.2 makes graphical desktop installers the primary release channel. The unsigned 0.1.0 preview requires Windows x64 NSIS, macOS ARM64 and x64 DMG, and Linux x64 DEB. Keep Foundation verification and the historical npm archive checks. Desktop publication requires its own installed platform, runtime, signature-state and artifact evidence. [Desktop distribution](33-m62-desktop-distribution.md)
+M6.2 makes graphical desktop installers the primary release channel. The unsigned 0.1.0 preview requires Windows x64 NSIS, macOS ARM64 and x64 DMG, and Linux x64 DEB. Desktop publication requires passing Foundation and mandatory desktop packaging on the exact approved protected-main source, then installed qualification of the final release bytes. The independent npm matrix qualifies internal archives for future npm distribution. [Desktop distribution](33-m62-desktop-distribution.md)
+
+### M6.2 CI qualification
+
+Keep the five required Foundation checks: Verify (windows-2025), Verify (ubuntu-24.04), Verify (macos-15), Model on Node.js 22.21.0, and Dependency audit and development SBOM. The three Verify jobs run locked project verification, guarded Control and Studio CSS/HMR checks, and Studio browser acceptance. Keep the compiled minimum-runtime coverage, both online audits, the verified development SBOM and tracked-file checks.
+
+[npm Package Qualification](../.github/workflows/npm-package-qualification.yml) runs the existing internal archive and installed CLI and Studio journeys on Windows Server 2025 x64, Ubuntu 24.04 x64 and macOS 15. It reports its own failures on pull requests, protected-main pushes and manual dispatch. Linux retains the synthetic installed-browser screenshots here, while Foundation retains the ordinary Studio screenshots. Internal archives remain runner-local. Future npm publication requires a reviewed admission migration and passing applicable npm qualification for the release source, with the canonical same-archive evidence required by the approved release policy. [ADR-028](16-decisions.md#m62-ci-qualification-amendment) · [Historical candidate admission](32-m61d-release-candidate.md#ci-separation-and-historical-admission)
 
 The core MVP releases after M6. M5 is outside that gate. Later expand graph editing, schema conformance, migration adapters, run comparison and optional integration with an actual local application. Keep work in small reviewable increments and document the supported scope.
 

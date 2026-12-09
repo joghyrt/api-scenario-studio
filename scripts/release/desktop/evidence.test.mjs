@@ -6,7 +6,7 @@ import test from 'node:test';
 import { jsonBytes, readJson, sha256 } from '../files.mjs';
 import { application, selectedInstallers } from './config.mjs';
 import { distributions, identity, versions } from './distributions.mjs';
-import { assembleRelease, releaseContext, verifyReleaseEnvironment } from './evidence.mjs';
+import { assembleRelease, releaseContext, verifyDesktopQualification, verifyReleaseEnvironment } from './evidence.mjs';
 
 const source = { commit: 'a'.repeat(40), tree: 'b'.repeat(40), dirty: false };
 const lockfile = 'c'.repeat(64);
@@ -37,6 +37,63 @@ test('release preflight refuses a missing or unprotected deployment environment'
   assert.throws(() => verifyReleaseEnvironment({}));
   assert.throws(() => verifyReleaseEnvironment({ ...protectedEnvironment, deployment_branch_policy: null }));
   assert.throws(() => verifyReleaseEnvironment({ ...protectedEnvironment, protection_rules: [] }));
+});
+
+function qualificationResponses() {
+  const responses = new Map();
+  const success = { status: 'completed', conclusion: 'success' };
+  const studio = ['Exercise the Control API under the native loader guard', 'Check Studio CSS and HMR under the native loader guard',
+    'Run Studio browser acceptance'];
+  const windowsOrMac = ['Exercise the generated Windows installer or macOS disk image'];
+  const workflows = [
+    { id: 1, file: 'ci.yml', jobs: [
+      ['Verify (windows-2025)', studio], ['Verify (ubuntu-24.04)', studio], ['Verify (macos-15)', studio],
+      ['Model on Node.js 22.21.0', []], ['Dependency audit and development SBOM', []],
+    ] },
+    { id: 2, file: 'desktop-build.yml', jobs: [
+      ['Package (linux-x64)', ['Exercise the generated Linux DEB']], ['Package (win32-x64)', windowsOrMac],
+      ['Package (darwin-arm64)', windowsOrMac], ['Package (darwin-x64)', windowsOrMac],
+    ] },
+  ];
+  for (const { id, file, jobs } of workflows) {
+    const run = { id, run_attempt: 2, path: '.github/workflows/' + file, head_sha: source.commit,
+      head_branch: 'main', event: 'push', ...success };
+    responses.set('actions/workflows/' + file + '/runs?branch=main&event=push&head_sha=' + source.commit + '&per_page=2',
+      { total_count: 1, workflow_runs: [run] });
+    responses.set('actions/runs/' + id, { ...run });
+    responses.set('actions/runs/' + id + '/jobs?filter=latest', {
+      total_count: jobs.length,
+      jobs: jobs.map(([name, steps]) => ({ name, run_id: id, head_sha: source.commit, ...success,
+        steps: steps.map((name) => ({ name, ...success })) })),
+    });
+  }
+  return responses;
+}
+
+function readQualification(responses, path) {
+  assert.ok(responses.has(path), 'Unexpected GitHub evidence lookup: ' + path);
+  return responses.get(path);
+}
+
+test('desktop admission accepts source-bound Foundation and installed desktop results without npm qualification', async () => {
+  const responses = qualificationResponses();
+  assert.deepEqual(await verifyDesktopQualification((path) => readQualification(responses, path), source.commit),
+    [{ workflow: 'ci.yml', run: 1, attempt: 2 }, { workflow: 'desktop-build.yml', run: 2, attempt: 2 }]);
+});
+
+test('desktop admission rejects other revisions, skipped required steps and superseded results', async () => {
+  const cases = [
+    ['actions/runs/1/jobs?filter=latest', ({ jobs }) => { jobs[0].head_sha = 'c'.repeat(40); }, /approved source/u],
+    ['actions/runs/1/jobs?filter=latest', ({ jobs }) => { jobs[0].steps[2].conclusion = 'skipped'; }, /required step did not pass/iu],
+    ['actions/runs/2/jobs?filter=latest', ({ jobs }) => { jobs[0].steps[0].conclusion = 'skipped'; }, /required step did not pass/iu],
+    ['actions/runs/2/jobs?filter=latest', ({ jobs }) => { jobs.pop(); }, /unexpected jobs/iu],
+    ['actions/runs/2', (run) => { run.run_attempt += 1; }, /changed during review/u],
+  ];
+  for (const [path, change, message] of cases) {
+    const responses = qualificationResponses();
+    change(readQualification(responses, path));
+    await assert.rejects(verifyDesktopQualification((path) => readQualification(responses, path), source.commit), message);
+  }
 });
 
 async function targetBundle(input, platform, arch) {
