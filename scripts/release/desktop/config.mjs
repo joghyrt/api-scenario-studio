@@ -31,6 +31,8 @@ export function builderConfig({ staging, output, electronArchive, icons, release
     forceCodeSigning: release && process.platform !== 'linux',
     extraResources: [
       { from: join(staging, 'backend'), to: 'backend' },
+      // Builder excludes a node_modules directory at the root of a file matcher.
+      { from: join(staging, 'backend', 'node_modules'), to: 'backend/node_modules' },
       { from: join(staging, 'runtime'), to: 'runtime' },
       { from: join(staging, 'notices'), to: 'notices' },
       { from: join(icons, 'icon.png'), to: 'icon.png' },

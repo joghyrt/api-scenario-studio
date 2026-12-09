@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, readdir, rm, chmod, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readdir, realpath, rm, chmod, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import builder from 'electron-builder';
@@ -94,6 +95,23 @@ async function verifySigning(output, installers) {
   }
 }
 
+async function verifyPackagedBackend(resources, expectedFiles) {
+  const backend = join(resources, 'backend');
+  assert.deepEqual(collectFiles(backend), expectedFiles, 'The packaged backend differs from its verified inventory');
+  const isolated = await mkdtemp(join(await realpath(tmpdir()), 'studio-desktop-runtime-'));
+  try {
+    await Promise.all(['backend', 'runtime'].map((name) =>
+      cp(join(resources, name), join(isolated, name), { recursive: true, errorOnExist: true, force: false })));
+    const env = Object.fromEntries(Object.entries(process.env)
+      .filter(([name]) => /^(?:SystemRoot|WINDIR|TEMP|TMP|TMPDIR)$/iu.test(name)));
+    console.log(run(process.execPath, ['--test', 'tests/integration/desktop.integration.test.mjs'], {
+      cwd: root, env: { ...env, STUDIO_DESKTOP_STAGING: isolated }, timeout: 60_000,
+    }).trim());
+  } finally {
+    await rm(isolated, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
 async function packageDesktop() {
   const source = sourceIdentity();
   const upstream = distributions(target.platform, target.arch);
@@ -106,11 +124,6 @@ async function packageDesktop() {
   await mkdir(staging);
   try {
     const staged = await stageDesktop(upstream, staging);
-    const env = Object.fromEntries(Object.entries(process.env)
-      .filter(([name]) => /^(?:SystemRoot|WINDIR|TEMP|TMP|TMPDIR)$/iu.test(name)));
-    console.log(run(process.execPath, ['--test', 'tests/integration/desktop.integration.test.mjs'], {
-      cwd: root, env: { ...env, STUDIO_DESKTOP_STAGING: staging }, timeout: 60_000,
-    }).trim());
     if (target.platform === 'win32' && !directoryOnly) {
       // Builder 26.18.1 can incorrectly quote NSIS arguments through makensis.cmd.
       // Point its supported directory overrides at the pinned bundle's native executable.
@@ -128,8 +141,11 @@ async function packageDesktop() {
       await copyFile(notice, join(staging, 'notices', appImageNotice.file));
     }
     await builder.build({ projectDir: root, publish: 'never', targets: targets(builder.Platform, builder.Arch, directoryOnly),
-      config: builderConfig({ staging, output, electronArchive: staged.electronArchive,
-        icons: join(root, 'apps', 'desktop', 'assets'), release }),
+      config: {
+        ...builderConfig({ staging, output, electronArchive: staged.electronArchive,
+          icons: join(root, 'apps', 'desktop', 'assets'), release }),
+        afterPack: ({ packager, appOutDir }) => verifyPackagedBackend(packager.getResourcesDir(appOutDir), staged.files),
+      },
     });
     if (!directoryOnly) {
       const installers = artifactNames(target.platform, target.arch, project.version);
