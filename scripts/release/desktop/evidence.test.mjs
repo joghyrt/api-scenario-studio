@@ -43,10 +43,13 @@ async function targetBundle(input, platform, arch) {
   const directory = join(input, 'desktop-2-' + platform + '-' + arch);
   await mkdir(directory);
   const target = { platform, arch };
-  const { electron, node } = distributions(platform, arch);
+  const { electron, node, ffmpeg } = distributions(platform, arch);
   const notices = { electron: 'LICENSE.electron.txt', chromium: 'LICENSES.chromium.html',
     node: 'LICENSE.node.txt', backend: 'THIRD_PARTY_NOTICES.md', project: 'NOTICE', license: 'LICENSE',
-    bundled: 'backend-licenses.tar.gz', ...(platform === 'win32' && { nsis: 'LICENSE.nsis.txt' }) };
+    bundled: 'backend-licenses.tar.gz', guide: 'DESKTOP-THIRD-PARTY.md', ffmpeg: 'LICENSE.ffmpeg.txt',
+    ffmpegSource: 'ffmpeg-corresponding-source.tar.gz',
+    ...(platform === 'win32' && { nsis: 'LICENSE.nsis.txt', stdUtilsSource: 'StdUtils.2018-10-27.sources.tbz2',
+      dxc: 'LICENSE.dxc.txt' }) };
   const noticeInventory = await Promise.all(Object.values(notices).map(async (file) => {
     await writeFile(join(directory, file), 'Synthetic attribution for ' + file);
     return { file, ...await identity(join(directory, file)) };
@@ -61,7 +64,7 @@ async function targetBundle(input, platform, arch) {
   const inventory = jsonBytes({ version: 1, files: [] });
   await writeFile(join(directory, 'backend-inventory.json'), inventory);
   const manifest = {
-    version: 2, application, source, target, package: { version: '0.1.0' }, versions, upstream: { electron, node },
+    version: 2, application, source, target, package: { version: '0.1.0' }, versions, upstream: { electron, node, ffmpeg },
     toolchain: { node: '22.21.0', npm: '10.9.4' }, lockfileSha256: lockfile, mode: 'unsigned-preview',
     authorization: releaseContext(env), signingRequested: false,
     runner: { os: { win32: 'Windows', linux: 'Linux', darwin: 'macOS' }[platform], arch: arch.toUpperCase() },
@@ -104,6 +107,11 @@ test('preview assembly verifies the four installed artifacts and rejects mismatc
 
   await assert.rejects(assemble('signed', { ...releaseContext(env), mode: 'signed' }));
   const manifestPath = join(linux.directory, 'target-manifest.json');
+  const ffmpegSourcePath = join(linux.directory, linux.manifest.notices.ffmpegSource);
+  const ffmpegSource = await readFile(ffmpegSourcePath);
+  await writeFile(ffmpegSourcePath, Buffer.alloc(ffmpegSource.length));
+  await assert.rejects(assemble('changed-ffmpeg-source'), /sha256/u);
+  await writeFile(ffmpegSourcePath, ffmpegSource);
   const [artifact] = linux.manifest.artifacts;
   const installerPath = join(linux.directory, artifact.file);
   const installer = await readFile(installerPath);

@@ -15,6 +15,8 @@ Open an existing Workspace v1 folder, create a workspace or make a writable copy
 
 Download from the [official repository releases page](https://github.com/joghyrt/api-scenario-studio/releases) and verify the installer against `SHA256SUMS`. See the [desktop installation guide](https://github.com/joghyrt/api-scenario-studio/blob/v0.1.0/docs/release/desktop-installation.md).
 
+Download `desktop-notices.tar.gz` alongside the installer for the LGPL license texts and corresponding source of FFmpeg and the Windows StdUtils plug-in. See `DESKTOP-THIRD-PARTY.md` in the archive for the build and replacement instructions.
+
 ## Verified environments
 
 <!-- verified-desktop-environments -->
