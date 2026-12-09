@@ -1,10 +1,14 @@
 # Publish desktop Experimental Preview 0.1.0
 
-The target is GitHub pre-release `v0.1.0`, titled **API Scenario Studio v0.1.0**. Public release follows independent acceptance of PR #26, a protected merge, exact-binary security and redistribution clearance, maintainer authorization to expose the selected installers, and separate authorization to publish them. In repository settings, configure `desktop-release` with required reviewers and **Protected branches only**. The admission job checks that configuration and independently requires the dispatch to target protected `main`. Artifacts in this public repository are accessible to signed-in GitHub users during retention, so authorize exposure only after clearance.
+The target is GitHub pre-release `v0.1.0`, titled **API Scenario Studio v0.1.0**. Public release requires independent acceptance of the final source, a protected merge, exact-binary security and redistribution clearance, maintainer authorization to expose the selected installers, and separate authorization to publish them. In repository settings, configure `desktop-release` with required reviewers and **Protected branches only**. The admission job checks that configuration and independently requires the dispatch to target protected `main`. Artifacts in this public repository are accessible to signed-in GitHub users during retention, so authorize exposure only after clearance.
 
 ## Build from the approved protected-main source
 
-Use the reviewed merge commit from protected `main` and its Git tree. The maintainer account `joghyrt` can dispatch from GitHub Actions or use the following command after authorizing artifact exposure. `main` must resolve to the approved commit at dispatch. The workflow retains artifacts for seven days.
+Use the reviewed merge commit from protected `main` and its Git tree. Confirm that the protected-main push for that exact commit passed all five Foundation checks and all four mandatory Desktop packaging jobs. The workflow verifies those two runs, the Control and Studio steps on all three platforms, and the required installed smoke step for each desktop target. Independent npm qualification is tracked for future npm distribution.
+
+Electron 45.6.2 remained the latest stable release in the 2026-12-09 vendor review. The Chromium mouse-event and table-layout corrections still require a compatible released build or vendor-backed applicability evidence. The Electron 45 branch backport merged after the published tag. Keep exposure on hold pending that evidence. [Electron stable release](https://releases.electronjs.org/release/v45.6.2) · [Upstream backport](https://github.com/electron/electron/pull/56260)
+
+The maintainer account `joghyrt` can dispatch from GitHub Actions or use the following command after authorizing artifact exposure. `main` must resolve to the approved commit at dispatch. The workflow retains artifacts for seven days.
 
 ```sh
 repo=joghyrt/api-scenario-studio
@@ -15,7 +19,7 @@ gh workflow run desktop-release.yml --repo "$repo" --ref main \
   -f version=0.1.0 -f expose_artifacts=true
 ```
 
-Approve deployment only for the matching invocation. Record its run ID and attempt. Every mandatory installer job must pass the installed smoke. Review the build, Foundation and audit results and the exact installed environments and signature states. A retry must rerun all jobs so all target bundles belong to the same attempt.
+The configured authorized reviewer must approve deployment for the matching invocation in the protected environment. Keep administrator bypass out of the release procedure. Record its run ID and attempt. Every mandatory installer job must pass the installed smoke. Review the build, Foundation and audit results and the exact installed environments and signature states. A retry must rerun all jobs so all target bundles belong to the same attempt.
 
 ```sh
 run=<successful-workflow-run-id>

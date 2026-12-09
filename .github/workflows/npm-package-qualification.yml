@@ -1,0 +1,108 @@
+name: npm Package Qualification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-package-qualification-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NPM_CONFIG_ENGINE_STRICT: 'true'
+  NPM_CONFIG_SAVE_EXACT: 'true'
+
+jobs:
+  qualify:
+    name: Qualify npm package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify development toolchain and install
+        id: install
+        run: |
+          node --version
+          npm --version
+          npm run check:runtime
+          npm run check:toolchain
+          npm ci --ignore-scripts --no-audit
+      - name: Prepare the approved Ubuntu installer containment tool
+        if: runner.os == 'Linux'
+        run: |
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            setup="$(mktemp -d "${RUNNER_TEMP}/studio-bwrap-XXXXXX")"
+            package="$setup/bubblewrap.deb"
+            binary="$setup/bwrap"
+            trap 'rm -f -- "$binary" "$package"; rmdir -- "$setup"' EXIT
+            curl --fail --silent --show-error --proto '=https' --max-time 60 \
+              --output "$package" https://security.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb
+            printf '%s  %s\n' 2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094 "$package" | sha256sum --check
+            test "$(dpkg-deb --field "$package" Package)" = bubblewrap
+            test "$(dpkg-deb --field "$package" Architecture)" = amd64
+            test "$(dpkg-deb --field "$package" Version)" = 0.9.0-1ubuntu0.3
+            dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/bin/bwrap > "$binary"
+            printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 "$binary" | sha256sum --check
+            sudo install --owner=root --group=root --mode=0755 "$binary" /usr/bin/bwrap
+          fi
+          printf '%s  %s\n' e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71 /usr/bin/bwrap | sha256sum --check
+          /usr/bin/bwrap --version
+      - name: Load the approved Ubuntu Bubblewrap profile
+        if: runner.os == 'Linux'
+        run: |
+          setup="$(mktemp -d "${RUNNER_TEMP}/studio-apparmor-XXXXXX")"
+          package="$setup/apparmor-profiles.deb"
+          profile="$setup/bwrap-userns-restrict"
+          trap 'rm -f -- "$profile" "$package"; rmdir -- "$setup"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 60 \
+            --output "$package" https://security.ubuntu.com/ubuntu/pool/main/a/apparmor/apparmor-profiles_4.0.1really4.0.1-0ubuntu0.24.04.9_all.deb
+          printf '%s  %s\n' 90b02aa006eea7702cd4e851343e469e41365dda42145a3cb035de1d6c773b8c "$package" | sha256sum --check
+          test "$(dpkg-deb --field "$package" Package)" = apparmor-profiles
+          test "$(dpkg-deb --field "$package" Version)" = 4.0.1really4.0.1-0ubuntu0.24.04.9
+          dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/share/apparmor/extra-profiles/bwrap-userns-restrict > "$profile"
+          printf '%s  %s\n' 11d39094f044f0cda0febb3ad517b830301da6b2ce929664af09ee9e4dd264f9 "$profile" | sha256sum --check
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo apparmor_parser --replace "$profile"
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+      - name: Prepare local headless Chromium on Linux
+        if: runner.os == 'Linux'
+        run: npm run studio:browser -- --with-deps
+      - name: Prepare local headless Chromium on Windows and macOS
+        if: runner.os != 'Linux'
+        run: npm run studio:browser
+      - name: Qualify the locally generated internal package
+        env:
+          STUDIO_PACKAGING_BROWSER: '1'
+        run: npm run test:packaging
+      - name: Retain synthetic installed Studio screenshots
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-installed-studio-screenshots
+          path: .cache/studio-screenshots/installed-runs-*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check tracked files
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: git diff --exit-code HEAD --
