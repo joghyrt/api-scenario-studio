@@ -28,6 +28,8 @@ The production npm audit reported zero findings. The development audit reported 
 
 In the development SBOM, npm emits separate rows for some distributions shared between runtime and optional build paths. Normalization preserves every installed path, requires matching distribution metadata and outgoing references, and records the distribution as required if any path is required. The development-only flag requires every installation of that distribution to be development-only.
 
+The optional npm archive's isolated cold-cache development install has a four-minute budget on Windows after repeated hosted timeouts at two minutes with the expanded development graph. The production-only install, offline installer phases, test deadline and acceptance assertions retain their existing budgets.
+
 Installer evidence also identifies the NSIS and AppImage runtime components for their respective formats and supplies their pinned upstream attribution. Review the additional components statically included in the AppImage runtime before public release. [AppImage runtime 20251108](https://github.com/AppImage/type2-runtime/releases/tag/20251108)
 
 ## Build, sign and deliver

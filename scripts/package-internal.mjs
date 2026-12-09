@@ -16,6 +16,8 @@ const root = realpathSync(join(import.meta.dirname, '..'));
 const registry = 'https://registry.npmjs.org';
 const cleanInstall = ['ci', '--ignore-scripts', '--no-audit', '--no-fund'];
 const pack = ['pack', '--json', '--ignore-scripts', '--offline'];
+// The larger desktop development graph has exceeded the old cold-cache budget on hosted Windows.
+const coldBuildInstallMs = process.platform === 'win32' ? 240_000 : processLimits.buildMs;
 
 function verifyToolchain(cwd, env) {
   runNpm(['run', 'check:runtime'], { cwd, env });
@@ -62,7 +64,7 @@ export function createInternalPackage() {
     const buildEnv = isolatedEnvironment(join(work, 'build-npm'), registry).env;
     const prodEnv = isolatedEnvironment(join(work, 'prod-npm'), registry).env;
     const toolchain = verifyToolchain(build, buildEnv);
-    runNpm(cleanInstall, { cwd: build, env: buildEnv, timeout: processLimits.buildMs });
+    runNpm(cleanInstall, { cwd: build, env: buildEnv, timeout: coldBuildInstallMs });
     runNpm(['run', 'build', '--', '--force'], { cwd: build, env: buildEnv, timeout: processLimits.buildMs });
     assert.deepEqual(verifyToolchain(production, prodEnv), toolchain);
     runNpm([...cleanInstall, '--omit=dev'], { cwd: production, env: prodEnv, timeout: processLimits.buildMs });
