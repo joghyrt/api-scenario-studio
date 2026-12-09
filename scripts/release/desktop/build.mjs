@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, chmod, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,9 +9,9 @@ import { runtimeInventory } from '../evidence.mjs';
 import { collectFiles, jsonBytes, readJson } from '../files.mjs';
 import { run } from '../process.mjs';
 import { productionPlan, stageProduction } from '../production.mjs';
-import { application, artifactNames, builderConfig, targets } from './config.mjs';
+import { application, builderConfig, selectedInstallers, targets } from './config.mjs';
 import { appImageNotice, collectAppImageNotice, distributions, download, extract, nsis, versions } from './distributions.mjs';
-import { assembleRelease, writeDesktopEvidence } from './evidence.mjs';
+import { assembleRelease, releaseContext, writeDesktopEvidence } from './evidence.mjs';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const cache = join(root, '.cache', 'desktop');
@@ -18,7 +19,9 @@ const project = readJson(join(root, 'package.json'));
 const args = process.argv.slice(2);
 const target = { platform: process.platform, arch: process.arch };
 const release = args[0] === '--release';
+const preview = args[0] === '--unsigned-preview';
 const directoryOnly = args[0] === '--dir';
+const mode = release ? 'signed' : preview ? 'unsigned-preview' : 'qualification';
 
 function git(args) { return run('git', args, { cwd: root }).trim(); }
 
@@ -26,7 +29,7 @@ function sourceIdentity() {
   const commit = git(['rev-parse', 'HEAD']);
   const tree = git(['rev-parse', 'HEAD^{tree}']);
   const dirty = git(['status', '--porcelain', '--untracked-files=normal']) !== '';
-  if (release || args[0] === '--admit') {
+  if (release || preview || args[0] === '--admit' || args[0] === '--assemble') {
     const { DESKTOP_COMMIT, DESKTOP_TREE, DESKTOP_VERSION, GITHUB_SHA, GITHUB_REF } = process.env;
     assert.match(DESKTOP_COMMIT ?? '', /^[a-f0-9]{40}$/u);
     assert.match(DESKTOP_TREE ?? '', /^[a-f0-9]{40}$/u);
@@ -45,6 +48,15 @@ async function stageDesktop(upstream, staging) {
   await Promise.all([app, backend, runtime, notices].map((path) => mkdir(path)));
   const plan = productionPlan(root);
   const graph = stageProduction(root, root, backend, plan);
+  await copyFile(join(root, 'NOTICE'), join(backend, 'NOTICE'));
+  const thirdParty = join(backend, 'THIRD_PARTY_NOTICES.md');
+  const inventory = (await readFile(thirdParty, 'utf8')).replaceAll('\r\n', '\n');
+  const internalHeading = '# Proposed release third-party notices\n\n' +
+    'This inventory accompanies the restricted internal package and is pending maintainer approval.\n';
+  assert.ok(inventory.startsWith(internalHeading), 'Expected the reviewed third-party attribution inventory');
+  await writeFile(thirdParty, '# API Scenario Studio desktop third-party notices\n\n' +
+    'See the installer notice inventory for additional licenses covering the desktop shell, runtimes and installer.\n' +
+    inventory.slice(internalHeading.length));
   await copyFile(join(desktop, 'backend.mjs'), join(backend, 'backend.mjs'));
   await copyFile(join(desktop, 'dist', 'worker.js'), join(backend, 'dist', 'worker.js'));
   for (const file of ['main.js', 'preload.cjs', 'backend.js', 'state.js', 'text.js']) {
@@ -80,19 +92,43 @@ async function verifySigning(output, installers) {
     ];
     for (const file of windows) {
       run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'if ((Get-AuthenticodeSignature -LiteralPath $env:STUDIO_SIGNED_FILE).Status -ne "Valid") { exit 1 }'],
-      { cwd: output, env: { ...process.env, STUDIO_SIGNED_FILE: file } });
+        '$ErrorActionPreference = "Stop"; Import-Module (Join-Path $PSHOME "Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1"); ' +
+        '$status = (Get-AuthenticodeSignature -LiteralPath $env:STUDIO_SIGNED_FILE).Status; ' +
+        'if ($status -ne $env:STUDIO_SIGNED_STATUS) { throw "Unexpected signature status: $status" }'],
+      { cwd: output, env: { ...process.env, STUDIO_SIGNED_FILE: file,
+        STUDIO_SIGNED_STATUS: release ? 'Valid' : 'NotSigned' } });
     }
+    return { application: release ? 'authenticode' : 'unsigned', installer: release ? 'authenticode' : 'unsigned',
+      notarization: 'not-applicable' };
   }
   if (target.platform === 'darwin') {
     const folders = (await readdir(output, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory() && /^mac(?:-|$)/u.test(entry.name));
     assert.equal(folders.length, 1, 'Expected exactly one packaged macOS application directory');
     const app = join(output, folders[0].name, 'API Scenario Studio.app');
+    const image = join(output, installers[0]);
     run('codesign', ['--verify', '--deep', '--strict', app], { cwd: output });
-    run('codesign', ['--verify', join(output, installers[0])], { cwd: output });
-    run('xcrun', ['stapler', 'validate', app], { cwd: output, timeout: 120_000 });
+    const describe = (file) => spawnSync('codesign', ['--display', '--verbose=4', file], {
+      cwd: output, timeout: 15_000, encoding: 'utf8',
+    });
+    const appSignature = describe(app);
+    if (appSignature.error) throw appSignature.error;
+    assert.equal(appSignature.status, 0, appSignature.stderr);
+    const installerSignature = describe(image);
+    if (installerSignature.error) throw installerSignature.error;
+    if (release) {
+      assert.match(appSignature.stderr, /^Authority=Developer ID Application:/mu);
+      assert.match(installerSignature.stderr, /^Authority=Developer ID Application:/mu);
+      run('codesign', ['--verify', image], { cwd: output });
+      run('xcrun', ['stapler', 'validate', app], { cwd: output, timeout: 120_000 });
+      return { application: 'developer-id', installer: 'developer-id', notarization: 'stapled' };
+    }
+    assert.match(appSignature.stderr, /^Signature=adhoc$/mu);
+    assert.equal(installerSignature.status, 1, installerSignature.stderr);
+    assert.match(installerSignature.stderr, /code object is not signed at all/u);
+    return { application: 'ad-hoc', installer: 'unsigned', notarization: 'not-notarized' };
   }
+  return { application: 'unsigned', installer: 'unsigned', notarization: 'not-applicable' };
 }
 
 async function verifyPackagedBackend(resources, expectedFiles) {
@@ -114,6 +150,8 @@ async function verifyPackagedBackend(resources, expectedFiles) {
 
 async function packageDesktop() {
   const source = sourceIdentity();
+  const authorization = mode === 'qualification' ? undefined : releaseContext(process.env, mode);
+  if (!release) process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   const upstream = distributions(target.platform, target.arch);
   const builderPackage = readJson(join(root, 'node_modules', 'electron-builder', 'package.json'));
   assert.equal(builderPackage.version, versions.builder);
@@ -134,11 +172,11 @@ async function packageDesktop() {
         Buffer.concat([Buffer.from('\n----- ' + path + ' -----\n'), await readFile(join(bundle, path))])));
       await writeFile(join(staging, 'notices', 'LICENSE.nsis.txt'), Buffer.concat(notice));
     }
-    if (target.platform === 'linux' && !directoryOnly) {
+    if (target.platform === 'linux' && !directoryOnly && !preview) {
       const notice = await collectAppImageNotice(join(cache, 'upstream'));
       await writeFile(join(staging, 'notices', appImageNotice.file), notice);
     }
-    await builder.build({ projectDir: root, publish: 'never', targets: targets(builder.Platform, builder.Arch, directoryOnly),
+    await builder.build({ projectDir: root, publish: 'never', targets: targets(builder.Platform, builder.Arch, directoryOnly, mode),
       config: {
         ...builderConfig({ staging, output, electronArchive: staged.electronArchive,
           icons: join(root, 'apps', 'desktop', 'assets'), release }),
@@ -146,12 +184,15 @@ async function packageDesktop() {
       },
     });
     if (!directoryOnly) {
-      const installers = artifactNames(target.platform, target.arch, project.version);
-      if (release) await verifySigning(output, installers);
+      const installers = selectedInstallers(target.platform, target.arch, project.version, mode);
+      const signature = await verifySigning(output, installers);
       const artifacts = await writeDesktopEvidence({ output: join(work, 'evidence'), project: output, staging,
         installers, files: staged.files, source,
         target, upstream: { electron: upstream.electron, node: upstream.node }, runtime: staged.inventory,
-        lockfileSha256: staged.plan.lockSha256, release, toolchain: { node: process.versions.node, npm: '10.9.4' },
+        lockfileSha256: staged.plan.lockSha256, mode, signature, authorization,
+        runner: { os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH,
+          image: process.env.ImageOS, imageVersion: process.env.ImageVersion },
+        toolchain: { node: process.versions.node, npm: '10.9.4' },
       });
       console.log(JSON.stringify({ work, target, artifacts }));
     } else {
@@ -165,11 +206,11 @@ async function packageDesktop() {
   }
 }
 
-if (args.length === 0 || (args.length === 1 && (directoryOnly || release))) await packageDesktop();
-else if (args.length === 1 && args[0] === '--admit') console.log(JSON.stringify(sourceIdentity()));
+if (args.length === 0 || (args.length === 1 && (directoryOnly || release || preview))) await packageDesktop();
+else if (args.length === 1 && args[0] === '--admit') {
+  console.log(JSON.stringify({ source: sourceIdentity(), authorization: releaseContext(process.env) }));
+}
 else if (args.length === 3 && args[0] === '--assemble') {
-  const source = { commit: process.env.DESKTOP_COMMIT, tree: process.env.DESKTOP_TREE, dirty: false };
-  assert.match(source.commit ?? '', /^[a-f0-9]{40}$/u);
-  assert.match(source.tree ?? '', /^[a-f0-9]{40}$/u);
-  await assembleRelease(args[1], args[2], source, process.env.DESKTOP_VERSION);
-} else throw new Error('Usage: build.mjs [--dir | --release | --admit | --assemble <target bundles> <output>]');
+  await assembleRelease(args[1], args[2], sourceIdentity(), project.version, releaseContext(process.env),
+    productionPlan(root).lockSha256);
+} else throw new Error('Usage: build.mjs [--dir | --unsigned-preview | --release | --admit | --assemble <target bundles> <output>]');

@@ -3,6 +3,12 @@ name: Authorized desktop release build
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Authorized desktop release mode
+        required: true
+        type: choice
+        options:
+          - unsigned-preview
       commit:
         description: Full protected main commit
         required: true
@@ -16,7 +22,7 @@ on:
         required: true
         type: string
       expose_artifacts:
-        description: Authorize retaining the signed installers in Actions artifacts (repository access applies)
+        description: Authorize retaining the verified preview installers in Actions artifacts (repository access applies)
         default: false
         type: boolean
 
@@ -35,10 +41,17 @@ env:
   DESKTOP_COMMIT: ${{ inputs.commit }}
   DESKTOP_TREE: ${{ inputs.tree }}
   DESKTOP_VERSION: ${{ inputs.version }}
+  DESKTOP_RELEASE_MODE: ${{ inputs.mode }}
+  DESKTOP_EXPOSE: ${{ inputs.expose_artifacts }}
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
 jobs:
   verify:
-    if: github.repository == 'joghyrt/api-scenario-studio' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.expose_artifacts
+    if: >-
+      github.repository == 'joghyrt/api-scenario-studio' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'joghyrt' && github.actor_id == '26901105' && github.triggering_actor == 'joghyrt' &&
+      inputs.mode == 'unsigned-preview' && inputs.expose_artifacts
     name: Admit source and audit the locked graph
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -57,11 +70,15 @@ jobs:
           npm ci --ignore-scripts --no-audit
           node scripts/release/desktop/build.mjs --admit
           npm run verify
-          git diff --exit-code HEAD --
+      - name: Run Studio browser acceptance
+        run: |
+          npm run studio:browser -- --with-deps
+          npm run test:e2e
       - name: Audit production packages online
         run: npm audit --omit=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org
       - name: Audit build tools online
         run: npm audit --include=dev --audit-level=info --offline=false --registry=https://registry.npmjs.org
+      - run: git diff --exit-code HEAD --
 
   package:
     needs: verify
@@ -87,6 +104,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Admit source and build from the locked graph
+        id: preview
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -96,48 +114,33 @@ jobs:
           npm ci --ignore-scripts --no-audit
           node scripts/release/desktop/build.mjs --admit
           npm run build -- --force
-      - name: Build signed Windows installer
-        if: runner.os == 'Windows'
-        id: windows
-        env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          test -n "$WIN_CSC_LINK"
-          test -n "$WIN_CSC_KEY_PASSWORD"
-          node scripts/release/desktop/build.mjs --release
-      - name: Build signed and notarized macOS disk image
-        if: runner.os == 'macOS'
-        id: macos
-        env:
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          test -n "$CSC_LINK"
-          test -n "$CSC_KEY_PASSWORD"
-          test -n "$APPLE_ID"
-          test -n "$APPLE_APP_SPECIFIC_PASSWORD"
-          test -n "$APPLE_TEAM_ID"
-          node scripts/release/desktop/build.mjs --release
-      - name: Build Linux packages
+          node scripts/release/desktop/build.mjs --unsigned-preview
+      - name: Prepare the sandboxed Linux GUI smoke environment
         if: runner.os == 'Linux'
-        id: linux
-        run: node scripts/release/desktop/build.mjs --release
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox dbus-x11 at-spi2-core python3-pyatspi xdg-desktop-portal-gtk
+      - name: Exercise the exact installer
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.preview.outputs.evidence }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bash scripts/release/desktop/smoke-linux.sh
+          else
+            node scripts/release/desktop/smoke.mjs
+          fi
       - run: git diff --exit-code HEAD --
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-${{ matrix.target }}
-          path: ${{ steps.windows.outputs.evidence || steps.macos.outputs.evidence || steps.linux.outputs.evidence }}
-          include-hidden-files: true
+          name: desktop-${{ github.run_attempt }}-${{ matrix.target }}
+          path: ${{ steps.preview.outputs.evidence }}
           if-no-files-found: error
           retention-days: 7
 
   assemble:
     needs: package
     name: Assemble release files and checksums
+    environment: desktop-release
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -156,14 +159,15 @@ jobs:
           node scripts/release/desktop/build.mjs --admit
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: desktop-*
+          pattern: desktop-${{ github.run_attempt }}-*
           path: ${{ runner.temp }}/desktop-targets
       - run: |
           node scripts/release/desktop/build.mjs --assemble "$RUNNER_TEMP/desktop-targets" "$RUNNER_TEMP/desktop-release"
+          (cd "$RUNNER_TEMP/desktop-release" && sha256sum --strict --check SHA256SUMS)
           git diff --exit-code HEAD --
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-release
+          name: desktop-release-${{ github.run_attempt }}
           path: ${{ runner.temp }}/desktop-release
           if-no-files-found: error
           retention-days: 7

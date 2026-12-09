@@ -1,13 +1,52 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { makeRuntimeSbom } from '../evidence.mjs';
 import { jsonBytes, readJson, sha256 } from '../files.mjs';
+import { run } from '../process.mjs';
 import { verifyCycloneDx15 } from '../../verify-runtime-sbom.mjs';
-import { application, artifactNames } from './config.mjs';
-import { appImageNotice, appImageRuntime, identity, nsis, versions } from './distributions.mjs';
+import { application, selectedInstallers } from './config.mjs';
+import { appImageNotice, appImageRuntime, distributions, identity, nsis, versions } from './distributions.mjs';
 
 const targets = [['win32', 'x64'], ['darwin', 'arm64'], ['darwin', 'x64'], ['linux', 'x64']];
+const schema = join(import.meta.dirname, '..', 'schemas', 'cyclonedx-1.5');
+
+export function releaseContext(env, mode = env.DESKTOP_RELEASE_MODE) {
+  const repository = 'joghyrt/api-scenario-studio';
+  const maintainer = 'joghyrt';
+  const maintainerId = '26901105';
+  const workflow = repository + '/.github/workflows/desktop-release.yml@refs/heads/main';
+  assert.ok(mode === 'unsigned-preview' || mode === 'signed', 'Explicit desktop release mode required');
+  assert.deepEqual([
+    env.DESKTOP_RELEASE_MODE, env.DESKTOP_EXPOSE, env.GITHUB_EVENT_NAME, env.GITHUB_REPOSITORY, env.GITHUB_REF,
+    env.GITHUB_REF_PROTECTED, env.GITHUB_ACTOR, env.GITHUB_ACTOR_ID, env.GITHUB_TRIGGERING_ACTOR, env.GITHUB_WORKFLOW_REF,
+  ], [mode, 'true', 'workflow_dispatch', repository, 'refs/heads/main', 'true', maintainer, maintainerId, maintainer, workflow],
+  'Desktop release authorization failed');
+  assert.match(env.GITHUB_RUN_ID ?? '', /^[1-9]\d*$/u);
+  assert.match(env.GITHUB_RUN_ATTEMPT ?? '', /^[1-9]\d*$/u);
+  if (mode === 'unsigned-preview') assert.equal(env.DESKTOP_VERSION, '0.1.0');
+  return { mode, repository, maintainer, maintainerId, workflow, run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT };
+}
+
+function noticeFiles(platform, installers) {
+  return {
+    electron: 'LICENSE.electron.txt', chromium: 'LICENSES.chromium.html',
+    node: 'LICENSE.node.txt', backend: 'THIRD_PARTY_NOTICES.md', project: 'NOTICE', license: 'LICENSE',
+    bundled: 'backend-licenses.tar.gz',
+    ...(platform === 'win32' && { nsis: 'LICENSE.nsis.txt' }),
+    ...(installers.some((file) => file.endsWith('.AppImage')) && { appImage: appImageNotice.file }),
+  };
+}
+
+function expectedSignature(platform, mode) {
+  if (platform === 'darwin') {
+    return mode === 'signed'
+      ? { application: 'developer-id', installer: 'developer-id', notarization: 'stapled' }
+      : { application: 'ad-hoc', installer: 'unsigned', notarization: 'not-notarized' };
+  }
+  const signature = platform === 'win32' && mode === 'signed' ? 'authenticode' : 'unsigned';
+  return { application: signature, installer: signature, notarization: 'not-applicable' };
+}
 
 function platformSbom(sbom, upstream, notices, file) {
   const component = ({ ref, type, name, version, license, notice, archive }) => ({
@@ -50,36 +89,41 @@ function platformSbom(sbom, upstream, notices, file) {
 }
 
 export async function writeDesktopEvidence({ output, installers, staging, project, runtime, files, source, target,
-  upstream, lockfileSha256, release, toolchain }) {
+  upstream, lockfileSha256, mode, signature, authorization, runner, toolchain }) {
   await mkdir(output);
   const inventory = jsonBytes({ version: 1, files });
   const fileInventory = { file: 'backend-inventory.json', sha256: sha256(inventory) };
   await writeFile(join(output, fileInventory.file), inventory);
-  const notices = {
-    electron: 'LICENSE.electron.txt', chromium: 'LICENSES.chromium.html',
-    node: 'LICENSE.node.txt', backend: 'THIRD_PARTY_NOTICES.md', project: 'NOTICE', license: 'LICENSE',
-    ...(target.platform === 'win32' && { nsis: 'LICENSE.nsis.txt' }),
-    ...(target.platform === 'linux' && { appImage: appImageNotice.file }),
-  };
+  const notices = noticeFiles(target.platform, installers);
   for (const [file, from] of [[notices.electron, 'notices'], [notices.chromium, 'notices'], [notices.node, 'runtime'],
     [notices.backend, 'backend'], [notices.project, 'backend'], [notices.license, 'backend'],
     ...[notices.nsis, notices.appImage].filter((file) => file !== undefined).map((file) => [file, 'notices'])]) {
     await copyFile(join(staging, from, file), join(output, file));
   }
+  const licensePaths = new Set([
+    ...runtime.installedDependencyPaths.flatMap((component) => component.notices),
+    ...runtime.embeddedBrowserComponents.map((component) => component.notices),
+  ]);
+  for (const file of licensePaths) assert.ok(files.some(({ path }) => path === file), 'Missing bundled notice: ' + file);
+  run('tar', ['-czf', join(output, notices.bundled), '-C', join(staging, 'backend'), ...[...licensePaths].sort()],
+    { cwd: project });
   const artifacts = [];
   for (const file of installers) {
     const built = join(project, file);
     const artifact = { file, ...await identity(built) };
     await copyFile(built, join(output, file));
     const sbom = platformSbom(makeRuntimeSbom({ ...runtime, artifact, fileInventory }, files), upstream, notices, file);
-    verifyCycloneDx15(sbom, join(import.meta.dirname, '..', 'schemas', 'cyclonedx-1.5'));
+    verifyCycloneDx15(sbom, schema);
     const sbomName = file + '.cdx.json';
     const bytes = jsonBytes(sbom);
     await writeFile(join(output, sbomName), bytes);
     artifacts.push({ ...artifact, sbom: { file: sbomName, sha256: sha256(bytes) } });
   }
-  const manifest = { version: 1, application, package: runtime.package, source, target, toolchain, versions,
-    lockfileSha256, upstream, signingRequested: release, fileInventory, notices, artifacts };
+  const noticeInventory = await Promise.all(Object.values(notices).map(async (file) =>
+    ({ file, ...await identity(join(output, file)) })));
+  const manifest = { version: 2, application, package: runtime.package, source, target, toolchain, versions,
+    lockfileSha256, upstream, mode, signingRequested: mode === 'signed', signature, authorization, runner,
+    fileInventory, notices, noticeInventory, artifacts };
   await writeFile(join(output, 'target-manifest.json'), jsonBytes(manifest));
   await writeChecksums(output, ['target-manifest.json', fileInventory.file, ...Object.values(notices),
     ...artifacts.flatMap(({ file, sbom }) => [file, sbom.file])]);
@@ -92,50 +136,91 @@ async function writeChecksums(directory, files) {
   await writeFile(join(directory, 'SHA256SUMS'), rows.join(''), { flag: 'wx' });
 }
 
-export async function assembleRelease(input, output, source, version) {
+export async function assembleRelease(input, output, source, version, authorization, lockfileSha256) {
+  const { mode, attempt } = authorization;
+  assert.ok(mode === 'unsigned-preview' || mode === 'signed');
   const manifests = [];
-  const files = [];
+  const assets = [];
+  const supportingFiles = [];
+  output = resolve(output);
+  input = resolve(input);
   await mkdir(output);
   for (const [platform, arch] of targets) {
     const target = platform + '-' + arch;
-    const directory = join(input, 'desktop-' + target);
+    const bundle = 'desktop-' + attempt + '-' + target;
+    const directory = join(input, bundle);
     const manifest = readJson(join(directory, 'target-manifest.json'));
+    assert.equal(manifest.version, 2);
+    assert.deepEqual(manifest.application, application);
     assert.deepEqual(manifest.source, source, 'Release target source mismatch: ' + target);
     assert.deepEqual(manifest.target, { platform, arch });
     assert.equal(manifest.package.version, version);
-    assert.equal(manifest.signingRequested, true);
-    const expected = artifactNames(platform, arch, version);
+    assert.equal(manifest.mode, mode);
+    assert.deepEqual(manifest.authorization, authorization, 'Release run or attempt mismatch: ' + target);
+    assert.equal(manifest.signingRequested, mode === 'signed');
+    assert.deepEqual(manifest.signature, expectedSignature(platform, mode));
+    const { electron, node } = distributions(platform, arch);
+    assert.deepEqual(manifest.upstream, { electron, node });
+    assert.deepEqual(manifest.versions, versions);
+    assert.deepEqual(manifest.toolchain, { node: '22.21.0', npm: '10.9.4' });
+    assert.equal(manifest.lockfileSha256, lockfileSha256);
+    assert.equal(manifest.runner.os, { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[platform]);
+    assert.equal(manifest.runner.arch, arch.toUpperCase());
+    const expected = selectedInstallers(platform, arch, version, mode);
     assert.deepEqual(manifest.artifacts.map(({ file }) => file), expected);
-    await mkdir(join(output, target));
     for (const artifact of manifest.artifacts) {
       assert.deepEqual(await identity(join(directory, artifact.file)), { bytes: artifact.bytes, sha256: artifact.sha256 });
       assert.equal(artifact.sbom.file, artifact.file + '.cdx.json');
       assert.equal((await identity(join(directory, artifact.sbom.file))).sha256, artifact.sbom.sha256);
+      const sbom = readJson(join(directory, artifact.sbom.file));
+      verifyCycloneDx15(sbom, schema);
+      assert.deepEqual(sbom.metadata.component.hashes, [{ alg: 'SHA-256', content: artifact.sha256 }]);
       for (const file of [artifact.file, artifact.sbom.file]) {
         await copyFile(join(directory, file), join(output, file));
-        files.push(file);
+        assets.push(file);
       }
     }
-    const supporting = ['target-manifest.json', 'backend-inventory.json', 'LICENSE.electron.txt', 'LICENSES.chromium.html',
-      'LICENSE.node.txt', 'THIRD_PARTY_NOTICES.md', 'NOTICE', 'LICENSE',
-      ...(platform === 'win32' ? ['LICENSE.nsis.txt'] : []),
-      ...(platform === 'linux' ? [appImageNotice.file] : [])];
+    const notices = noticeFiles(platform, expected);
+    assert.deepEqual(manifest.notices, notices);
+    assert.deepEqual(manifest.noticeInventory, await Promise.all(Object.values(notices).map(async (file) =>
+      ({ file, ...await identity(join(directory, file)) }))));
     assert.equal(manifest.fileInventory.file, 'backend-inventory.json');
     assert.equal((await identity(join(directory, manifest.fileInventory.file))).sha256, manifest.fileInventory.sha256);
-    for (const file of supporting) {
-      await copyFile(join(directory, file), join(output, target, file));
-      files.push(target + '/' + file);
-    }
-    manifests.push({ target, file: target + '/target-manifest.json', artifacts: manifest.artifacts });
+    const smoke = readJson(join(directory, 'installed-smoke.json'));
+    assert.deepEqual(smoke.target, manifest.target);
+    assert.ok(typeof smoke.operatingSystem === 'string' && smoke.operatingSystem.trim().length > 0);
+    assert.ok(typeof smoke.kernel === 'string' && smoke.kernel.trim().length > 0);
+    assert.deepEqual(smoke.artifacts, manifest.artifacts.filter(({ file }) =>
+      selectedInstallers(platform, arch, version, 'unsigned-preview').includes(file)).map(({ file, sha256 }) =>
+      ({ file, sha256, result: 'passed', reinstall: platform !== 'darwin', launch: 'installed' })));
+    supportingFiles.push(...['target-manifest.json', 'installed-smoke.json', manifest.fileInventory.file,
+      ...Object.values(notices)].map((file) => bundle + '/' + file));
+    manifests.push({ target, file: bundle + '/target-manifest.json', runner: manifest.runner, signature: manifest.signature,
+      artifacts: manifest.artifacts, notices: manifest.noticeInventory, installedSmoke: smoke });
   }
-  await writeFile(join(output, 'release-manifest.json'), jsonBytes({ version: 1, application, versionName: version, source, targets: manifests }));
-  await writeFile(join(output, 'release-notes.md'), [
-    '# API Scenario Studio ' + version, '',
-    'API Scenario Studio runs mock services and scenarios locally. Open an existing Workspace v1 folder or create a writable example copy from the Workspace menu.', '',
-    '- Windows x64: run the graphical Setup executable.',
-    '- macOS Apple silicon or Intel: open the matching DMG and drag API Scenario Studio to Applications.',
-    '- Linux x64: use the AppImage or the DEB or RPM package appropriate for your distribution.', '',
-    'Compare the downloaded file with SHA256SUMS. Workspaces are stored in the folders you choose and remain there when you remove the app.', '',
-  ].join('\n'));
-  await writeChecksums(output, [...files, 'release-manifest.json', 'release-notes.md']);
+  const noticeArchive = 'desktop-notices.tar.gz';
+  run('tar', ['-czf', join(output, noticeArchive), '-C', input, ...supportingFiles], { cwd: output });
+  const notesFile = 'release-notes.md';
+  if (mode === 'unsigned-preview') {
+    const template = await readFile(new URL('../../../docs/release/desktop-release-notes.md', import.meta.url), 'utf8');
+    const environments = manifests.map(({ target, installedSmoke }) => {
+      const versionLine = installedSmoke.operatingSystem.match(/^PRETTY_NAME="([^"]+)"/mu)?.[1]
+        ?? installedSmoke.operatingSystem.replace(/\s*\r?\n\s*/gu, ', ');
+      return '- ' + target + ' · ' + versionLine + ' · kernel ' + installedSmoke.kernel;
+    }).join('\n');
+    const placeholder = '<!-- verified-desktop-environments -->';
+    assert.equal(template.split(placeholder).length, 2, 'Expected one verified environments marker');
+    await writeFile(join(output, notesFile), template.replace(placeholder, environments));
+  } else {
+    await writeFile(join(output, notesFile), '# API Scenario Studio ' + version + '\n\nVerify each installer against SHA256SUMS.\n');
+  }
+  await writeFile(join(output, 'release-manifest.json'), jsonBytes({
+    version: 2, application, versionName: version, source, authorization, versions,
+    lockfileSha256,
+    noticeArchive: { file: noticeArchive, ...await identity(join(output, noticeArchive)) },
+    limitations: mode === 'unsigned-preview' ? ['experimental-preview', 'unsigned-windows', 'ad-hoc-macos',
+      'not-notarized', 'no-auto-update', 'npm-deferred', 'appimage-deferred', 'rpm-deferred'] : [],
+    targets: manifests,
+  }));
+  await writeChecksums(output, [...assets, noticeArchive, 'release-manifest.json', notesFile]);
 }

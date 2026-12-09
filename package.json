@@ -39,7 +39,7 @@
     "test": "npm run build -- --force && npm run test:foundation && npm run test:quality && npm run test:unit && npm run test:integration && npm run test:types",
     "test:foundation": "node --test scripts/check-runtime.test.mjs scripts/check-toolchain.test.mjs",
     "test:packaging": "node --test tests/integration/packaging/installer-diagnostics.test.mjs tests/integration/packaging/installed-package.integration.test.mjs",
-    "test:quality": "node --test scripts/check-quality.test.mjs scripts/check-sbom.test.mjs scripts/format.test.mjs scripts/check-lightning-css.test.mjs scripts/release/npm-archive.test.mjs scripts/release/files.test.mjs scripts/release/evidence.test.mjs scripts/release/candidate.test.mjs",
+    "test:quality": "node --test scripts/check-quality.test.mjs scripts/check-sbom.test.mjs scripts/format.test.mjs scripts/check-lightning-css.test.mjs scripts/release/npm-archive.test.mjs scripts/release/files.test.mjs scripts/release/evidence.test.mjs scripts/release/candidate.test.mjs scripts/release/desktop/evidence.test.mjs",
     "test:lightningcss": "node --test scripts/check-lightning-css.test.mjs",
     "test:studio-vite": "node scripts/run-guarded-node.mjs scripts/check-studio-vite.mjs",
     "studio:dev": "node scripts/run-guarded-node.mjs node_modules/vite/bin/vite.js apps/studio",

@@ -16,6 +16,11 @@ export function artifactNames(platform, arch, version) {
   return formats.map((extension) => base + extension);
 }
 
+export function selectedInstallers(platform, arch, version, mode) {
+  const all = artifactNames(platform, arch, version);
+  return mode === 'unsigned-preview' && platform === 'linux' ? all.filter((file) => file.endsWith('.deb')) : all;
+}
+
 export function builderConfig({ staging, output, electronArchive, icons, release }) {
   // Builder expands Linux arch macros to target-specific spellings (amd64 or x86_64).
   const artifactName = 'API-Scenario-Studio-${version}-' + process.platform + '-' + process.arch;
@@ -77,7 +82,8 @@ export function builderConfig({ staging, output, electronArchive, icons, release
   };
 }
 
-export function targets(Platform, Arch, directoryOnly) {
+export function targets(Platform, Arch, directoryOnly, mode) {
   const platform = { win32: Platform.WINDOWS, darwin: Platform.MAC, linux: Platform.LINUX }[process.platform];
-  return platform.createTarget(directoryOnly ? ['dir'] : builderTargets[process.platform], Arch[process.arch]);
+  const formats = mode === 'unsigned-preview' && process.platform === 'linux' ? ['deb'] : builderTargets[process.platform];
+  return platform.createTarget(directoryOnly ? ['dir'] : formats, Arch[process.arch]);
 }

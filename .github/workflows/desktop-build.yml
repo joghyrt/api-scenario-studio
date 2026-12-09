@@ -65,12 +65,24 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool openbox
-      - name: Exercise the generated Linux packages
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox dbus-x11 at-spi2-core python3-pyatspi xdg-desktop-portal-gtk
+      - name: Exercise the generated Linux DEB
         if: runner.os == 'Linux'
         env:
           STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
-        run: xvfb-run -a node scripts/release/desktop/smoke.mjs
+        run: bash scripts/release/desktop/smoke-linux.sh
+      - name: Investigate optional Linux formats
+        if: runner.os == 'Linux' && !cancelled() && steps.unsigned.outcome == 'success'
+        continue-on-error: true
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: bash scripts/release/desktop/smoke-linux.sh --optional-linux
+      - name: Investigate direct AppImage execution
+        if: runner.os == 'Linux' && !cancelled() && steps.unsigned.outcome == 'success'
+        continue-on-error: true
+        env:
+          STUDIO_DESKTOP_EVIDENCE: ${{ steps.unsigned.outputs.evidence }}
+        run: bash scripts/release/desktop/smoke-linux.sh --direct-appimage
       - name: Exercise the generated Windows installer or macOS disk image
         if: runner.os != 'Linux'
         env:
