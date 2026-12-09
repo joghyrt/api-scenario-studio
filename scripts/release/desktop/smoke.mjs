@@ -302,7 +302,8 @@ async function smoke(executable, directory, { reopen = false, requireAppArmor = 
     const port = await retry(async () => {
       if (child.exitCode !== null || child.signalCode !== null) throw new Error('Desktop exited during startup');
       const bytes = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
+        // Windows can briefly lock the port file while Chromium publishes it.
+        if (error.code !== 'ENOENT' && !(platform === 'win32' && error.code === 'EBUSY')) throw error;
       });
       return bytes?.match(/^([1-9]\d{0,4})\r?\n/u)?.[1];
     }, 'Desktop did not expose a loopback test connection');
