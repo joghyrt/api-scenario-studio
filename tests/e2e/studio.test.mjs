@@ -626,7 +626,8 @@ test('desktop departure reads the latest draft and blocks an in-flight save', { 
   await admitted.promise;
   assert.equal(await departure(), 'saving');
   release.resolve();
-  await page.getByRole('button', { name: 'Check save receipt' }).waitFor();
+  await page.getByText('Save outcome unknown. Check the attempt receipt or refresh and review the current definition.').waitFor();
+  await page.waitForFunction(() => globalThis.readDeparture() === 'uncertain', undefined, { timeout: 5_000 });
   assert.equal(await departure(), 'uncertain');
   assert.equal(JSON.parse(await body.inputValue()).priceMinor, 1499);
 });

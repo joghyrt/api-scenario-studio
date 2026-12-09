@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
@@ -139,8 +139,9 @@ async function nativeAction(pid, action, path) {
       '--name', action === 'select' ? 'Choose a name and location' : 'API Scenario Studio'], { timeout: 12_000 });
     await command('xdotool', ['windowactivate', '--sync', stdout.trim().split('\n').at(-1)]);
     if (action === 'quit') return command('xdotool', ['key', 'alt+F4']);
+    await command('xdotool', ['key', 'alt+n']);
     await command('xdotool', ['key', 'ctrl+a', 'BackSpace']);
-    await command('xdotool', ['type', '--clearmodifiers', path]);
+    await command('xdotool', ['type', '--clearmodifiers', basename(path)]);
     return command('xdotool', ['key', 'Return']);
   }
   if (action === 'quit') {
@@ -250,7 +251,20 @@ async function smoke(executable, directory) {
   // Launch the real executable with a fresh profile and no development Node on PATH.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     /^(SystemRoot|WINDIR|TEMP|TMP|TMPDIR|APPDATA|LOCALAPPDATA|USERPROFILE|USERNAME|COMPUTERNAME|SystemDrive|ProgramFiles|HOME|USER|DISPLAY|XAUTHORITY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|LANG)$/iu.test(key)));
-  env.PATH = platform === 'win32' ? join(env.SystemRoot, 'System32') : '/usr/bin:/bin';
+  env.PATH = '/usr/bin:/bin';
+  if (platform === 'win32') {
+    const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
+    assert.ok(systemRoot, 'Windows system directory is unavailable');
+    env.PATH = join(systemRoot, 'System32');
+  }
+  if (platform === 'linux') {
+    // GTK opens its Save dialog in Studio's Documents folder. Use a disposable
+    // Documents location and enter a folder name in GTK's name field.
+    env.HOME = directory;
+    env.XDG_CONFIG_HOME = join(directory, 'config');
+    await mkdir(env.XDG_CONFIG_HOME);
+    await writeFile(join(env.XDG_CONFIG_HOME, 'user-dirs.dirs'), 'XDG_DOCUMENTS_DIR="$HOME"\n');
+  }
   const child = spawn(executable, ['--user-data-dir=' + profile, '--remote-debugging-port=0',
     '--remote-debugging-address=127.0.0.1'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
   const exited = once(child, 'exit', { signal: AbortSignal.timeout(120_000) });

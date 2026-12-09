@@ -21,6 +21,10 @@ const assets = new Map<string, readonly [string, string]>([
   ['/third-party-licenses.txt', ['third-party-licenses.txt', 'text/plain; charset=utf-8']],
 ] as const);
 
+if (app.commandLine.hasSwitch('no-sandbox')) {
+  process.stderr.write(text.sandboxRequired + '\n');
+  process.exit(1);
+}
 protocol.registerSchemesAsPrivileged([{ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.enableSandbox();
 app.commandLine.appendSwitch('disable-background-networking');
@@ -357,10 +361,7 @@ async function desktop() {
   await load(home);
 }
 
-if (app.commandLine.hasSwitch('no-sandbox')) {
-  process.stderr.write(text.sandboxRequired + '\n');
-  app.exit(1);
-} else if (app.requestSingleInstanceLock()) {
+if (app.requestSingleInstanceLock()) {
   app.whenReady().then(desktop).catch(() => {
     dialog.showErrorBox(text.title, text.startupError);
     app.exit(1);
