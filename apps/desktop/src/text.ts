@@ -13,6 +13,7 @@ export const text = {
   checkoutFolder: 'Checkout Recovery',
   replayFolder: 'Typed Replay',
   startupError: 'The desktop application could not start.',
+  sandboxRequired: 'API Scenario Studio requires the Chromium sandbox.',
   backendError: 'The bundled backend could not start. Reinstall API Scenario Studio from a verified installer.',
   backendExited: 'The local backend stopped. Reopen the workspace to restart it.',
   backendUnresolved: 'The local backend did not confirm termination.',

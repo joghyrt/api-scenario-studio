@@ -13,19 +13,24 @@ public static class StudioSmokeWindows {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder name, int length);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int length);
   [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr param, string value);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr param, StringBuilder value, uint flags, uint timeout, out IntPtr result);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr param, IntPtr data);
 
-  public static IntPtr Find(uint owner, string title) {
+  public static IntPtr Find(uint owner, string title, bool appOnly) {
     IntPtr result = IntPtr.Zero;
     EnumWindows((hwnd, data) => {
       uint pid;
       GetWindowThreadProcessId(hwnd, out pid);
       var name = new StringBuilder(512);
-      if (pid != owner || GetWindowText(hwnd, name, name.Capacity) == 0 || !name.ToString().Contains(title))
+      if (pid != owner || !IsWindowVisible(hwnd) || GetWindowText(hwnd, name, name.Capacity) == 0 || !name.ToString().Contains(title))
         return true;
+      if (appOnly) {
+        GetClassName(hwnd, name, name.Capacity);
+        if (name.ToString() != "Chrome_WidgetWin_1") return true;
+      }
       result = hwnd;
       return false;
     }, IntPtr.Zero);
@@ -86,7 +91,7 @@ $title = switch ($Action) {
 }
 $handle = [IntPtr]::Zero
 for ($attempt = 0; $attempt -lt 100; $attempt++) {
-  $handle = [StudioSmokeWindows]::Find($Owner, $title)
+  $handle = [StudioSmokeWindows]::Find($Owner, $title, ($Action -eq 'quit'))
   if ($handle -ne [IntPtr]::Zero) { break }
   Start-Sleep -Milliseconds 100
 }

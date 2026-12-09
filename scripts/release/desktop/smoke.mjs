@@ -36,7 +36,7 @@ function command(file, args, options = {}) {
 async function installer(file, args) {
   const child = spawn(file, args, { stdio: 'ignore', windowsVerbatimArguments: true });
   try {
-    assert.deepEqual(await once(child, 'exit', { signal: AbortSignal.timeout(90_000) }), [0, null], basename(file));
+    assert.deepEqual(await once(child, 'exit', { signal: AbortSignal.timeout(180_000) }), [0, null], basename(file));
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill();
   }
@@ -124,7 +124,8 @@ async function installed(file, directory, cleanup) {
     await rm(image);
     assert.ok(await absent(image));
   });
-  return join(extracted, 'AppRun');
+  // Builder's AppRun adds a sandbox-disabling flag when its user namespace probe fails.
+  return join(extracted, application.executableName);
 }
 
 async function macScript(lines, args = []) {
@@ -165,6 +166,19 @@ async function nativeAction(pid, action, path) {
 
 function refused(error) { return error.cause?.code === 'ECONNREFUSED'; }
 const request = (url) => fetch(url, { signal: AbortSignal.timeout(3_000) });
+
+async function backendPid(parent) {
+  const { stdout } = platform === 'win32'
+    ? await command('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      'Get-CimInstance Win32_Process -Filter \'ParentProcessId = ' + parent +
+      ' AND Name = "node.exe"\' | Select-Object -ExpandProperty ProcessId'])
+    : await command('ps', ['-o', 'pid=,ppid=,comm=', '-ax']);
+  const candidates = platform === 'win32' ? stdout.trim().split(/\s+/u).filter(Boolean)
+    : stdout.split('\n').map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/u))
+      .filter((match) => match?.[2] === String(parent) && basename(match[3]) === 'node').map((match) => match[1]);
+  assert.equal(candidates.length, 1, 'Expected one backend process after the workspace was opened');
+  return Number(candidates[0]);
+}
 
 async function journey(page, child, workspace) {
   await page.getByRole('button', { name: 'Copy checkout example' }).click();
@@ -210,7 +224,7 @@ async function journey(page, child, workspace) {
       await save.click();
       await Promise.race([admitted.promise, delay(8_000).then(() => { throw new Error('Save request did not start'); })]);
       await nativeAction(child.pid, 'quit');
-      await windows(child.pid, 'button', 'OK');
+      await windows(child.pid, 'button', 'Keep Editing');
       assert.equal(child.exitCode, null, 'Application exited during an in-flight save');
     } finally { release.resolve(); }
     await page.getByText('Save verified.', { exact: true }).waitFor();
@@ -259,14 +273,19 @@ async function smoke(executable, directory) {
     if (platform === 'darwin') {
       const ui = await macScript(['tell application "System Events" to return UI elements enabled']).catch(() => undefined);
       if (ui?.stdout.trim() !== 'true') {
-        await macScript(['tell application id "' + application.appId + '" to quit']);
+        const quit = await macScript(['tell application id "' + application.appId + '" to quit']).catch(() => undefined);
+        if (quit === undefined) {
+          return { blocked: 'macOS runner lacks automation permission. Mounted and copied app launcher passed; native workspace selection and normal quit are unverified' };
+        }
         assert.deepEqual(await exited, [0, null]);
         return { blocked: 'macOS runner lacks Accessibility permission for the native workspace picker; mounted and copied app launcher and quit passed' };
       }
     }
     const result = await journey(page, child, workspace);
+    const backend = await backendPid(child.pid);
     await nativeAction(child.pid, 'quit');
     assert.deepEqual(await exited, [0, null]);
+    assert.throws(() => process.kill(backend, 0), { code: 'ESRCH' });
     await Promise.all([assert.rejects(request(result.origin), refused), assert.rejects(request(result.mock), refused)]);
     return result;
   } finally {

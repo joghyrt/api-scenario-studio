@@ -19,7 +19,9 @@ async function setup(t) {
   const directory = await mkdtemp(join(await realpath(cache), 'studio-desktop-test-'));
   const children = [];
   t.after(async () => {
-    try { await Promise.all(children.map((child) => child.stop())); }
+    try {
+      assert.ok(!(await Promise.all(children.map((child) => child.stop()))).includes('unresolved'));
+    }
     finally { await rm(directory, { recursive: true, force: true, maxRetries: 5 }); }
   });
   const stage = process.env.STUDIO_DESKTOP_STAGING;

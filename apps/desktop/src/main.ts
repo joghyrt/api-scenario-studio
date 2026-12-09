@@ -152,7 +152,10 @@ async function desktop() {
     if (departure === 'clean') return release;
     if (departure === undefined || departure === 'saving') {
       release();
-      dialog.showErrorBox(text.title, departure === 'saving' ? text.saveInProgress : text.departureUnavailable);
+      dialog.showMessageBoxSync(window, {
+        type: 'info', title: text.title, message: departure === 'saving' ? text.saveInProgress : text.departureUnavailable,
+        buttons: [text.stay], defaultId: 0, cancelId: 0,
+      });
       return undefined;
     }
     const uncertain = departure === 'uncertain';
@@ -164,6 +167,21 @@ async function desktop() {
     if (discard) return release;
     release();
     return undefined;
+  }
+
+  async function load(url: string) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        window.loadURL(url),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(text.backendError));
+            if (!window.isDestroyed()) window.webContents.stop();
+          }, 10_000);
+        }),
+      ]);
+    } finally { clearTimeout(timer); }
   }
 
   function menu() {
@@ -234,9 +252,8 @@ async function desktop() {
       const retiringOrigin = origin;
       active = candidate;
       origin = ready.origin;
-      const navigationDeadline = setTimeout(() => window.webContents.stop(), 10_000);
       try {
-        await window.loadURL(ready.launchUrl);
+        await load(ready.launchUrl);
       } catch {
         // Keep the original document if navigation failed before replacing it.
         if (retiring !== undefined && URL.canParse(window.webContents.getURL()) &&
@@ -246,11 +263,10 @@ async function desktop() {
         } else {
           origin = undefined;
           active = undefined;
-          await window.loadURL(home);
+          await load(home);
         }
         throw new Error(text.backendError);
       } finally {
-        clearTimeout(navigationDeadline);
         if (retiring !== undefined && active !== retiring) stopRetiring(retiring);
       }
       candidate.exited.then(() => {
@@ -338,10 +354,13 @@ async function desktop() {
   });
 
   menu();
-  await window.loadURL(home);
+  await load(home);
 }
 
-if (app.requestSingleInstanceLock()) {
+if (app.commandLine.hasSwitch('no-sandbox')) {
+  process.stderr.write(text.sandboxRequired + '\n');
+  app.exit(1);
+} else if (app.requestSingleInstanceLock()) {
   app.whenReady().then(desktop).catch(() => {
     dialog.showErrorBox(text.title, text.startupError);
     app.exit(1);
