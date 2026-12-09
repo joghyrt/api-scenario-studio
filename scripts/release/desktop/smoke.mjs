@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 import { application, artifactNames } from './config.mjs';
@@ -141,12 +142,14 @@ async function nativeAction(pid, action, path) {
     const window = stdout.trim().split('\n').at(-1);
     await command('xdotool', ['windowactivate', '--sync', window]);
     if (action === 'quit') return command('xdotool', ['key', 'alt+F4']);
-    await command('xdotool', ['key', 'ctrl+l']);
-    await command('xdotool', ['key', 'ctrl+a', 'BackSpace']);
-    await command('xdotool', ['type', '--clearmodifiers', '--delay', '20', path]);
+    // GTK's location entry can keep Select insensitive for a typed directory.
+    // Activate the isolated GTK bookmark and select its current directory.
+    await command('xdotool', ['windowfocus', '--sync', window]);
+    await command('xdotool', ['key', '--clearmodifiers', 'alt+1']);
+    await delay(500);
     await command('xdotool', ['key', 'Return']);
     await retry(async () => {
-      try { await command('xdotool', ['getwindowname', window], { timeout: 2_000 }); }
+      try { await command('xdotool', ['search', '--onlyvisible', '--pid', String(pid), '--name', title], { timeout: 2_000 }); }
       catch (error) {
         if (error.code === 1) return true;
         throw error;
@@ -192,12 +195,7 @@ async function backendPid(parent) {
 }
 
 async function journey(page, child, workspace) {
-  if (platform === 'linux') {
-    await cp(new URL('../../../examples/checkout', import.meta.url), workspace, { recursive: true });
-    await page.getByRole('button', { name: 'Open workspace' }).click();
-  } else {
-    await page.getByRole('button', { name: 'Copy checkout example' }).click();
-  }
+  await page.getByRole('button', { name: platform === 'linux' ? 'Open workspace' : 'Copy checkout example' }).click();
   await nativeAction(child.pid, 'select', workspace);
   await page.getByRole('heading', { name: 'Checkout recovery' }).waitFor();
   assert.match(page.url(), /^http:\/\/127\.0\.0\.1:[1-9]\d+\/$/u, 'Bootstrap URL was not removed');
@@ -271,6 +269,14 @@ async function smoke(executable, directory) {
     const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
     assert.ok(systemRoot, 'Windows system directory is unavailable');
     env.PATH = join(systemRoot, 'System32');
+  }
+  if (platform === 'linux') {
+    await cp(new URL('../../../examples/checkout', import.meta.url), workspace, { recursive: true });
+    env.XDG_CONFIG_HOME = join(directory, 'config');
+    env.GSETTINGS_BACKEND = 'memory';
+    const gtk = join(env.XDG_CONFIG_HOME, 'gtk-3.0');
+    await mkdir(gtk, { recursive: true });
+    await writeFile(join(gtk, 'bookmarks'), pathToFileURL(workspace).href + ' Checkout\n');
   }
   const child = spawn(executable, ['--user-data-dir=' + profile, '--remote-debugging-port=0',
     '--remote-debugging-address=127.0.0.1'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
