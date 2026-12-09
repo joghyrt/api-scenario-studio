@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
@@ -135,14 +135,24 @@ async function macScript(lines, args = []) {
 async function nativeAction(pid, action, path) {
   if (platform === 'win32') return windows(pid, action, path);
   if (platform === 'linux') {
+    const title = action === 'select' ? 'Choose the folder containing studio.json' : 'API Scenario Studio';
     const { stdout } = await command('xdotool', ['search', '--sync', '--onlyvisible', '--pid', String(pid),
-      '--name', action === 'select' ? 'Choose a name and location' : 'API Scenario Studio'], { timeout: 12_000 });
-    await command('xdotool', ['windowactivate', '--sync', stdout.trim().split('\n').at(-1)]);
+      '--name', title], { timeout: 12_000 });
+    const window = stdout.trim().split('\n').at(-1);
+    await command('xdotool', ['windowactivate', '--sync', window]);
     if (action === 'quit') return command('xdotool', ['key', 'alt+F4']);
-    await command('xdotool', ['key', 'alt+n']);
+    await command('xdotool', ['key', 'ctrl+l']);
     await command('xdotool', ['key', 'ctrl+a', 'BackSpace']);
-    await command('xdotool', ['type', '--clearmodifiers', basename(path)]);
-    return command('xdotool', ['key', 'Return']);
+    await command('xdotool', ['type', '--clearmodifiers', '--delay', '20', path]);
+    await command('xdotool', ['key', 'Return']);
+    await retry(async () => {
+      try { await command('xdotool', ['getwindowname', window], { timeout: 2_000 }); }
+      catch (error) {
+        if (error.code === 1) return true;
+        throw error;
+      }
+    }, 'GTK folder chooser did not accept the selected Checkout folder');
+    return;
   }
   if (action === 'quit') {
     return macScript([
@@ -182,7 +192,12 @@ async function backendPid(parent) {
 }
 
 async function journey(page, child, workspace) {
-  await page.getByRole('button', { name: 'Copy checkout example' }).click();
+  if (platform === 'linux') {
+    await cp(new URL('../../../examples/checkout', import.meta.url), workspace, { recursive: true });
+    await page.getByRole('button', { name: 'Open workspace' }).click();
+  } else {
+    await page.getByRole('button', { name: 'Copy checkout example' }).click();
+  }
   await nativeAction(child.pid, 'select', workspace);
   await page.getByRole('heading', { name: 'Checkout recovery' }).waitFor();
   assert.match(page.url(), /^http:\/\/127\.0\.0\.1:[1-9]\d+\/$/u, 'Bootstrap URL was not removed');
@@ -256,14 +271,6 @@ async function smoke(executable, directory) {
     const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
     assert.ok(systemRoot, 'Windows system directory is unavailable');
     env.PATH = join(systemRoot, 'System32');
-  }
-  if (platform === 'linux') {
-    // GTK opens its Save dialog in Studio's Documents folder. Use a disposable
-    // Documents location and enter a folder name in GTK's name field.
-    env.HOME = directory;
-    env.XDG_CONFIG_HOME = join(directory, 'config');
-    await mkdir(env.XDG_CONFIG_HOME);
-    await writeFile(join(env.XDG_CONFIG_HOME, 'user-dirs.dirs'), 'XDG_DOCUMENTS_DIR="$HOME"\n');
   }
   const child = spawn(executable, ['--user-data-dir=' + profile, '--remote-debugging-port=0',
     '--remote-debugging-address=127.0.0.1'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
